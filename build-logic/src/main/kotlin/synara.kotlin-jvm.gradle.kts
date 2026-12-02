@@ -11,5 +11,6 @@ tasks.withType<Test>().configureEach {
         "--enable-native-access=ALL-UNNAMED",
         "--sun-misc-unsafe-memory-access=allow",
         "-Xshare:off",
+        "-XX:+EnableDynamicAgentLoading",
     )
 }
