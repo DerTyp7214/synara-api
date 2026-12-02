@@ -751,6 +751,106 @@ class ListeningStatsServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `the in-range streak ignores a longer run outside the range`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val song = insertSong(insertAlbum())
+            for (daysAgo in (20L..30L) + longArrayOf(0, 1, 2).toList()) {
+                insertListen(at(daysAgo), userId = u, songId = song)
+            }
+            u
+        }
+
+        val result = stats(user, StatsRange.MONTH)
+
+        assertEquals(11, result.streaks.longestStreakDays)
+        assertEquals(3, result.streaks.longestStreakInRangeDays)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a run crossing the range start counts with its full length`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val song = insertSong(insertAlbum())
+            for (daysAgo in 12L..17L) {
+                insertListen(at(daysAgo), userId = u, songId = song)
+            }
+            u
+        }
+
+        val result = stats(user, StatsRange.MONTH)
+
+        assertEquals(6, result.streaks.longestStreakDays)
+        assertEquals(6, result.streaks.longestStreakInRangeDays)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a run crossing the range end counts with its full length`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val song = insertSong(insertAlbum())
+            for (daysAgo in 12L..17L) {
+                insertListen(at(daysAgo), userId = u, songId = song)
+            }
+            u
+        }
+
+        val result = stats(user, StatsRange.LAST_MONTH)
+
+        assertEquals(6, result.streaks.longestStreakDays)
+        assertEquals(6, result.streaks.longestStreakInRangeDays)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a run touching the range only through an unqualified listen does not qualify`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val song = insertSong(insertAlbum(), durationMs = 200_000)
+            for (daysAgo in 15L..20L) {
+                insertListen(at(daysAgo), userId = u, songId = song)
+            }
+            insertListen(at(14), userId = u, songId = song, playedMs = 1_000)
+            insertListen(at(1), userId = u, songId = song)
+            u
+        }
+
+        val result = stats(user, StatsRange.MONTH)
+
+        assertEquals(6, result.streaks.longestStreakDays)
+        assertEquals(1, result.streaks.longestStreakInRangeDays)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `unqualified listens do not extend the in-range streak`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val song = insertSong(insertAlbum(), durationMs = 200_000)
+            for (daysAgo in longArrayOf(0, 1)) {
+                insertListen(at(daysAgo), userId = u, songId = song)
+            }
+            for (daysAgo in longArrayOf(2, 3, 4)) {
+                insertListen(at(daysAgo), userId = u, songId = song, playedMs = 1_000)
+            }
+            u
+        }
+
+        val result = stats(user, StatsRange.MONTH)
+
+        assertEquals(2, result.streaks.longestStreakDays)
+        assertEquals(2, result.streaks.longestStreakInRangeDays)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `a run ending yesterday still counts as the current streak`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val user = transaction(database) {

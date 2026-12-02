@@ -288,7 +288,7 @@ class ListeningStatsService : Service() {
                 hourOfDay = pass.hourBuckets.toList(),
                 dayOfWeek = pass.dayBuckets.toList(),
             ),
-            streaks = streaks(pass.daysWithListens, today.toEpochDay()),
+            streaks = streaks(pass.daysWithListens, pass.daysWithListensInRange, today.toEpochDay()),
             discoveries = Discoveries(
                 songs = discoverySongs.map { (key, count) -> songEntry(key, count) },
                 artists = discoveryArtists.map { (key, count) -> artistEntry(key, count) },
@@ -347,6 +347,8 @@ class ListeningStatsService : Service() {
                 result.previousListenedMs += playedMs
             }
             if (ts !in rangeStart..<rangeEnd) return
+
+            if (qualified) result.daysWithListensInRange.add(zdt.toLocalDate().toEpochDay())
 
             result.listenedMs += playedMs
             if (qualified) {
@@ -585,17 +587,31 @@ class ListeningStatsService : Service() {
         else -> null
     }
 
-    private fun streaks(daysWithListens: Set<Long>, todayEpochDay: Long): ListeningStreaks {
-        if (daysWithListens.isEmpty()) return ListeningStreaks(0, 0)
-
-        val sorted = daysWithListens.toLongArray().also { it.sort() }
-        var longest = 1
-        var run = 1
-        for (i in 1 until sorted.size) {
-            run = if (sorted[i] == sorted[i - 1] + 1) run + 1 else 1
+    private fun longestRuns(days: Set<Long>, daysInRange: Set<Long>): Pair<Int, Int> {
+        if (days.isEmpty()) return 0 to 0
+        val sorted = days.toLongArray().also { it.sort() }
+        var longest = 0
+        var longestInRange = 0
+        var run = 0
+        var runTouchesRange = false
+        for (i in sorted.indices) {
+            if (i > 0 && sorted[i] == sorted[i - 1] + 1) {
+                run++
+            } else {
+                run = 1
+                runTouchesRange = false
+            }
+            if (sorted[i] in daysInRange) runTouchesRange = true
             if (run > longest) longest = run
+            if (runTouchesRange && run > longestInRange) longestInRange = run
         }
+        return longest to longestInRange
+    }
 
+    private fun streaks(daysWithListens: Set<Long>, daysWithListensInRange: Set<Long>, todayEpochDay: Long): ListeningStreaks {
+        if (daysWithListens.isEmpty()) return ListeningStreaks(0, 0, 0)
+
+        val (longest, longestInRange) = longestRuns(daysWithListens, daysWithListensInRange)
         var current = 0
         var day = if (todayEpochDay in daysWithListens) todayEpochDay else todayEpochDay - 1
         while (day in daysWithListens) {
@@ -603,7 +619,11 @@ class ListeningStatsService : Service() {
             day--
         }
 
-        return ListeningStreaks(currentStreakDays = current, longestStreakDays = longest)
+        return ListeningStreaks(
+            currentStreakDays = current,
+            longestStreakDays = longest,
+            longestStreakInRangeDays = longestInRange,
+        )
     }
 
     private sealed interface SongKey {
@@ -688,6 +708,7 @@ class ListeningStatsService : Service() {
         val artistDisplay = HashMap<ArtistKey, String>()
         val albumDisplay = HashMap<AlbumKey, String>()
         val daysWithListens = HashSet<Long>()
+        val daysWithListensInRange = HashSet<Long>()
     }
 
     private class Library {

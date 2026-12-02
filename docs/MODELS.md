@@ -1427,16 +1427,17 @@ Listening statistics for a time range over the user's unified listen history, de
 | `topArtists` | `List`<[TopArtistEntry](#devdertypdatatopartistentry)> | Most listened artists in the range, ranked by the requested top order. |
 | `topAlbums` | `List`<[TopAlbumEntry](#devdertypdatatopalbumentry)> | Most listened albums in the range, ranked by the requested top order. |
 | `listenClock` | [ListenClock](#devdertypdatalistenclock) | Hour-of-day and day-of-week listen distribution for the range. |
-| `streaks` | [ListeningStreaks](#devdertypdatalisteningstreaks) | Daily listening streaks over the full history. |
+| `streaks` | [ListeningStreaks](#devdertypdatalisteningstreaks) | Daily listening streaks. The current and longest streaks cover the full history, the longest streak in range covers only runs that include a day of the requested range. |
 | `discoveries` | [Discoveries](#devdertypdatadiscoveries) | Songs and artists first listened to within the range. |
 
 ### ListeningStreaks <a name="devdertypdatalisteningstreaks"></a>
-Daily listening streaks, computed over the full listen history in the requested timezone.
+Daily listening streaks in the requested timezone. The current and longest streaks cover the full listen history, the longest streak in range covers only runs that include a day of the requested range.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `currentStreakDays` | `Int` | Consecutive days with at least one listen, ending today or yesterday. |
-| `longestStreakDays` | `Int` | Longest run of consecutive days with at least one listen. |
+| `longestStreakDays` | `Int` | Longest run of consecutive days with at least one listen over the full history. |
+| `longestStreakInRangeDays` | `Int` | Longest run of consecutive days with at least one listen that includes a day inside the requested range. Runs that start before or end after the range count with their full length. |
 
 ### MediaCollection <a name="devdertypdatamediacollection"></a>
 A user-owned, downloadable grouping of songs, albums, artists and playlists.
