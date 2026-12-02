@@ -14,14 +14,15 @@ class GeneratedDocsTestFixturesTest {
 
     private fun testRpcInterfaces(): List<Class<*>> =
         ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .enableAnnotationInfo()
             .acceptPackages("dev.dertyp")
             .scan().use { scan ->
-                val testClasses = scan.getClassInfo(GeneratedDocsTestFixturesTest::class.java.name).classpathElementFile
+                val testClasses = scan.getClassInfo(GeneratedDocsTestFixturesTest::class.java.name)!!.classpathElementFile
                 scan.getClassesWithAnnotation(Rpc::class.java.name)
                     .filter { it.isInterface && it.classpathElementFile == testClasses }
-                    .map { it.loadClass() }
+                    .map { Class.forName(it.name, false, GeneratedDocsTestFixturesTest::class.java.classLoader) }
             }
 
     @Test

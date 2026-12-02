@@ -4,14 +4,15 @@ import dev.dertyp.data.TaskConfiguration
 import io.github.classgraph.ClassGraph
 
 object WorkerTasks {
-    val workerClasses: List<Class<Worker>> by lazy {
+    val workerClasses: List<Class<out Worker>> by lazy {
         ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .enableAnnotationInfo()
             .acceptPackages("dev.dertyp.services.schedule")
             .scan().use { scanResult ->
                 scanResult.getClassesWithAnnotation(WorkerTask::class.java.name)
-                    .map { it.loadClass(Worker::class.java) }
+                    .map { Class.forName(it.name, false, Worker::class.java.classLoader).asSubclass(Worker::class.java) }
                     .sortedBy { it.getAnnotation(WorkerTask::class.java).key }
             }
     }

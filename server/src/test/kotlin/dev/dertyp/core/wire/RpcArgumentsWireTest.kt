@@ -70,6 +70,7 @@ class RpcArgumentsWireTest {
 
     private fun rpcServices(): List<KClass<*>> =
         ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .enableAnnotationInfo()
             .acceptPackages("dev.dertyp")
@@ -77,7 +78,7 @@ class RpcArgumentsWireTest {
             .scan().use { scan ->
                 scan.getClassesWithAnnotation(Rpc::class.java.name)
                     .filter { it.isInterface }
-                    .map { it.loadClass().kotlin }
+                    .map { Class.forName(it.name, false, RpcArgumentsWireTest::class.java.classLoader).kotlin }
             }
 
     private fun descriptorOf(service: KClass<*>): RpcServiceDescriptor<*> {

@@ -23,11 +23,12 @@ class HookSubscriberBindingTest {
         every { environment.config } returns MapApplicationConfig()
 
         val subscribers = ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .acceptPackages("dev.dertyp")
             .scan().use { scan ->
-                val production = scan.getClassInfo(HookSubscriber::class.java.name).classpathElementURI
-                scan.getClassesImplementing(HookSubscriber::class.java.name)
+                val production = scan.getClassInfo(HookSubscriber::class.java.name)!!.classpathElementURI
+                scan.getAllClassesImplementing(HookSubscriber::class.java.name)
                     .filter { !it.isAbstract && !it.isInterface && it.classpathElementURI == production }
                     .map { it.name }
                     .toSet()

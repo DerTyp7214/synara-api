@@ -12,13 +12,14 @@ import java.util.UUID
 object SchemaTables {
     val all: List<Table> by lazy {
         ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .acceptPackages("dev.dertyp.db")
             .scan()
             .use { scanResult ->
-                scanResult.getSubclasses(Table::class.java.name)
-                    .loadClasses(Table::class.java)
+                scanResult.getAllSubclasses(Table::class.java.name)
                     .asSequence()
+                    .map { Class.forName(it.name, false, Table::class.java.classLoader).asSubclass(Table::class.java) }
                     .mapNotNull {
                         try {
                             it.kotlin.objectInstance

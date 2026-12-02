@@ -14,6 +14,7 @@ class TestMethodReturnTypeTest {
     @Test
     fun `every test method of the test sources returns nothing, so JUnit runs it`() {
         val (testMethods, returningValue) = ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .enableMethodInfo()
             .enableAnnotationInfo()
@@ -21,7 +22,7 @@ class TestMethodReturnTypeTest {
             .ignoreMethodVisibility()
             .acceptPackages("dev.dertyp")
             .scan().use { scan ->
-                val testClasses = scan.getClassInfo(TestMethodReturnTypeTest::class.java.name).classpathElementURI
+                val testClasses = scan.getClassInfo(TestMethodReturnTypeTest::class.java.name)!!.classpathElementURI
                 val methods = scan.allClasses
                     .filter { it.classpathElementURI == testClasses }
                     .flatMap { it.declaredMethodInfo }

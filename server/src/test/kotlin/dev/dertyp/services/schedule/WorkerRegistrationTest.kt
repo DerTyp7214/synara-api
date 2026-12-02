@@ -31,12 +31,13 @@ class WorkerRegistrationTest : KoinTest {
                 single { scheduleService }
 
                 ClassGraph()
+                    .enableClasspath()
                     .enableClassInfo()
                     .enableAnnotationInfo()
                     .acceptPackages("dev.dertyp.services.schedule")
                     .scan().use { scanResult ->
                         scanResult.getClassesWithAnnotation(WorkerTask::class.java.name).forEach { classInfo ->
-                            val clazz = classInfo.loadClass()
+                            val clazz = Class.forName(classInfo.name, false, WorkerRegistrationTest::class.java.classLoader)
                             single { clazz.getDeclaredConstructor().newInstance() } binds arrayOf(
                                 clazz.kotlin,
                                 Worker::class

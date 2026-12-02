@@ -28,13 +28,14 @@ class LegacyWireRegistryTest {
 
     private fun sealedModelClasses(): List<KClass<*>> =
         ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .enableAnnotationInfo()
             .acceptPackages("dev.dertyp")
             .rejectPackages(WirePlaybackState::class.java.packageName)
             .scan().use { scan ->
                 scan.getClassesWithAnnotation(Serializable::class.java.name)
-                    .map { it.loadClass().kotlin }
+                    .map { Class.forName(it.name, false, LegacyWireRegistryTest::class.java.classLoader).kotlin }
                     .filter { it.isSealed && it.typeParameters.isEmpty() }
             }
 

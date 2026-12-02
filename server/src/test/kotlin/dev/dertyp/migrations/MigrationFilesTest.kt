@@ -13,10 +13,11 @@ class MigrationFilesTest {
     @Test
     fun `no class is a schema migration`() {
         val classes = ClassGraph()
+            .enableClasspath()
             .enableClassInfo()
             .acceptPackages("dev.dertyp")
             .scan().use { scan ->
-                scan.getClassesImplementing(JavaMigration::class.java.name).map { it.name }.sorted()
+                scan.getAllClassesImplementing(JavaMigration::class.java.name).map { it.name }.sorted()
             }
 
         assertEquals(
