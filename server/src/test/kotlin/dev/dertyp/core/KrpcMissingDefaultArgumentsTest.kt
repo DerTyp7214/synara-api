@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalRpcApi::class)
+@file:OptIn(ExperimentalRpcApi::class, ExperimentalSerializationApi::class)
 
 package dev.dertyp.core
 
@@ -31,6 +31,7 @@ import kotlinx.rpc.krpc.ktor.client.rpc
 import kotlinx.rpc.krpc.ktor.server.rpc
 import kotlinx.rpc.krpc.serialization.cbor.cbor
 import kotlinx.rpc.withService
+import kotlinx.serialization.ExperimentalSerializationApi
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.util.UUID

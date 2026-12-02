@@ -17,6 +17,7 @@ import dev.dertyp.testing.insertAlbum
 import io.ktor.server.config.MapApplicationConfig
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.currentTime
@@ -178,6 +179,7 @@ class LyricsProviderWorkerTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun `worker waits for a provider slower than the interactive deadline and stores its answer`(dialect: DbDialect): Unit = runTest {
         setup(dialect, SlowProvider("online"))
         val songId = song("Slow")

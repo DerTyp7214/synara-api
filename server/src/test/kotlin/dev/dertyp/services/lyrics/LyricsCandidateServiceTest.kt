@@ -18,6 +18,7 @@ import io.ktor.server.config.MapApplicationConfig
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -586,6 +587,7 @@ class LyricsCandidateServiceTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun `an interactive lookup leaves a slow provider pending and a lookup without deadline stores it`(dialect: DbDialect): Unit = runTest {
         val slow = SlowProvider("slow", 13.seconds, found(wordLrc))
         setup(dialect, slow)

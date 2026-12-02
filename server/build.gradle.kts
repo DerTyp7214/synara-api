@@ -27,6 +27,11 @@ tasks.shadowJar {
     }
 }
 
+val byteBuddyAgent = configurations.create("byteBuddyAgent") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 tasks.register<JavaExec>("runSearchBenchmark") {
     group = "verification"
     description = "Runs the search performance benchmark comparing SQLite, PostgreSQL, and Redis."
@@ -56,6 +61,8 @@ tasks.register<JavaExec>("generateUiContributionDocs") {
     classpath = sourceSets["test"].runtimeClasspath
     workingDir = rootProject.projectDir
     mustRunAfter(":common-rpc:kspCommonMainKotlinMetadata")
+    jvmArgs("--sun-misc-unsafe-memory-access=allow", "-Xshare:off")
+    jvmArgumentProviders.add(JavaAgentArgumentProvider(byteBuddyAgent))
     args("docs/SERVER_UI_CONTRIBUTIONS.md", "docs/SERVER_UI_CONTRIBUTIONS.json", "docs/MODELS.md", "docs/RPC_SERVICES.md")
 }
 
@@ -192,6 +199,9 @@ dependencies {
     testImplementation(libs.koin.test)
     testImplementation(libs.koin.test.junit5)
     testImplementation(libs.mockk)
+    testImplementation(libs.byte.buddy)
+    testImplementation(libs.byte.buddy.agent)
+    byteBuddyAgent(libs.byte.buddy.agent)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.server.testingHost)
@@ -216,6 +226,7 @@ tasks.test {
     useJUnitPlatform {
         if (project.findProperty("equivalence") == "true") includeTags("equivalence") else excludeTags("equivalence")
     }
+    jvmArgumentProviders.add(JavaAgentArgumentProvider(byteBuddyAgent))
     systemProperty("net.bytebuddy.experimental", "true")
     systemProperty("updateRestGolden", project.findProperty("updateRestGolden") ?: "false")
     systemProperty("withoutContainers", project.findProperty("withoutContainers") ?: "false")

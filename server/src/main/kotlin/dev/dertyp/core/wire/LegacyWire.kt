@@ -1,8 +1,11 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package dev.dertyp.core.wire
 
 import dev.dertyp.rpc.annotations.LegacyWireField
 import dev.dertyp.rpc.annotations.LegacyWireName
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.PolymorphicSerializer
 import kotlinx.serialization.SealedSerializationApi
