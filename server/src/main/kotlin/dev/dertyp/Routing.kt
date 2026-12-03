@@ -1,14 +1,18 @@
 package dev.dertyp
 
 import dev.dertyp.audio.Transcoder
+import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.API_KEY_QUERY
 import dev.dertyp.core.cborFor
 import dev.dertyp.core.clientInfo
+import dev.dertyp.plugins.CookieOriginCheck
+import dev.dertyp.proxy.FrameLimits
 import dev.dertyp.routing.*
 import dev.dertyp.serializers.AppCbor
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.HandshakeService
 import dev.dertyp.services.JwtService
+import dev.dertyp.services.sync.syncCallbackRoute
 import dev.hayden.KHealth
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.github.smiley4.ktoropenapi.config.AuthKeyLocation
@@ -40,6 +44,7 @@ import io.ktor.websocket.close
 import kotlinx.rpc.krpc.ktor.server.rpc
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
+import org.koin.ktor.ext.get
 import org.koin.ktor.ext.inject
 import org.koin.ktor.plugin.koin
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -54,12 +59,7 @@ fun Application.configureRouting() {
         protobuf()
     }
     install(SSE)
-    install(WebSockets) {
-        pingPeriod = 15.seconds
-        timeout = 5.minutes
-        maxFrameSize = Long.MAX_VALUE
-        masking = false
-    }
+    configureWebSockets()
     install(KHealth) {
         successfulCheckStatusCode = HttpStatusCode.Accepted
         unsuccessfulCheckStatusCode = HttpStatusCode.Accepted
@@ -101,6 +101,9 @@ fun Application.configureRouting() {
         }
     }
     install(Compression)
+    install(CookieOriginCheck) {
+        trustedHosts = setOfNotNull(get<ServerConfig>().proxy.hostname)
+    }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
             call.respondText(text = "500: $cause", status = HttpStatusCode.InternalServerError)
@@ -136,6 +139,8 @@ fun Application.configureRouting() {
             registerPublicRestServices(koin)
         }
 
+        syncCallbackRoute()
+
         webSocket("/handshake") {
             val response = HandshakeService.determineHandshakeResponse(call)
             send(Frame.Binary(true, AppCbor.encodeToByteArray(response)))
@@ -147,6 +152,7 @@ fun Application.configureRouting() {
                 // withSynaraPack()
                 rpcConfig { serialization { cborFor(call.clientInfo) } }
                 registerAuthenticatedServices(koin)
+                maxFrameSize = FrameLimits.AUTHENTICATED_MAX_FRAME_SIZE
             }
 
             registerAuthenticatedRestServices(koin)
@@ -159,5 +165,14 @@ fun Application.configureRouting() {
         mcpRouting()
 
         mirrorRouting()
+    }
+}
+
+fun Application.configureWebSockets() {
+    install(WebSockets) {
+        pingPeriod = 15.seconds
+        timeout = 5.minutes
+        maxFrameSize = FrameLimits.UNAUTHENTICATED_MAX_FRAME_SIZE
+        masking = false
     }
 }

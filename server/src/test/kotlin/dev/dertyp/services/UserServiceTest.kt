@@ -1,9 +1,11 @@
 package dev.dertyp.services
 
+import at.favre.lib.crypto.bcrypt.BCrypt
 import dev.dertyp.DbDialect
 import dev.dertyp.TestDatabase
 import dev.dertyp.data.AuthenticationRequest
 import dev.dertyp.data.User
+import dev.dertyp.data.UserCapability
 import dev.dertyp.data.UserPasswordHash
 import dev.dertyp.db.ImageMetadataTable
 import dev.dertyp.db.ImageTable
@@ -169,6 +171,46 @@ class UserServiceTest : KoinTest {
         assertEquals(2, users.size)
     }
 
+    private suspend fun insertAdminAndMember(): Pair<User, User> {
+        val admin = service.createUser(AuthenticationRequest("boss", "pw"), isAdmin = true, capabilities = listOf(UserCapability.entries.first()))!!
+        val member = service.createUser(AuthenticationRequest("member", "pw"), isAdmin = false, capabilities = listOf(UserCapability.entries.first()))!!
+        return service.findUserById(admin.id)!! to service.findUserById(member.id)!!
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `non admin sees another user without admin flag and capabilities`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (admin, member) = insertAdminAndMember()
+        val rpc = RpcUserService(member, service, mockk(relaxed = true))
+
+        listOf(rpc.byId(admin.id), rpc.byUsername(admin.username)).forEach { seen ->
+            assertEquals(admin.copy(isAdmin = false, capabilities = emptyList()), seen)
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `non admin sees themselves in full`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (_, member) = insertAdminAndMember()
+        val rpc = RpcUserService(member, service, mockk(relaxed = true))
+
+        assertEquals(member, rpc.byId(member.id))
+        assertEquals(member, rpc.byUsername(member.username))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `admin sees other users in full`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (admin, member) = insertAdminAndMember()
+        val rpc = RpcUserService(admin, service, mockk(relaxed = true))
+
+        assertEquals(member, rpc.byId(member.id))
+        assertEquals(member, rpc.byUsername(member.username))
+    }
+
     @ParameterizedTest
     @EnumSource(DbDialect::class)
     fun `client facing user calls send an empty password hash`(dialect: DbDialect) = runBlocking {
@@ -239,6 +281,18 @@ class UserServiceTest : KoinTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { authService.validateUser("login", "wrong") }
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `the login dummy hash has the cost of stored password hashes`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        service.createUser(AuthenticationRequest("cost", "secret"))!!
+        val stored = service.passwordHashOf("cost")!!
+
+        val storedCost = BCrypt.verifyer().verify("secret".toCharArray(), stored).details.cost
+        val dummyCost = BCrypt.verifyer().verify("secret".toCharArray(), AuthService.DUMMY_PASSWORD_HASH).details.cost
+        assertEquals(storedCost, dummyCost)
     }
 
     @ParameterizedTest

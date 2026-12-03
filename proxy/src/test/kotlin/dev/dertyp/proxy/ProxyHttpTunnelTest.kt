@@ -21,6 +21,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.server.application.serverConfig
+import io.ktor.server.config.MapApplicationConfig
+import io.ktor.server.engine.applicationEnvironment
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.testing.testApplication
@@ -50,6 +54,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -74,13 +80,11 @@ class ProxyHttpTunnelTest {
         query: String = "id=s1&http=1",
         block: suspend DefaultClientWebSocketSession.(HttpClient) -> Unit
     ) = testApplication {
-        application {
-            module()
-        }
+        keyedProxy()
         val client = createClient {
             install(WebSockets)
         }
-        client.webSocket("/proxy/server?$query") {
+        client.webSocket("/proxy/server?key=$TEST_PROXY_KEY&$query") {
             next<ProxyMessage.AssignedId>()
             block(client)
         }
@@ -90,9 +94,7 @@ class ProxyHttpTunnelTest {
 
     @Test
     fun `unknown instance gives 503`() = testApplication {
-        application {
-            module()
-        }
+        keyedProxy()
         val plain = client.get("/missing/api/songs")
         assertEquals(HttpStatusCode.ServiceUnavailable, plain.status)
         assertNull(plain.headers[HttpHeaders.AccessControlAllowOrigin])
@@ -131,14 +133,12 @@ class ProxyHttpTunnelTest {
 
     @Test
     fun `registration with a reserved id is rejected`() = testApplication {
-        application {
-            module()
-        }
+        keyedProxy()
         val client = createClient {
             install(WebSockets)
         }
         for (id in listOf("proxy", "instances")) {
-            client.webSocket("/proxy/server?id=$id&http=1") {
+            client.webSocket("/proxy/server?key=$TEST_PROXY_KEY&id=$id&http=1") {
                 val reason = withTimeout(20.seconds) { closeReason.await() }
                 assertEquals(CloseReason.Codes.CANNOT_ACCEPT.code, reason?.code)
                 assertEquals("Requested ID is reserved", reason?.message)
@@ -209,6 +209,22 @@ class ProxyHttpTunnelTest {
         assertFalse(result.headers.contains("X-Server-Hop"))
         assertContentEquals(body, result.bodyAsBytes())
         assertEquals(emptyList(), messagesUntilPong())
+    }
+
+    @Test
+    fun `a request carries the address the proxy sees and never one the client sends`() = tunnelTest { client ->
+        val response = async {
+            client.get("/s1/api/songs") {
+                header(ProxyMessage.CLIENT_ADDRESS_HEADER, "203.0.113.9")
+            }
+        }
+
+        val request = next<ProxyMessage.HttpRequest>()
+        assertNotNull(request.clientAddress)
+        assertNotEquals("203.0.113.9", request.clientAddress)
+        assertNull(request.headers[ProxyMessage.CLIENT_ADDRESS_HEADER])
+        send(ProxyMessage.HttpResponse(request.clientId, 204, Headers.Empty, true).toFrame())
+        assertEquals(HttpStatusCode.NoContent, withTimeout(20.seconds) { response.await() }.status)
     }
 
     @Test
@@ -470,15 +486,13 @@ class ProxyHttpTunnelTest {
 
     @Test
     fun `tunnel closing before the head gives 502`() = testApplication {
-        application {
-            module()
-        }
+        keyedProxy()
         val client = createClient {
             install(WebSockets)
         }
         coroutineScope {
             lateinit var response: Deferred<HttpResponse>
-            client.webSocket("/proxy/server?id=s1&http=1") {
+            client.webSocket("/proxy/server?key=$TEST_PROXY_KEY&id=s1&http=1") {
                 next<ProxyMessage.AssignedId>()
                 response = this@coroutineScope.async {
                     client.get("/s1/api/songs") { header(HttpHeaders.Origin, "https://app.example") }
@@ -494,15 +508,13 @@ class ProxyHttpTunnelTest {
 
     @Test
     fun `tunnel closing during the body truncates the response`() = testApplication {
-        application {
-            module()
-        }
+        keyedProxy()
         val client = createClient {
             install(WebSockets)
         }
         coroutineScope {
             lateinit var body: Deferred<Result<ByteArray>>
-            client.webSocket("/proxy/server?id=s1&http=1") {
+            client.webSocket("/proxy/server?key=$TEST_PROXY_KEY&id=s1&http=1") {
                 next<ProxyMessage.AssignedId>()
                 val headSeen = CompletableDeferred<Unit>()
                 body = this@coroutineScope.async {
@@ -781,14 +793,21 @@ class ProxyHttpTunnelTest {
     }
 
     private fun nettyTest(block: suspend DefaultClientWebSocketSession.(port: Int) -> Unit) = runBlocking {
-        val server = embeddedServer(Netty, port = 0) { module() }.start(wait = false)
+        val server = embeddedServer(
+            Netty,
+            serverConfig(applicationEnvironment { config = MapApplicationConfig("proxy.key" to TEST_PROXY_KEY) }) {
+                module { module() }
+            },
+        ) {
+            connector { port = 0 }
+        }.start(wait = false)
         val client = HttpClient(CIO) {
             install(WebSockets)
         }
         try {
             val port = server.engine.resolvedConnectors().first().port
             withTimeout(60.seconds) {
-                client.webSocket("ws://127.0.0.1:$port/proxy/server?id=s1&http=1") {
+                client.webSocket("ws://127.0.0.1:$port/proxy/server?key=$TEST_PROXY_KEY&id=s1&http=1") {
                     next<ProxyMessage.AssignedId>()
                     block(port)
                 }

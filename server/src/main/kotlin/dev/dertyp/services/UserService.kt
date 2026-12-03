@@ -22,9 +22,12 @@ class RpcUserService(
     private val userService: UserService,
     private val imageService: ImageService
 ) : IUserService {
-    override suspend fun byId(id: UUID) = userService.findUserById(id)
+    override suspend fun byId(id: UUID) = userService.findUserById(id)?.let(::visibleToCaller)
 
-    override suspend fun byUsername(username: String) = userService.findUserByUsername(username)
+    override suspend fun byUsername(username: String) = userService.findUserByUsername(username)?.let(::visibleToCaller)
+
+    private fun visibleToCaller(found: User): User =
+        if (user.isAdmin || found.id == user.id) found else found.copy(isAdmin = false, capabilities = emptyList())
 
     override suspend fun me() = userService.findUserById(user.id)!!
 

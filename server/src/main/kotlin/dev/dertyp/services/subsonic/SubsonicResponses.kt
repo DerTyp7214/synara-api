@@ -380,6 +380,10 @@ fun SubsonicResponse.toJsonString(): String =
 fun subsonicError(code: Int, message: String) =
     SubsonicResponse(status = "failed", error = SubsonicError(code, message))
 
+private val JSONP_CALLBACK = Regex("^[A-Za-z0-9_.$]+$")
+
+fun isJsonpCallback(value: String): Boolean = JSONP_CALLBACK.matches(value)
+
 suspend fun ApplicationCall.respondSubsonic(
     response: SubsonicResponse,
     format: String? = request.queryParameters["f"],
@@ -387,7 +391,15 @@ suspend fun ApplicationCall.respondSubsonic(
 ) {
     when (format?.lowercase()) {
         "json" -> respondText(response.toJsonString(), ContentType.Application.Json)
-        "jsonp" -> respondText("${callback ?: "callback"}(${response.toJsonString()});", ContentType.Text.JavaScript)
+        "jsonp" -> {
+            val name = callback ?: "callback"
+            if (isJsonpCallback(name)) {
+                respondText("$name(${response.toJsonString()});", ContentType.Text.JavaScript)
+            } else {
+                val error = subsonicError(10, "Invalid callback parameter")
+                respondText(error.toJsonString(), ContentType.Application.Json)
+            }
+        }
         else -> respondText(response.toXmlString(), ContentType.Text.Xml.withCharset(Charsets.UTF_8))
     }
 }

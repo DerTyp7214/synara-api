@@ -12,6 +12,8 @@ import dev.dertyp.services.Service
 import dev.dertyp.services.UserService
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
 import io.ktor.server.html.*
 import io.ktor.server.response.*
 import io.ktor.server.util.*
@@ -25,11 +27,18 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.upsert
 import org.koin.ktor.ext.get
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
 @Suppress("unused")
+fun Route.syncCallbackRoute() {
+    get("/sync/{service}/callback") {
+        SyncService.handleCallback(call)
+    }
+}
+
 abstract class SyncService(
     protected val environment: ApplicationEnvironment,
     protected val user: User
@@ -47,11 +56,15 @@ abstract class SyncService(
     protected val clientId: String? get() = credentials.clientId
     protected val clientSecret: String? get() = credentials.clientSecret
 
+    data class AuthFlow(val username: String, val codeVerifier: String)
+
     companion object {
         val authFlowCache = Caffeine.newBuilder()
             .expireAfterWrite(15, TimeUnit.MINUTES)
             .maximumSize(1000)
-            .build<String, String>()
+            .build<String, AuthFlow>()
+
+        private val secureRandom = SecureRandom()
 
         private suspend fun getInstance(
             name: String?,
@@ -96,7 +109,10 @@ abstract class SyncService(
             service.handleAuth(call)
         }
 
-        suspend fun handleCallback(call: ApplicationCall, username: String?) {
+        suspend fun handleCallback(call: ApplicationCall) {
+            val state = call.request.queryParameters["state"]
+            val username = state?.let { authFlowCache.getIfPresent(it)?.username }
+                ?: return call.respond(HttpStatusCode.BadRequest, "Invalid state")
             val service = getInstance(call.parameters["service"], call, username) ?: return call.respond(
                 HttpStatusCode.BadRequest,
                 "Invalid Service"
@@ -150,8 +166,14 @@ abstract class SyncService(
     fun generateCodeVerifier(length: Int = 128): String {
         val chars = ('a'..'z') + ('A'..'Z') + ('0'..'9') + '-' + '.' + '_' + '~'
         return (1..length)
-            .map { chars.random() }
+            .map { chars[secureRandom.nextInt(chars.size)] }
             .joinToString("")
+    }
+
+    fun generateState(): String {
+        val bytes = ByteArray(32)
+        secureRandom.nextBytes(bytes)
+        return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(bytes)
     }
 
     fun generateCodeChallenge(codeVerifier: String): String {

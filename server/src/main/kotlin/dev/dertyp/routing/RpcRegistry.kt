@@ -355,7 +355,8 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
         RpcRemoteControlService(
             user,
             sessionId,
-            remoteControlService
+            remoteControlService,
+            sessionService
         ).withAuthorization<IRemoteControlService>(user).withLogging<IRemoteControlService>(call)
     }
     registrar.register(ICustomAudioService::class) {

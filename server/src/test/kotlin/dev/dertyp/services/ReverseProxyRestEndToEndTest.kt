@@ -6,11 +6,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.UnsynchronizedAppenderBase
 import dev.dertyp.StreamInfo
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.ForwardedClientAddress
 import dev.dertyp.core.HttpClientFactory
 import dev.dertyp.core.UnauthorizedException
 import dev.dertyp.core.anyHeader
+import dev.dertyp.core.clientAddress
 import dev.dertyp.data.*
 import dev.dertyp.proxy.HttpTunnel
+import dev.dertyp.proxy.ProxyMessage
 import dev.dertyp.proxy.module as proxyModule
 import dev.dertyp.routing.radioRouting
 import dev.dertyp.routing.rest.*
@@ -72,6 +75,7 @@ import org.koin.dsl.module
 import org.koin.test.KoinTest
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.net.InetAddress
 import java.net.Socket
 import java.nio.file.Files
 import java.util.Collections
@@ -170,6 +174,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
     private val fileNames = ConcurrentHashMap<UUID, String>()
     private val authorizations: MutableList<String?> = Collections.synchronizedList(mutableListOf())
     private val notes: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val clientAddresses: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val bridge = HueBridgeInfo(id = UUID.randomUUID(), bridgeId = "abc", ip = "10.0.0.2", name = "Bridge")
 
     private lateinit var directory: File
@@ -187,6 +192,8 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         coEvery { sessionService.isSessionActive(activeSession) } returns true
         coEvery { sessionService.isSessionActive(loginSession) } returns true
         coEvery { sessionService.createSession(user.id, any(), any()) } returns loginSession
+        coEvery { sessionService.sessionBelongsTo(activeSession, user.id) } returns true
+        coEvery { sessionService.sessionBelongsTo(loginSession, user.id) } returns true
         coEvery { apiKeyService.resolveUser(any(), any()) } returns user
         coEvery { hue.listBridges() } returns listOf(bridge)
     }
@@ -235,6 +242,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         intercept(ApplicationCallPipeline.Plugins) {
             authorizations += call.request.headers[HttpHeaders.Authorization]
             call.request.headers[NOTE_HEADER]?.let { notes += it }
+            clientAddresses += call.clientAddress()
         }
         routing {
             authenticate(JwtService.AUTH_PROVIDER, optional = true) {
@@ -279,6 +287,8 @@ class ReverseProxyRestEndToEndTest : KoinTest {
                 single { userService }
                 single { sessionService }
                 single { apiKeyService }
+                single { AuthService(userService, jwtService, refreshTokenService) }
+                single { LoginThrottle() }
             })
         }
         val serviceLogger = LoggerFactory.getLogger(ReverseProxyService::class.simpleName) as Logger
@@ -820,6 +830,33 @@ class ReverseProxyRestEndToEndTest : KoinTest {
     }
 
     @Test
+    fun `the server sees the address the proxy saw and never one a client claims`() = endToEnd {
+        suspend fun seen(port: Int, prefix: String, extra: String): String = withContext(Dispatchers.IO) {
+            clientAddresses.clear()
+            val request = "GET $prefix/hue/bridges HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer $token\r\n" +
+                "Connection: close\r\n$extra\r\n"
+            val answer = Socket(InetAddress.getByName("127.0.0.1"), port, InetAddress.getByName(CLIENT_ADDRESS), 0)
+                .use { socket ->
+                    socket.soTimeout = 20_000
+                    socket.getOutputStream().write(request.toByteArray(Charsets.ISO_8859_1))
+                    socket.getOutputStream().flush()
+                    String(socket.getInputStream().readBytes(), Charsets.ISO_8859_1)
+                }
+            assertEquals("200", answer.statusCode(), "$prefix $extra")
+            clientAddresses.single()
+        }
+
+        val claimed = "${ForwardedClientAddress.ADDRESS_HEADER}: $CLAIMED_ADDRESS\r\n" +
+            "${ForwardedClientAddress.SECRET_HEADER}: guess\r\n" +
+            "${ProxyMessage.CLIENT_ADDRESS_HEADER}: $CLAIMED_ADDRESS\r\n" +
+            "${HttpHeaders.XForwardedFor}: $CLAIMED_ADDRESS\r\n"
+        for (extra in listOf("", claimed)) {
+            assertEquals(CLIENT_ADDRESS, seen(proxyPort, "/$INSTANCE", extra), extra)
+            assertEquals(CLIENT_ADDRESS, seen(targetPort, "", extra), extra)
+        }
+    }
+
+    @Test
     fun `request header values reach the server with the bytes the client sent`() = endToEnd {
         suspend fun seen(port: Int, prefix: String, value: String): List<String> {
             notes.clear()
@@ -902,6 +939,8 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         const val PASSWORD = "correct horse"
         const val PATH_TEXT = "a b/c?d"
         const val NOTE_HEADER = "X-Note"
+        const val CLIENT_ADDRESS = "127.0.0.2"
+        const val CLAIMED_ADDRESS = "203.0.113.9"
         const val ASCII_NOTE = "a!#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~ z"
         const val UNAUTHORIZED_BODY = "Token is not valid or has expired"
         const val HAND_WRITTEN_RADIO_BODY = "invalid session id"

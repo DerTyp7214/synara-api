@@ -24,6 +24,7 @@ An admin implicitly has every capability, so every method on this page is open t
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `syncNow` | Run a backup sync now and return the resulting state. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `testConnection` | Probe a receiver. Uses the stored configuration when no config is given. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `updateConfig` | Update the backup configuration. |
+| [ILyricsService](RPC_SERVICES.md#devdertypservicesilyricsservice) | `startSyncWorker` | Start the background lyrics synchronization worker. |
 | [IMirrorService](RPC_SERVICES.md#devdertypservicesimirrorservice) | `getAlbums` | Stream all local albums for mirroring. |
 | [IMirrorService](RPC_SERVICES.md#devdertypservicesimirrorservice) | `getArtistAliases` | Stream all artist name aliases for mirroring. |
 | [IMirrorService](RPC_SERVICES.md#devdertypservicesimirrorservice) | `getArtistSplitAliases` | Stream all artist split-name mappings for mirroring. |

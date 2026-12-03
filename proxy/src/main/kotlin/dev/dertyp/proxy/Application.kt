@@ -17,9 +17,13 @@ import io.ktor.websocket.close
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
@@ -31,6 +35,32 @@ fun main(args: Array<String>) {
 
 private val logger = LoggerFactory.getLogger("Proxy")
 
+const val CLIENT_QUEUE_BUDGET = 16L * 1024 * 1024
+
+class ByteBudget(private val limit: Long) {
+    private val used = MutableStateFlow(0L)
+
+    suspend fun acquire(bytes: Long): Boolean {
+        while (true) {
+            val current = used.first { it == CLOSED || it == 0L || it + bytes <= limit }
+            if (current == CLOSED) return false
+            if (used.compareAndSet(current, current + bytes)) return true
+        }
+    }
+
+    fun release(bytes: Long) {
+        used.update { if (it == CLOSED) CLOSED else it - bytes }
+    }
+
+    fun close() {
+        used.value = CLOSED
+    }
+
+    private companion object {
+        const val CLOSED = -1L
+    }
+}
+
 class ServerTunnel(
     val id: String,
     val name: String?,
@@ -38,26 +68,35 @@ class ServerTunnel(
     val http: Boolean
 ) {
     val clients = ConcurrentHashMap<UUID, WebSocketServerSession>()
+    val clientBudgets = ConcurrentHashMap<UUID, ByteBudget>()
     val sendChannel = Channel<ProxyMessage>(Channel.UNLIMITED)
     val httpStreams = HttpStreams(sendChannel)
 
     init {
         session.launch {
             for (msg in sendChannel) {
-                val frame = try {
-                    msg.toFrame()
-                } catch (e: IllegalArgumentException) {
-                    logger.error("[{}] Dropping a message that cannot be encoded", id, e)
-                    continue
-                }
                 try {
-                    session.send(frame)
-                } catch (e: Exception) {
-                    logger.error("[{}] Failed to send message to server tunnel", id, e)
-                    break
+                    val frame = try {
+                        msg.toFrame()
+                    } catch (e: IllegalArgumentException) {
+                        logger.error("[{}] Dropping a message that cannot be encoded", id, e)
+                        continue
+                    }
+                    try {
+                        session.send(frame)
+                    } catch (e: Exception) {
+                        logger.error("[{}] Failed to send message to server tunnel", id, e)
+                        break
+                    }
+                } finally {
+                    if (msg is ProxyMessage.ClientFrame) clientBudgets[msg.clientId]?.release(msg.data.size.toLong())
                 }
             }
         }
+    }
+
+    fun close() {
+        clientBudgets.values.forEach { it.close() }
     }
 }
 
@@ -70,16 +109,19 @@ fun Application.module() {
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 15.seconds
-        maxFrameSize = Long.MAX_VALUE
+        maxFrameSize = FrameLimits.UNAUTHENTICATED_MAX_FRAME_SIZE
         masking = false
     }
     install(ContentNegotiation) {
         json()
     }
 
-    routing {
-        val proxyKey = environment.config.propertyOrNull("proxy.key")?.getString()
+    val proxyKey = environment.config.propertyOrNull("proxy.key")?.getString().orEmpty()
+    if (proxyKey.isEmpty()) {
+        logger.error("PROXY_KEY is empty: every server tunnel is refused until a key is configured")
+    }
 
+    routing {
         get("/instances") {
             val instances = tunnels.values.map { InstanceInfo(it.id, it.name) }
             call.respond(instances)
@@ -87,11 +129,12 @@ fun Application.module() {
 
         webSocket("/proxy/server") {
             val key = call.request.queryParameters["key"] ?: call.request.headers["X-Proxy-Key"]
-            if (!proxyKey.isNullOrEmpty() && key != proxyKey) {
+            if (proxyKey.isEmpty() || key == null || !MessageDigest.isEqual(key.toByteArray(), proxyKey.toByteArray())) {
                 logger.warn("Server connection rejected: Invalid or missing API key")
                 close(CloseReason(CloseReason.Codes.CANNOT_ACCEPT, "Invalid or missing API key"))
                 return@webSocket
             }
+            maxFrameSize = Long.MAX_VALUE
 
             val requestedId = call.request.queryParameters["id"]
             val serverName = call.request.queryParameters["name"]
@@ -149,6 +192,10 @@ fun Application.module() {
                             tunnel.clients.remove(msg.clientId)?.close()
                         }
 
+                        is ProxyMessage.ClientFrameLimit -> {
+                            tunnel.clients[msg.clientId]?.maxFrameSize = msg.maxFrameSize
+                        }
+
                         is ProxyMessage.Ping -> {
                             tunnel.sendChannel.send(ProxyMessage.Pong)
                         }
@@ -167,6 +214,7 @@ fun Application.module() {
                 }
             } finally {
                 tunnels.remove(assignedId)
+                tunnel.close()
                 tunnel.httpStreams.close()
                 tunnel.clients.values.forEach {
                     it.close(CloseReason(CloseReason.Codes.SERVICE_RESTART, "Server disconnected"))
@@ -195,21 +243,26 @@ fun Application.module() {
 
             val clientId = UUID.randomUUID()
             logger.info("[{}] New client connection {} for URI {}", id, clientId, uri)
+            val budget = ByteBudget(CLIENT_QUEUE_BUDGET)
+            tunnel.clientBudgets[clientId] = budget
             tunnel.clients[clientId] = this
 
             val headers = call.request.headers.entries().associate { it.key to it.value.joinToString(",") }
-            tunnel.sendChannel.send(ProxyMessage.NewClient(clientId, uri, headers))
+            tunnel.sendChannel.send(ProxyMessage.NewClient(clientId, uri, headers, call.request.local.remoteAddress))
 
             try {
                 for (frame in incoming) {
-                    val isBinary = frame is Frame.Binary
-                    tunnel.sendChannel.send(ProxyMessage.ClientFrame(clientId, frame.data, isBinary))
+                    val data = frame.data
+                    if (!budget.acquire(data.size.toLong())) break
+                    tunnel.sendChannel.send(ProxyMessage.ClientFrame(clientId, data, frame is Frame.Binary))
                 }
             } catch (e: Exception) {
                 logger.error("[{}] Error in client connection {}", id, clientId, e)
             } finally {
                 logger.info("[{}] Client {} disconnected", id, clientId)
                 tunnel.clients.remove(clientId)
+                tunnel.clientBudgets.remove(clientId, budget)
+                budget.close()
                 tunnel.sendChannel.send(ProxyMessage.ClientDisconnected(clientId))
             }
         }

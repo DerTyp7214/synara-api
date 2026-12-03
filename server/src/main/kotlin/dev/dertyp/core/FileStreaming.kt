@@ -11,7 +11,7 @@ import java.nio.file.Files
 fun File.chunkFlow(offset: Long, chunkSize: Int): Flow<ByteArray> = flow {
     RandomAccessFile(this@chunkFlow, "r").use { input ->
         input.seek(offset)
-        val buffer = ByteArray(chunkSize)
+        val buffer = ByteArray(minOf(chunkSize.toLong(), input.length() - offset).coerceAtLeast(1).toInt())
         var bytesRead = input.read(buffer)
         while (bytesRead != -1) {
             emit(buffer.copyOf(bytesRead))

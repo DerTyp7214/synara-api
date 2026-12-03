@@ -71,7 +71,10 @@ class PodcastStreamService(
 
                 var remaining = if (response.status == HttpStatusCode.PartialContent) 0L else offset
                 val channel = response.bodyAsChannel()
-                val buffer = ByteArray(chunkSize)
+                val bodyLength = response.contentLength() ?: MAX_REMOTE_CHUNK.toLong()
+                val buffer = ByteArray(
+                    minOf(chunkSize.toLong(), bodyLength, MAX_REMOTE_CHUNK.toLong()).coerceAtLeast(1).toInt()
+                )
 
                 while (true) {
                     val read = channel.readAvailable(buffer, 0, buffer.size)
@@ -130,5 +133,9 @@ class PodcastStreamService(
                 total ?: response.contentLength() ?: 0L
             }
         }
+    }
+
+    companion object {
+        private const val MAX_REMOTE_CHUNK = 8 * 1024 * 1024
     }
 }

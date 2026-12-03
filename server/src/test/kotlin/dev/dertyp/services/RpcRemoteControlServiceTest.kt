@@ -1,5 +1,6 @@
 package dev.dertyp.services
 
+import dev.dertyp.core.UnauthorizedException
 import dev.dertyp.data.ClientRequestStatus
 import dev.dertyp.data.PlaybackCommand
 import dev.dertyp.data.RemotePlaybackStatus
@@ -11,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -21,7 +23,10 @@ class RpcRemoteControlServiceTest {
     private val remoteControlService = mockk<RemoteControlService>(relaxed = true)
     private val user = User(UUID.randomUUID(), "user")
     private val sessionId = UUID.randomUUID()
-    private val service = RpcRemoteControlService(user, sessionId, remoteControlService)
+    private val sessionService = mockk<SessionService>().also {
+        coEvery { it.sessionBelongsTo(any(), user.id) } returns true
+    }
+    private val service = RpcRemoteControlService(user, sessionId, remoteControlService, sessionService)
 
     private fun status(positionMs: Long) = RemotePlaybackStatus(
         songId = UUID.randomUUID(),
@@ -54,14 +59,28 @@ class RpcRemoteControlServiceTest {
     }
 
     @Test
-    fun `observeStatus forwards the user id and the target session`() {
+    fun `observeStatus forwards the user id and the target session`(): Unit = runBlocking {
         val targetSessionId = UUID.randomUUID()
         val stored = status(30)
         every { remoteControlService.observeStatus(user.id, targetSessionId) } returns flowOf(stored)
 
-        service.observeStatus(targetSessionId)
+        assertEquals(listOf(stored), service.observeStatus(targetSessionId).toList())
 
         verify(exactly = 1) { remoteControlService.observeStatus(user.id, targetSessionId) }
+    }
+
+    @Test
+    fun `a session of another user is rejected before the device state is looked at`(): Unit = runBlocking {
+        val foreign = UUID.randomUUID()
+        coEvery { sessionService.sessionBelongsTo(foreign, user.id) } returns false
+
+        assertThrows<UnauthorizedException> { service.getStatus(foreign) }
+        assertThrows<UnauthorizedException> { service.observeStatus(foreign).toList() }
+        assertThrows<UnauthorizedException> { service.sendCommand(foreign, PlaybackCommand.TogglePlayPause) }
+
+        verify(exactly = 0) { remoteControlService.getStatus(any(), any()) }
+        verify(exactly = 0) { remoteControlService.observeStatus(any(), any()) }
+        coVerify(exactly = 0) { remoteControlService.sendCommand(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -81,7 +100,7 @@ class RpcRemoteControlServiceTest {
 
     @Test
     fun `reportStatus without a session throws IllegalStateException`() {
-        val withoutSession = RpcRemoteControlService(user, null, remoteControlService)
+        val withoutSession = RpcRemoteControlService(user, null, remoteControlService, sessionService)
 
         assertThrows<IllegalStateException> {
             runBlocking { withoutSession.reportStatus(status(40)) }
@@ -90,7 +109,7 @@ class RpcRemoteControlServiceTest {
 
     @Test
     fun `sendCommand without a session throws IllegalStateException`() {
-        val withoutSession = RpcRemoteControlService(user, null, remoteControlService)
+        val withoutSession = RpcRemoteControlService(user, null, remoteControlService, sessionService)
 
         assertThrows<IllegalStateException> {
             runBlocking { withoutSession.sendCommand(UUID.randomUUID(), PlaybackCommand.TogglePlayPause) }

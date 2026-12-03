@@ -35,10 +35,10 @@ abstract class TidalSyncServiceBase(
     override fun buildAuthUrl(call: ApplicationCall): String {
         if (clientId == null) throw IllegalArgumentException("clientId must be specified!")
 
-        val state = call.getUsername()
+        val state = generateState()
         val codeVerifier = generateCodeVerifier()
 
-        authFlowCache.put(state, codeVerifier)
+        authFlowCache.put(state, AuthFlow(call.getUsername(), codeVerifier))
 
         return url {
             protocol = URLProtocol.HTTPS
@@ -63,8 +63,8 @@ abstract class TidalSyncServiceBase(
         if (code == null || state == null)
             throw IllegalArgumentException("Code and State must be specified!")
 
-        val codeVerifier =
-            authFlowCache.getIfPresent(state) ?: throw IllegalArgumentException("State must be specified!")
+        val codeVerifier = authFlowCache.asMap().remove(state)?.codeVerifier
+            ?: throw IllegalArgumentException("State must be specified!")
 
         val url = url {
             protocol = URLProtocol.HTTPS

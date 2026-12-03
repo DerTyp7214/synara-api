@@ -85,4 +85,19 @@ class SubsonicEnvelopeTest {
         assertTrue(xml.contains("songCount=\"3\""))
         assertTrue(xml.contains(">Electronic</genre>"))
     }
+
+    @Test
+    fun `jsonp callback accepts identifiers and dotted names`() {
+        listOf("callback", "jQuery_123", "a.b.c", "\$cb", "Foo.bar_2").forEach {
+            assertTrue(isJsonpCallback(it), it)
+        }
+    }
+
+    @Test
+    fun `jsonp callback rejects script injection`() {
+        listOf(
+            "alert(document.domain);//", "</script><script>alert(1)</script>", "a b", "a-b", "cb()", "", "a;b",
+            "cb\n", "cb\"",
+        ).forEach { assertFalse(isJsonpCallback(it), it) }
+    }
 }

@@ -3,6 +3,7 @@ package dev.dertyp.services
 import com.sksamuel.scrimage.ImmutableImage
 import dev.dertyp.ApiClient
 import dev.dertyp.core.HttpClientPriority
+import dev.dertyp.core.UnauthorizedException
 import dev.dertyp.core.isImage
 import dev.dertyp.core.isURL
 import dev.dertyp.core.paging
@@ -126,7 +127,7 @@ class ImageRpcService(private val user: User?, private val imageService: ImageSe
 
     override suspend fun moveImages(oldPath: String, newPath: String): Int {
         if (user == null) throw IllegalStateException("No user found")
-        if (!user.isAdmin) throw IllegalStateException("Only admins can move images")
+        if (!user.isAdmin) throw UnauthorizedException("Only admins can move images")
         return imageService.moveImages(oldPath, newPath)
     }
 

@@ -50,7 +50,7 @@ private fun Headers.without(names: Set<String>): Headers {
 
 fun ProxyMessage.HttpRequest.hasEncodableMethod(): Boolean = ProxyMessage.isMethodEncodable(method)
 
-fun ProxyMessage.HttpRequest.headSize(): Int = ProxyMessage.requestHeadSize(method, uri, headers)
+fun ProxyMessage.HttpRequest.headSize(): Int = ProxyMessage.requestHeadSize(method, uri, headers, clientAddress)
 
 fun ProxyMessage.HttpResponse.headSize(): Int = ProxyMessage.responseHeadSize(headers)
 

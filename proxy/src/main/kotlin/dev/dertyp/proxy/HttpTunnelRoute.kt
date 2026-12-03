@@ -230,7 +230,8 @@ fun Route.httpTunnel(tunnels: Map<String, ServerTunnel>) {
                 call.request.httpMethod.value,
                 call.request.uri.removePrefix("/$id").let { if (it.startsWith("/")) it else "/$it" },
                 requestHeaders.withoutRequestHopByHop(),
-                noBody
+                noBody,
+                call.request.local.remoteAddress
             )
             if (!request.hasEncodableMethod()) {
                 call.respondProxyStatus(HttpStatusCode.BadRequest)

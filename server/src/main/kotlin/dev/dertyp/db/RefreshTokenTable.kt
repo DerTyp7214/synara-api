@@ -8,6 +8,7 @@ object RefreshTokenTable : UUIDTable(name = "refreshToken") {
     val userId = reference("userId", UserTable.id, onDelete = ReferenceOption.CASCADE)
     val sessionId = reference("sessionId", SessionTable.id, onDelete = ReferenceOption.CASCADE).nullable()
     val isRevoked = bool("isRevoked").default(false)
+    val revokedAt = long("revokedAt").nullable()
     val expiresAt = long("expiresAt")
 
     init {

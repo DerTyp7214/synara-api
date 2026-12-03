@@ -173,7 +173,7 @@ fun Route.registerAuthenticatedRestServices(koin: Koin) {
     }
     registerIRemoteControlServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
-        RpcRemoteControlService(user, call.getSessionId(), koin.get()).withAuthorization<IRemoteControlService>(user)
+        RpcRemoteControlService(user, call.getSessionId(), koin.get(), koin.get()).withAuthorization<IRemoteControlService>(user)
     }
     registerICustomAudioServiceRest(authenticated = true) {
         val user = call.getUser()

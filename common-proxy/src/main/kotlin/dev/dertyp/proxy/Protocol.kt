@@ -16,6 +16,11 @@ data class ConnectionMetadata(val uri: String, val headers: Map<String, String>)
 @Serializable
 data class InstanceInfo(val id: String, val name: String?)
 
+object FrameLimits {
+    const val UNAUTHENTICATED_MAX_FRAME_SIZE = 4L * 1024 * 1024
+    const val AUTHENTICATED_MAX_FRAME_SIZE = 512L * 1024 * 1024
+}
+
 enum class HttpResetReason(val code: Int) {
     CANCEL(0),
     REFUSED(1),
@@ -34,7 +39,8 @@ sealed class ProxyMessage {
     data class NewClient(
         override val clientId: UUID,
         val uri: String,
-        val headers: Map<String, String>
+        val headers: Map<String, String>,
+        val clientAddress: String? = null
     ) : ProxyMessage()
 
     data class ClientFrame(
@@ -81,7 +87,8 @@ sealed class ProxyMessage {
         val method: String,
         val uri: String,
         val headers: Headers,
-        val noBody: Boolean
+        val noBody: Boolean,
+        val clientAddress: String? = null
     ) : ProxyMessage()
 
     data class HttpResponse(
@@ -121,6 +128,8 @@ sealed class ProxyMessage {
 
     data class HttpWindow(override val clientId: UUID, val increment: Long) : ProxyMessage()
 
+    data class ClientFrameLimit(override val clientId: UUID, val maxFrameSize: Long) : ProxyMessage()
+
     fun toFrame(): Frame {
         val type = when (this) {
             is NewClient -> 0
@@ -134,22 +143,26 @@ sealed class ProxyMessage {
             is HttpBody -> 8
             is HttpReset -> 9
             is HttpWindow -> 10
+            is ClientFrameLimit -> 11
         }
         val subType = when (this) {
+            is NewClient -> if (clientAddress != null) CLIENT_ADDRESS_FLAG else 0
             is ClientFrame -> if (isBinary) 1 else 0
-            is HttpRequest -> if (noBody) 1 else 0
+            is HttpRequest -> (if (noBody) 1 else 0) or (if (clientAddress != null) CLIENT_ADDRESS_FLAG else 0)
             is HttpResponse -> if (noBody) 1 else 0
             is HttpBody -> if (last) 1 else 0
             is HttpReset -> reason.code
             else -> 0
         }
         val payload = when (this) {
-            is NewClient -> Json.encodeToString(ConnectionMetadata.serializer(), ConnectionMetadata(uri, headers))
-                .toByteArray()
+            is NewClient -> Json.encodeToString(
+                ConnectionMetadata.serializer(),
+                ConnectionMetadata(uri, headers.withClientAddress(clientAddress))
+            ).toByteArray()
 
             is ClientFrame -> data
             is AssignedId -> id.toByteArray()
-            is HttpRequest -> encodeRequestHead(method, uri, headers)
+            is HttpRequest -> encodeRequestHead(method, uri, headers.withClientAddress(clientAddress))
             is HttpResponse -> encodeResponseHead(status, headers)
             is HttpBody -> {
                 require(data.size <= HttpTunnel.BODY_CHUNK_SIZE) { "Body chunk of ${data.size} bytes exceeds ${HttpTunnel.BODY_CHUNK_SIZE}" }
@@ -159,6 +172,11 @@ sealed class ProxyMessage {
             is HttpWindow -> {
                 require(increment in 0..MAX_U32) { "Window increment $increment does not fit into 32 bits" }
                 ByteBuffer.allocate(4).putInt(increment.toInt()).array()
+            }
+
+            is ClientFrameLimit -> {
+                require(maxFrameSize > 0) { "Frame limit $maxFrameSize is not positive" }
+                ByteBuffer.allocate(8).putLong(maxFrameSize).array()
             }
 
             else -> ByteArray(0)
@@ -175,6 +193,8 @@ sealed class ProxyMessage {
     }
 
     companion object {
+        const val CLIENT_ADDRESS_HEADER = "X-Synara-Proxy-Client-Address"
+        private const val CLIENT_ADDRESS_FLAG = 2
         private const val PREFIX_SIZE = 1 + 16 + 1
         private const val MAX_U8 = 0xFF
         private const val MAX_U16 = 0xFFFF
@@ -206,7 +226,8 @@ sealed class ProxyMessage {
                         ConnectionMetadata.serializer(),
                         String(buffer.take(buffer.remaining().toLong()))
                     )
-                    NewClient(clientId, metadata.uri, metadata.headers)
+                    val address = metadata.headers[CLIENT_ADDRESS_HEADER].takeIf { subType and CLIENT_ADDRESS_FLAG != 0 }
+                    NewClient(clientId, metadata.uri, metadata.headers.withoutClientAddress(), address)
                 }
 
                 1 -> ClientFrame(clientId, buffer.take(buffer.remaining().toLong()), subType == 1)
@@ -219,7 +240,14 @@ sealed class ProxyMessage {
                     val uri = String(buffer.take(buffer.u32()), Charsets.UTF_8)
                     val headers = buffer.headers()
                     if (method.isEmpty() || buffer.hasRemaining()) null
-                    else HttpRequest(clientId, method, uri, headers, subType and 1 == 1)
+                    else HttpRequest(
+                        clientId,
+                        method,
+                        uri,
+                        headers.withoutClientAddress(),
+                        subType and 1 == 1,
+                        headers[CLIENT_ADDRESS_HEADER].takeIf { subType and CLIENT_ADDRESS_FLAG != 0 }
+                    )
                 }
 
                 7 -> {
@@ -239,6 +267,11 @@ sealed class ProxyMessage {
                     if (buffer.hasRemaining()) null else HttpWindow(clientId, increment)
                 }
 
+                11 -> {
+                    val maxFrameSize = buffer.getLong()
+                    if (buffer.hasRemaining() || maxFrameSize <= 0) null else ClientFrameLimit(clientId, maxFrameSize)
+                }
+
                 else -> null
             }
         }
@@ -246,8 +279,28 @@ sealed class ProxyMessage {
         internal fun isMethodEncodable(method: String): Boolean =
             method.length in 1..MAX_U8 && method.all { it.code < 0x80 }
 
-        internal fun requestHeadSize(method: String, uri: String, headers: Headers): Int =
-            1 + method.length + 4 + uri.toByteArray(Charsets.UTF_8).size + headersSize(headers)
+        internal fun requestHeadSize(method: String, uri: String, headers: Headers, clientAddress: String?): Int =
+            1 + method.length + 4 + uri.toByteArray(Charsets.UTF_8).size +
+                headersSize(headers.withClientAddress(clientAddress))
+
+        private fun isClientAddressHeader(name: String): Boolean = name.equals(CLIENT_ADDRESS_HEADER, ignoreCase = true)
+
+        private fun Map<String, String>.withoutClientAddress(): Map<String, String> =
+            filterKeys { !isClientAddressHeader(it) }
+
+        private fun Map<String, String>.withClientAddress(address: String?): Map<String, String> {
+            val headers = withoutClientAddress()
+            return if (address == null) headers else headers + (CLIENT_ADDRESS_HEADER to address)
+        }
+
+        private fun Headers.withoutClientAddress(): Headers = Headers.build {
+            this@withoutClientAddress.forEach { name, values -> if (!isClientAddressHeader(name)) appendAll(name, values) }
+        }
+
+        private fun Headers.withClientAddress(address: String?): Headers = Headers.build {
+            appendAll(this@withClientAddress.withoutClientAddress())
+            if (address != null) append(CLIENT_ADDRESS_HEADER, address)
+        }
 
         internal fun responseHeadSize(headers: Headers): Int = 2 + headersSize(headers)
 

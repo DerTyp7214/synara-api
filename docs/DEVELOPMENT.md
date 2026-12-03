@@ -232,17 +232,18 @@ Every frame is binary: `[u8 type][16-byte id][u8 subType][payload]`. The id is t
 
 | Type | Message | subType | Payload |
 |---|---|---|---|
-| 0 | `NewClient` | 0 | JSON `{uri, headers}` |
+| 0 | `NewClient` | bit 1 set when the proxy added the client address | JSON `{uri, headers}` |
 | 1 | `ClientFrame` | 1 for a binary websocket frame, else 0 | the frame bytes |
 | 2 | `ClientDisconnected` | 0 | none |
 | 3 | `AssignedId` | 0 | the instance id as UTF-8 text |
 | 4 | `Ping` | 0 | none |
 | 5 | `Pong` | 0 | none |
-| 6 | `HttpRequest` | bit 0 set when the request has no body | `[u8 methodLength][method, ASCII][u32 uriLength][uri, UTF-8][headers]` |
+| 6 | `HttpRequest` | bit 0 set when the request has no body, bit 1 set when the proxy added the client address | `[u8 methodLength][method, ASCII][u32 uriLength][uri, UTF-8][headers]` |
 | 7 | `HttpResponse` | bit 0 set when the response has no body | `[u16 status][headers]` |
 | 8 | `HttpBody` | bit 0 set on the last chunk | up to 65536 bytes of body |
 | 9 | `HttpReset` | the reason | none |
 | 10 | `HttpWindow` | 0 | `[u32 increment]` |
+| 11 | `ClientFrameLimit` | 0 | `[u64 maxFrameSize]`, sent by the server |
 
 `headers` is `[u16 count]` followed by `count` entries of `[u16 nameLength][name][u32 valueLength][value]`. A name with several values is sent as several entries. The proxy removes hop-by-hop headers (`Connection` and the headers it names, `Keep-Alive`, `Transfer-Encoding`, `Upgrade` and the like) in both directions, and `Host`, `Expect` and `HTTP2-Settings` from requests. The `uri` is the request target without the instance id prefix. A frame that cannot be decoded is dropped.
 
@@ -258,7 +259,13 @@ A header value travels in the frame as text with one character per byte of the h
 | Request head or response head | 65536 bytes | `MAX_HEAD_SIZE` |
 | Open HTTP streams per tunnel | 128 | `MAX_CONCURRENT_STREAMS` |
 
-Flow control is a credit per stream and per direction, so a slow reader of one response holds back only that stream. The sender of body bytes may send as many bytes as it has credit, starting with the initial window (`HttpSendWindow`). The receiver counts the bytes that arrived against its window (`HttpReceiveWindow`). A frame that exceeds the window is a protocol violation and resets the stream with `PROTOCOL`. Once the receiver has handed at least the grant threshold of bytes on to its consumer, it sends an `HttpWindow` frame with that number. A grant that would overflow the credit is a violation too. The head, the empty last `HttpBody` and the reset frames cost no credit. `kRPC` frames (`ClientFrame`) have no credit. The proxy queues them per client without a bound, so a kRPC client that stops reading costs memory on the proxy and does not delay the HTTP streams of the same instance.
+Flow control is a credit per stream and per direction, so a slow reader of one response holds back only that stream. The sender of body bytes may send as many bytes as it has credit, starting with the initial window (`HttpSendWindow`). The receiver counts the bytes that arrived against its window (`HttpReceiveWindow`). A frame that exceeds the window is a protocol violation and resets the stream with `PROTOCOL`. Once the receiver has handed at least the grant threshold of bytes on to its consumer, it sends an `HttpWindow` frame with that number. A grant that would overflow the credit is a violation too. The head, the empty last `HttpBody` and the reset frames cost no credit. `kRPC` frames (`ClientFrame`) have no credit. Instead every kRPC client of the proxy has a budget of 16 MiB (`CLIENT_QUEUE_BUDGET`, `ByteBudget` in `Application.kt`) for the frames it sent that are not yet written to the tunnel. A client that has used up its budget is not read any further until the tunnel writer has written its queued frames, other clients of the same instance go on. A single frame larger than the budget passes when nothing else of that client is queued.
+
+Registration: the proxy refuses every `/proxy/server` registration while `PROXY_KEY` is empty and logs an error at startup. A registration must send the same key in the `key` query parameter or the `X-Proxy-Key` header, compared in constant time.
+
+Frame limits (`FrameLimits` in `Protocol.kt`): the proxy and the server accept websocket frames up to 4 MiB (`UNAUTHENTICATED_MAX_FRAME_SIZE`). The proxy lifts the limit of the tunnel websocket once the key matched. The server raises the limit of an authenticated `/rpc/services` session to 512 MiB (`AUTHENTICATED_MAX_FRAME_SIZE`, for `ICustomAudioService.uploadCustomAudio`, whose file is one argument). For a kRPC client behind the proxy the server sends `ClientFrameLimit` after it validated the token and before it creates the kRPC server of that client, so the proxy applies the limit to the client websocket before the client can see the kRPC handshake answer. A proxy that does not know type 11 drops it and keeps 4 MiB for that client.
+
+Client address: the proxy adds the address of the peer of the client connection (its own view, never a header of the client) to `NewClient` and `HttpRequest` as the header `X-Synara-Proxy-Client-Address` and sets bit 1 of the subType. It removes that header from what the client sent in every case, and the decoder only reads it when bit 1 is set, so an older proxy without the bit cannot carry a client's own value. An older server ignores the bit and sees one more header. The server uses the address as the remote address of the call of a proxied kRPC client. The HTTP gateway replays the request against the loopback connector with `X-Synara-Forwarded-For` (the address) and `X-Synara-Forwarded-Secret`, a random value generated per process (`ForwardedClientAddress` in `core/ClientAddress.kt`), and drops both headers when a client sent them. `ApplicationCall.clientAddress()` returns the forwarded address only when exactly one secret header matches in constant time, otherwise the remote address of the connection. A Synara proxy behind another reverse proxy sees that reverse proxy as the peer.
 
 Capability: the server adds `http=1` to the query of its `/proxy/server` registration. A proxy that does not know the parameter ignores it and tunnels kRPC only. A proxy that knows it and receives a registration without it answers HTTP requests for that instance with `501`. A server never sends an HTTP frame unless the proxy sent one first, so an older server that does not know the types is not affected.
 

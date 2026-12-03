@@ -245,6 +245,26 @@ class PodcastStreamServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `a huge chunk size is served without allocating it`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val bytes = payload(20)
+        val showId = insertShow()
+        val storedId = insertEpisode(showId, storedFile = writeFile("tiny.mp3", bytes))
+        val originId = insertEpisode(showId, origin = originAddress)
+
+        respondTo = {
+            respond(bytes, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, bytes.size.toString()))
+        }
+
+        val stored = collect(storedId, 0, Int.MAX_VALUE)
+        assertArrayEquals(bytes, stored.single())
+
+        val origin = collect(originId, 0, Int.MAX_VALUE)
+        assertArrayEquals(bytes, origin.reduce { left, right -> left + right })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `streamEpisode is null when there is neither a file nor an origin`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val episodeId = insertEpisode(insertShow())

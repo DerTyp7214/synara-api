@@ -70,6 +70,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -491,14 +492,14 @@ class HueServiceTest {
         pairingApi = pairApi
         coEvery { delay(PAIRING_POLL_MS) } coAnswers { delay(50L) }
 
-        val first = service.beginPairing(userId, "192.0.2.20")
+        val first = service.beginPairing(userId, "192.168.1.20")
         assertEquals(1, service.activePairings(userId).size)
         assertTrue(service.activePairings(second).isEmpty())
-        assertNotNull(service.pairingSession(userId, "192.0.2.20"))
-        assertNull(service.pairingSession(second, "192.0.2.20"))
+        assertNotNull(service.pairingSession(userId, "192.168.1.20"))
+        assertNull(service.pairingSession(second, "192.168.1.20"))
         first.job?.join()
 
-        assertEquals(HuePairingState.PAIRED, service.startPairing(second, "192.0.2.20").toList().last().state)
+        assertEquals(HuePairingState.PAIRED, service.startPairing(second, "192.168.1.20").toList().last().state)
         val mine = service.listBridges(userId).single()
         val theirs = service.listBridges(second).single()
         assertEquals("001788fffe0000aa", mine.bridgeId)
@@ -1192,14 +1193,36 @@ class HueServiceTest {
         pairingApi = pairApi
         coEvery { delay(PAIRING_POLL_MS) } coAnswers { delay(50L) }
 
-        val states = service.startPairing(userId, "192.0.2.20").toList()
+        val states = service.startPairing(userId, "192.168.1.20").toList()
         assertEquals(HuePairingState.PAIRED, states.last().state)
         assertTrue(states.any { it.state == HuePairingState.WAITING_FOR_BUTTON })
         val stored = service.listBridges(userId).single()
         assertEquals("001788fffe0000aa", stored.bridgeId)
-        assertEquals("192.0.2.20", stored.ip)
+        assertEquals("192.168.1.20", stored.ip)
         assertEquals(stored, states.last().bridge)
         assertTrue(service.activePairings(userId).isEmpty())
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `pairing rejects addresses that are not private LAN IPv4 without a port`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val rejected = listOf(
+            "127.0.0.1", "127.0.0.1:8080", "192.168.1.20:443", "203.0.113.10", "8.8.8.8", "172.15.0.1",
+            "172.32.0.1", "192.169.1.1", "11.0.0.1", "localhost", "bridge.local", "::1", "10.0.0.256",
+            "10.0.0.1/24", "http://192.168.1.20",
+        )
+        rejected.forEach { address ->
+            assertFalse(HueService.isPrivateLanIpv4(address), address)
+            assertThrows(IllegalArgumentException::class.java) { service.beginPairing(userId, address) }
+        }
+        assertTrue(service.activePairings(userId).isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.0.1", "192.168.255.255"])
+    fun `private LAN IPv4 filter accepts the three private ranges`(address: String) {
+        assertTrue(HueService.isPrivateLanIpv4(address), address)
     }
 
     private suspend fun changeDuringHandler(dialect: DbDialect, change: suspend (UUID) -> Unit) {
@@ -1295,9 +1318,9 @@ class HueServiceTest {
             callOriginal()
         }
         try {
-            val first = async(Dispatchers.IO) { service.beginPairing(userId, "192.0.2.20") }
+            val first = async(Dispatchers.IO) { service.beginPairing(userId, "192.168.1.20") }
             assertTrue(entered.await(5, TimeUnit.SECONDS))
-            val second = async(Dispatchers.IO) { service.beginPairing(userId, "192.0.2.20") }
+            val second = async(Dispatchers.IO) { service.beginPairing(userId, "192.168.1.20") }
             withTimeoutOrNull(500) { second.join() }
             release.countDown()
             assertSame(first.await(), second.await())

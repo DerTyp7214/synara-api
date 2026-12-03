@@ -6,6 +6,7 @@ import dev.dertyp.core.getUser
 import dev.dertyp.core.jsonFor
 import dev.dertyp.core.sniffMediaType
 import dev.dertyp.core.wire.WireJson
+import dev.dertyp.services.LoginThrottledException
 import dev.dertyp.utils.ResponseShaper
 import dev.dertyp.utils.unwrapProxyTarget
 import dev.dertyp.utils.withClientCompat
@@ -193,6 +194,12 @@ class RestCall<S : Any>(
         if (cause is CancellationException) throw cause
         if (cause !is Exception) throw cause
         if (call.response.isCommitted) throw cause
+        val throttled = generateSequence<Throwable>(cause) { it.cause }.filterIsInstance<LoginThrottledException>().firstOrNull()
+        if (throttled != null) {
+            call.response.header(HttpHeaders.RetryAfter, throttled.retryAfterSeconds.toString())
+            call.respond(HttpStatusCode.TooManyRequests, throttled.message ?: "Too many failed login attempts")
+            return null
+        }
         when (cause) {
             is IllegalArgumentException -> call.respond(HttpStatusCode.BadRequest, cause.message ?: "Invalid arguments")
             is UnauthorizedException -> call.respond(HttpStatusCode.Forbidden, cause.message ?: "Unauthorized")

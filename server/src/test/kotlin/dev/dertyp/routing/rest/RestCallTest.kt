@@ -2,6 +2,7 @@ package dev.dertyp.routing.rest
 
 import dev.dertyp.StreamInfo
 import dev.dertyp.core.UnauthorizedException
+import dev.dertyp.services.LoginThrottledException
 import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.post
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 data class Probe(val name: String, val count: Int = 0)
@@ -176,6 +178,14 @@ class RestCallTest {
                 get("/probe/explode") {
                     probe {
                         val result = restInvoke { service.explode() } ?: return@probe
+                        respondJson(result)
+                    }
+                }
+                get("/probe/throttled") {
+                    probe {
+                        val result = restInvoke<Probe> {
+                            throw IllegalArgumentException("throttled", LoginThrottledException(42.seconds))
+                        } ?: return@probe
                         respondJson(result)
                     }
                 }
@@ -321,6 +331,15 @@ class RestCallTest {
         val failed = client.get("/probe/explode")
         assertEquals(HttpStatusCode.InternalServerError, failed.status)
         assertEquals("kaboom", failed.text())
+    }
+
+    @Test
+    fun `a throttled login is a 429 with retry after`() = testApplication {
+        setUpProbeApplication()
+        val throttled = client.get("/probe/throttled")
+        assertEquals(HttpStatusCode.TooManyRequests, throttled.status)
+        assertEquals("42", throttled.headers[HttpHeaders.RetryAfter])
+        assertTrue(throttled.text().startsWith("Too many failed login attempts"))
     }
 
     @Test

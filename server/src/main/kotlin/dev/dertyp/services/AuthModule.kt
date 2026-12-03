@@ -9,6 +9,7 @@ val authModule = module {
     singleOf(::JwtService)
     singleOf(::UserService)
     singleOf(::AuthService)
+    singleOf(::LoginThrottle)
     singleOf(::RefreshTokenService)
     singleOf(::SessionService)
 }

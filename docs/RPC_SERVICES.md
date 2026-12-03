@@ -400,7 +400,7 @@ Syncing and management of track lyrics.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `getSyncedLyrics` <a name="devdertypservicesilyricsservice-getsyncedlyrics"></a> | `songId` (`PlatformUUID`): The song unique identifier. | [SyncedLyrics](MODELS.md#devdertypservicesmodelssyncedlyrics)? | - |  | Get time-synced lyrics for a song if they exist. |
 | `transcribeLyrics` <a name="devdertypservicesilyricsservice-transcribelyrics"></a> | `songId` (`PlatformUUID`): The song unique identifier.<br>`lyrics` (`String`?): Optional raw lyrics text to transcribe. | [SyncedLyrics](MODELS.md#devdertypservicesmodelssyncedlyrics)? | - | RuntimeException | Trigger AI-based transcription or manual alignment of lyrics. |
-| `startSyncWorker` <a name="devdertypservicesilyricsservice-startsyncworker"></a> | - | `Boolean` | - |  | Start the background lyrics synchronization worker. |
+| `startSyncWorker` <a name="devdertypservicesilyricsservice-startsyncworker"></a> | - | `Boolean` | **Admin** |  | Start the background lyrics synchronization worker. |
 
 ### IMirrorService <a name="devdertypservicesimirrorservice"></a>
 Exposes local data for server-to-server mirroring.

@@ -1,14 +1,15 @@
 package dev.dertyp.services
 
+import dev.dertyp.core.clientAddress
 import dev.dertyp.core.getUser
 import dev.dertyp.data.AuthenticationResponse
 import dev.dertyp.data.User
 import dev.dertyp.utils.LogMode
 import dev.dertyp.utils.LogParam
+import io.ktor.http.HttpHeaders
 import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.server.application.*
 import io.ktor.server.auth.parseAuthorizationHeader
-import io.ktor.server.plugins.*
 
 class RpcAuthService(
     private val call: ApplicationCall,
@@ -21,16 +22,16 @@ class RpcAuthService(
         username: String,
         @LogParam(mode = LogMode.MASK) password: String
     ): AuthenticationResponse {
-        val user = authService.validateUser(username, password)
-
-        val sessionId = sessionService.createSession(
-            userId = user.id,
-            userAgent = call.request.headers["User-Agent"] ?: "Unknown",
-            ipAddress = call.request.origin.remoteHost
-        )
-
-        return jwtService.generateToken(user, sessionId)
-            ?: throw IllegalStateException("Something went wrong inserting the refresh token.")
+        return try {
+            authService.login(
+                username = username,
+                password = password,
+                clientAddress = call.clientAddress(),
+                userAgent = call.request.headers[HttpHeaders.UserAgent] ?: "Unknown"
+            )
+        } catch (e: LoginThrottledException) {
+            throw IllegalArgumentException(e.message, e)
+        }
     }
 
     override suspend fun refreshToken(refreshToken: String): AuthenticationResponse {
@@ -45,11 +46,11 @@ class RpcAuthService(
         val sessionId = sessionService.createSession(
             userId = user.id,
             userAgent = userAgent,
-            ipAddress = call.request.origin.remoteHost
+            ipAddress = call.clientAddress()
         )
 
         return jwtService.generateToken(user, sessionId)
-            ?: throw IllegalStateException("Something went wrong inserting the refresh token.")
+            ?: throw IllegalStateException(AuthService.TOKEN_INSERT_FAILED)
     }
 
     // IAuthService is registered on the public routes, so the JWT principal is not populated by

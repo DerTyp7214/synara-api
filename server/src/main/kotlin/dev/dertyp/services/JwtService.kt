@@ -1,9 +1,10 @@
 package dev.dertyp.services
 
-import at.favre.lib.crypto.bcrypt.BCrypt
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
+import com.auth0.jwt.interfaces.Payload
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.clientAddress
 import dev.dertyp.core.date
 import dev.dertyp.core.getUser
 import dev.dertyp.core.plus
@@ -14,6 +15,7 @@ import io.github.smiley4.ktoropenapi.delete
 import io.github.smiley4.ktoropenapi.get
 import io.github.smiley4.ktoropenapi.post
 import io.github.smiley4.ktoropenapi.route
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.auth.HttpAuthHeader
@@ -23,13 +25,14 @@ import io.ktor.server.auth.authentication
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.jwt.jwt
 import io.ktor.server.auth.parseAuthorizationHeader
-import io.ktor.server.plugins.origin
 import io.ktor.server.request.path
 import io.ktor.server.request.receive
 import io.ktor.server.request.userAgent
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import kotlinx.coroutines.CancellationException
+import org.koin.core.component.inject
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
@@ -43,6 +46,8 @@ class JwtService(
     private val refreshTokenService: RefreshTokenService,
     private val sessionService: SessionService
 ) : Service() {
+    private val authService by inject<AuthService>()
+
     val jwtAudience = config.jwt.audience
     val jwtIssuer = config.jwt.issuer
     val jwtRealm = config.jwt.realm
@@ -77,23 +82,21 @@ class JwtService(
                     call.respond(HttpStatusCode.Unauthorized, "Token is not valid or has expired")
                 }
                 skipWhen { call ->
-                    call.request.path().endsWith("/callback") || call.request.path().contains("/proxy/")
+                    call.request.path() in UNAUTHENTICATED_PATHS
                 }
             }
         }
 
-    suspend fun validateToken(payload: com.auth0.jwt.interfaces.Payload): JWTPrincipal? {
-        if (payload.audience.contains(jwtAudience)) {
-            val sessionId = payload
-                .getClaim(CLAIM_SESSION).asString()
-                ?.let { UUID.fromString(it) } ?: return null
+    suspend fun validateToken(payload: Payload): JWTPrincipal? {
+        if (!payload.audience.contains(jwtAudience)) return null
+        val sessionId = payload.getClaim(CLAIM_SESSION).asString()?.toUUIDOrNull() ?: return null
+        val username = payload.getClaim(CLAIM_USERNAME).asString() ?: return null
+        val user = userService.findUserByUsername(username) ?: return null
 
-            val isActive = sessionService.isSessionActive(sessionId)
-            if (!isActive) return null
+        if (!sessionService.isSessionActive(sessionId)) return null
+        if (!sessionService.sessionBelongsTo(sessionId, user.id)) return null
 
-            return JWTPrincipal(payload)
-        }
-        return null
+        return JWTPrincipal(payload)
     }
 
     suspend fun validateToken(token: String): JWTPrincipal? {
@@ -123,45 +126,32 @@ class JwtService(
                 }
                 HttpStatusCode.Unauthorized to {
                     body<String> {
-                        example(ValueExampleDescriptor("message", "Invalid username or password"))
+                        example(ValueExampleDescriptor("message", AuthService.INVALID_CREDENTIALS))
                     }
+                }
+                HttpStatusCode.TooManyRequests to {
+                    description = "Too many failed login attempts. The Retry-After header holds the seconds to wait."
+                    body<String>()
                 }
             }
         }) {
             val authenticationRequest = call.receive<AuthenticationRequest>()
 
-            val user = userService.findUserByUsername(authenticationRequest.username) ?: return@post call.respond(
-                HttpStatusCode.Unauthorized,
-                "Invalid username or password"
-            )
-
-            val passwordHash = userService.passwordHashOf(user.username) ?: return@post call.respond(
-                HttpStatusCode.Unauthorized,
-                "Invalid username or password"
-            )
-
-            val passwordMatches = BCrypt.verifyer().verify(
-                authenticationRequest.password.toCharArray(),
-                passwordHash
-            )
-            if (!passwordMatches.verified) return@post call.respond(
-                HttpStatusCode.Unauthorized,
-                "Invalid username or password"
-            )
-
-            val userAgent = call.request.userAgent() ?: "Unknown"
-            val ipAddress = call.request.origin.remoteHost
-
-            val sessionId = sessionService.createSession(
-                userId = user.id,
-                userAgent = userAgent,
-                ipAddress = ipAddress
-            )
-
-            val token = generateToken(user, sessionId) ?: return@post call.respond(
-                HttpStatusCode.InternalServerError,
-                "Something went wrong inserting the refresh token."
-            )
+            val token = try {
+                authService.login(
+                    username = authenticationRequest.username,
+                    password = authenticationRequest.password,
+                    clientAddress = call.clientAddress(),
+                    userAgent = call.request.userAgent() ?: "Unknown"
+                )
+            } catch (e: LoginThrottledException) {
+                call.response.header(HttpHeaders.RetryAfter, e.retryAfterSeconds)
+                return@post call.respond(HttpStatusCode.TooManyRequests, e.message.orEmpty())
+            } catch (e: IllegalArgumentException) {
+                return@post call.respond(HttpStatusCode.Unauthorized, e.message ?: AuthService.INVALID_CREDENTIALS)
+            } catch (e: IllegalStateException) {
+                return@post call.respond(HttpStatusCode.InternalServerError, e.message ?: AuthService.TOKEN_INSERT_FAILED)
+            }
 
             call.respond(HttpStatusCode.OK, token)
         }
@@ -174,26 +164,22 @@ class JwtService(
                 HttpStatusCode.OK to {
                     body<AuthenticationResponse>()
                 }
+                HttpStatusCode.Unauthorized to {
+                    body<String> {
+                        example(ValueExampleDescriptor("message", AuthService.INVALID_REFRESH_TOKEN))
+                    }
+                }
             }
         }) {
             val refreshToken = call.receive<RefreshTokenRequest>().refreshToken
 
-            val dbToken = refreshTokenService.validByTokenHash(refreshToken) ?: return@post call.respond(
-                HttpStatusCode.Unauthorized,
-                "Invalid refresh token"
-            )
-
-            val user = userService.findUserById(dbToken.userId) ?: return@post call.respond(
-                HttpStatusCode.Unauthorized,
-                "Invalid user"
-            )
-
-            val sessionId = refreshTokenService.getSessionId(refreshToken)
-
-            val newToken = generateToken(user, sessionId) ?: return@post call.respond(
-                HttpStatusCode.InternalServerError,
-                "Something went wrong inserting the refresh token."
-            )
+            val newToken = try {
+                authService.refreshToken(refreshToken)
+            } catch (e: IllegalArgumentException) {
+                return@post call.respond(HttpStatusCode.Unauthorized, e.message ?: AuthService.INVALID_REFRESH_TOKEN)
+            } catch (e: IllegalStateException) {
+                return@post call.respond(HttpStatusCode.InternalServerError, e.message ?: AuthService.TOKEN_INSERT_FAILED)
+            }
 
             call.respond(HttpStatusCode.OK, newToken)
         }
@@ -328,6 +314,10 @@ class JwtService(
         const val PATH_USER_INFO = "/userInfo"
         const val PATH_SESSIONS = "/sessions"
         const val PATH_SESSION = "/sessions/{sessionId}"
+
+        val UNAUTHENTICATED_PATHS: Set<String> = ISyncService.SyncServiceType.entries
+            .map { "/sync/${it.name}/callback" }
+            .toSet()
 
         val HTTP_ROUTES: List<Pair<HttpMethod, String>> = listOf(
             HttpMethod.Post to PATH_AUTHENTICATE,

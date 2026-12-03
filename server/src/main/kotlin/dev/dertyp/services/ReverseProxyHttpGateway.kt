@@ -1,5 +1,6 @@
 package dev.dertyp.services
 
+import dev.dertyp.core.ForwardedClientAddress
 import dev.dertyp.core.HttpClientFactory
 import dev.dertyp.proxy.HttpReceiveWindow
 import dev.dertyp.proxy.HttpResetReason
@@ -164,7 +165,7 @@ class ReverseProxyHttpGateway : Service() {
             client.prepareRequest {
                 method = requestMethod
                 url.takeFrom(target)
-                headers.appendAll(forwardedHeaders(request.headers))
+                headers.appendAll(forwardedHeaders(request.headers, request.clientAddress))
                 if (!request.noBody) setBody(RequestBody(stream, length))
             }.execute { response ->
                 try {
@@ -294,10 +295,11 @@ class ReverseProxyHttpGateway : Service() {
         return parsed.takeIf { sameTarget && samePath }
     }
 
-    private fun forwardedHeaders(headers: Headers): Headers = Headers.build {
+    private fun forwardedHeaders(headers: Headers, clientAddress: String?): Headers = Headers.build {
         headers.withoutRequestHopByHop().forEach { name, values ->
             when {
                 name.equals(HttpHeaders.ContentLength, ignoreCase = true) -> {}
+                ForwardedClientAddress.isForwardingHeader(name) -> {}
                 name.equals(HttpHeaders.ContentType, ignoreCase = true) ->
                     append(HttpHeaders.ContentType, valueForLoopback(values.first()))
 
@@ -306,6 +308,10 @@ class ReverseProxyHttpGateway : Service() {
 
                 else -> appendAll(name, values.map(::valueForLoopback))
             }
+        }
+        if (clientAddress != null) {
+            append(ForwardedClientAddress.ADDRESS_HEADER, clientAddress)
+            append(ForwardedClientAddress.SECRET_HEADER, ForwardedClientAddress.secret)
         }
     }
 

@@ -3,6 +3,7 @@ package dev.dertyp.proxy
 import io.ktor.http.Headers
 import io.ktor.http.headersOf
 import io.ktor.websocket.Frame
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -61,10 +62,13 @@ class ProtocolTest {
             ProxyMessage.HttpResponse(id, 206, headers, false),
             ProxyMessage.HttpBody(id, byteArrayOf(9, 8, 7), true),
             ProxyMessage.HttpReset(id, HttpResetReason.REFUSED),
-            ProxyMessage.HttpWindow(id, 65536)
+            ProxyMessage.HttpWindow(id, 65536),
+            ProxyMessage.ClientFrameLimit(id, FrameLimits.AUTHENTICATED_MAX_FRAME_SIZE),
+            ProxyMessage.NewClient(id, "/rpc", mapOf("X-A" to "b"), "2001:db8::1"),
+            ProxyMessage.HttpRequest(id, "POST", "/api", headers, false, "198.51.100.7")
         )
 
-        assertEquals(11, messages.map { it::class }.toSet().size)
+        assertEquals(12, messages.map { it::class }.toSet().size)
         messages.forEach { assertEquals(it, roundTrip(it)) }
         assertSame(ProxyMessage.Ping, roundTrip(ProxyMessage.Ping))
         assertSame(ProxyMessage.Pong, roundTrip(ProxyMessage.Pong))
@@ -254,7 +258,7 @@ class ProtocolTest {
 
     @Test
     fun `frames shorter than the prefix return null for every type`() {
-        for (type in 0..10) {
+        for (type in 0..11) {
             assertEveryTruncationIsNull(bytes(type, idBytes, 0))
         }
     }
@@ -300,7 +304,7 @@ class ProtocolTest {
 
     @Test
     fun `unknown types return null`() {
-        for (type in listOf(11, 12, 100, 127, 128, 255)) {
+        for (type in listOf(12, 13, 100, 127, 128, 255)) {
             assertNull(decode(bytes(type, idBytes, 0)))
             assertNull(decode(bytes(type, idBytes, 0, "payload")))
         }
@@ -358,5 +362,83 @@ class ProtocolTest {
 
         assertEquals(id.mostSignificantBits, buffer.getLong())
         assertEquals(id.leastSignificantBits, buffer.getLong())
+    }
+
+    @Test
+    fun `a new client with an address keeps the json an older server reads`() {
+        val message = ProxyMessage.NewClient(id, "/rpc", mapOf("Authorization" to "Bearer t"), "198.51.100.7")
+        val data = message.toFrame().data
+
+        assertEquals(2, data[17].toInt())
+        val metadata = Json.decodeFromString(
+            ConnectionMetadata.serializer(),
+            String(data.copyOfRange(18, data.size))
+        )
+        assertEquals("/rpc", metadata.uri)
+        assertEquals("Bearer t", metadata.headers["Authorization"])
+        assertEquals(message, roundTrip(message))
+        assertEquals(0, ProxyMessage.NewClient(id, "/rpc", emptyMap()).toFrame().data[17].toInt())
+    }
+
+    @Test
+    fun `an address header without the flag is dropped and never taken as the address`() {
+        val json = """{"uri":"/rpc","headers":{"x-synara-proxy-client-address":"203.0.113.9","A":"b"}}"""
+        val fromOldProxy = decode(bytes(0, idBytes, 0, json)) as ProxyMessage.NewClient
+        assertNull(fromOldProxy.clientAddress)
+        assertEquals(mapOf("A" to "b"), fromOldProxy.headers)
+
+        val spoofed = Headers.build {
+            append(ProxyMessage.CLIENT_ADDRESS_HEADER, "203.0.113.9")
+            append("A", "b")
+        }
+        val request = roundTrip(ProxyMessage.HttpRequest(id, "GET", "/", spoofed, true)) as ProxyMessage.HttpRequest
+        assertNull(request.clientAddress)
+        assertNull(request.headers[ProxyMessage.CLIENT_ADDRESS_HEADER])
+        assertEquals("b", request.headers["A"])
+    }
+
+    @Test
+    fun `an address set by the proxy replaces one sent by the client`() {
+        val client = ProxyMessage.NewClient(
+            id,
+            "/rpc",
+            mapOf("X-Synara-Proxy-Client-Address" to "203.0.113.9", "A" to "b"),
+            "198.51.100.7"
+        )
+        val decodedClient = roundTrip(client) as ProxyMessage.NewClient
+        assertEquals("198.51.100.7", decodedClient.clientAddress)
+        assertEquals(mapOf("A" to "b"), decodedClient.headers)
+
+        val spoofed = Headers.build { append("x-synara-proxy-client-address", "203.0.113.9") }
+        val request = ProxyMessage.HttpRequest(id, "GET", "/", spoofed, true, "198.51.100.7")
+        val decodedRequest = roundTrip(request) as ProxyMessage.HttpRequest
+        assertEquals("198.51.100.7", decodedRequest.clientAddress)
+        assertTrue(decodedRequest.headers.isEmpty())
+        assertEquals(request.toFrame().data.size - 18, request.headSize())
+    }
+
+    @Test
+    fun `the address flag of a request leaves bit 0 for an older server`() {
+        for (noBody in listOf(true, false)) {
+            val request = ProxyMessage.HttpRequest(id, "GET", "/", Headers.Empty, noBody, "198.51.100.7")
+            val subType = request.toFrame().data[17].toInt()
+            assertEquals(noBody, subType and 1 == 1)
+            assertEquals(2, subType and 2)
+            val decoded = roundTrip(request) as ProxyMessage.HttpRequest
+            assertEquals(noBody, decoded.noBody)
+            assertEquals("198.51.100.7", decoded.clientAddress)
+        }
+    }
+
+    @Test
+    fun `a frame limit carries a positive size`() {
+        val limit = ProxyMessage.ClientFrameLimit(id, 1L shl 40)
+        assertContentEquals(bytes(11, idBytes, 0, ByteBuffer.allocate(8).putLong(1L shl 40).array()), limit.toFrame().data)
+        assertEquals(limit, roundTrip(limit))
+        assertEveryTruncationIsNull(limit.toFrame().data)
+        assertNull(decode(bytes(11, idBytes, 0, ByteBuffer.allocate(8).putLong(0).array())))
+        assertNull(decode(bytes(11, idBytes, 0, ByteBuffer.allocate(8).putLong(-1).array())))
+        assertNull(decode(bytes(11, idBytes, 0, ByteBuffer.allocate(9).putLong(1).array())))
+        assertFailsWith<IllegalArgumentException> { ProxyMessage.ClientFrameLimit(id, 0).toFrame() }
     }
 }

@@ -18,10 +18,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.Date
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 class RpcAuthServiceTest {
     private val authService = mockk<AuthService>()
@@ -38,7 +40,7 @@ class RpcAuthServiceTest {
         mockkStatic("dev.dertyp.core.CallKt")
         mockkStatic("io.ktor.server.plugins.OriginConnectionPointKt")
         coEvery { call.getUser() } returns null
-        every { call.request.origin.remoteHost } returns "127.0.0.1"
+        every { call.request.origin.remoteAddress } returns "127.0.0.1"
     }
 
     @AfterEach
@@ -88,5 +90,28 @@ class RpcAuthServiceTest {
         assertThrows(IllegalStateException::class.java) {
             runBlocking { service.createDeviceSession("AppleTV/1.0") }
         }
+    }
+
+    @Test
+    fun `authenticate logs in through the auth service with the client address`(): Unit = runBlocking {
+        val response = AuthenticationResponse("token", "refreshToken", Date())
+        every { call.request.headers.getAll(any()) } returns null
+        every { call.request.headers[HttpHeaders.UserAgent] } returns "Agent/1.0"
+        coEvery { authService.login("testuser", "secret", "127.0.0.1", "Agent/1.0") } returns response
+
+        assertEquals(response, service.authenticate("testuser", "secret"))
+    }
+
+    @Test
+    fun `a throttled login surfaces as a plain IllegalArgumentException`() {
+        every { call.request.headers.getAll(any()) } returns null
+        coEvery { authService.login(any(), any(), any(), any()) } throws LoginThrottledException(5.seconds)
+
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { service.authenticate("testuser", "secret") }
+        }
+        assertEquals(IllegalArgumentException::class.java, error.javaClass)
+        assertTrue(error.cause is LoginThrottledException)
+        assertTrue(error.message!!.contains("Too many failed login attempts"))
     }
 }

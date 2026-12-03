@@ -4,15 +4,20 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.UnsynchronizedAppenderBase
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.Payload
 import dev.dertyp.Indexer
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.HttpClientFactory
+import dev.dertyp.data.User
+import dev.dertyp.proxy.FrameLimits
 import dev.dertyp.proxy.ProxyMessage
 import dev.dertyp.services.import.ImportService
 import dev.dertyp.services.import.ImporterProxy
 import dev.dertyp.services.metadata.MusicBrainzService
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
+import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -21,6 +26,8 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.close
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -371,6 +378,75 @@ class ReverseProxyServiceTest : KoinTest {
 
             assertEquals("server-1", service.proxyId)
             delay(1.seconds)
+            job.cancelAndJoin()
+        } finally {
+            server.stop(500, 500)
+            tearDown()
+        }
+    }
+
+    @Test
+    fun `only an authenticated services client raises its frame limit and closing clients keeps the tunnel`(): Unit = runBlocking {
+        val anonymous = UUID.randomUUID()
+        val publicClient = UUID.randomUUID()
+        val authenticated = UUID.randomUUID()
+        val seen = Channel<ProxyMessage>(Channel.UNLIMITED)
+        val toServer = Channel<ProxyMessage>(Channel.UNLIMITED)
+        val connections = AtomicInteger(0)
+
+        val server = embeddedServer(Netty, port = 0) {
+            install(WebSockets)
+            routing {
+                webSocket("/proxy/server") {
+                    connections.incrementAndGet()
+                    launch { for (message in toServer) send(message.toFrame()) }
+                    send(ProxyMessage.AssignedId("server-1").toFrame())
+                    send(ProxyMessage.NewClient(anonymous, "/rpc/services", emptyMap(), "203.0.113.5").toFrame())
+                    send(ProxyMessage.NewClient(publicClient, "/rpc", mapOf("Authorization" to "Bearer valid-token")).toFrame())
+                    send(
+                        ProxyMessage.NewClient(
+                            authenticated,
+                            "/rpc/services",
+                            mapOf("Authorization" to "Bearer valid-token"),
+                            "203.0.113.6"
+                        ).toFrame()
+                    )
+                    for (frame in incoming) {
+                        ProxyMessage.fromFrame(frame)?.let { seen.send(it) }
+                    }
+                }
+            }
+        }.start(wait = false)
+
+        val port = server.engine.resolvedConnectors().first().port
+        val config = MapApplicationConfig(
+            "proxy.hostname" to "127.0.0.1",
+            "proxy.controlPort" to port.toString()
+        )
+        setupKoin(mockk<Application>(relaxed = true))
+        val claim = mockk<Claim> { every { asString() } returns "alice" }
+        val payload = mockk<Payload>(relaxed = true) { every { getClaim(JwtService.CLAIM_USERNAME) } returns claim }
+        coEvery { getKoin().get<JwtService>().validateToken("valid-token") } returns JWTPrincipal(payload)
+        coEvery { getKoin().get<UserService>().findUserByUsername("alice") } returns mockk<User>(relaxed = true)
+
+        try {
+            val service = ReverseProxyService(ServerConfig(config))
+            val job = launch { service.startService() }
+
+            val limit = withTimeout(10.seconds) {
+                var message = seen.receive()
+                while (message !is ProxyMessage.ClientFrameLimit) message = seen.receive()
+                message
+            }
+            assertEquals(ProxyMessage.ClientFrameLimit(authenticated, FrameLimits.AUTHENTICATED_MAX_FRAME_SIZE), limit)
+
+            toServer.send(ProxyMessage.ClientDisconnected(authenticated))
+            toServer.send(ProxyMessage.ClientDisconnected(publicClient))
+            delay(1.seconds)
+            val later = generateSequence { seen.tryReceive().getOrNull() }.toList()
+            assertTrue(later.none { it is ProxyMessage.ClientFrameLimit }, later.toString())
+            assertEquals(1, connections.get())
+            assertTrue(service.isConnected)
             job.cancelAndJoin()
         } finally {
             server.stop(500, 500)

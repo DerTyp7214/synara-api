@@ -200,6 +200,7 @@ class HueService : Service() {
     fun beginPairing(userId: UUID, ip: String): PairingSession {
         val normalized = ip.trim()
         require(normalized.isNotEmpty()) { "Bridge IP is required" }
+        require(isPrivateLanIpv4(normalized)) { "Bridge address must be a private LAN IPv4 address without a port" }
         val key = userId to normalized
         return pairings.compute(key) { _, running ->
             running?.takeIf { it.job?.isActive == true } ?: PairingSession(
@@ -267,7 +268,7 @@ class HueService : Service() {
             throw e
         } catch (e: Exception) {
             logger.warn("Hue pairing with ${session.ip} failed: ${e.message}")
-            session.state.value = HuePairingStatus(HuePairingState.ERROR, e.message)
+            session.state.value = HuePairingStatus(HuePairingState.ERROR, PAIRING_FAILED_MESSAGE)
         } finally {
             client.close()
             changeFlow.tryEmit(Unit)
@@ -955,6 +956,17 @@ class HueService : Service() {
     )
 
     companion object {
+        private const val PAIRING_FAILED_MESSAGE = "Could not pair with the bridge"
+        private val IPV4_PATTERN = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
+
+        fun isPrivateLanIpv4(address: String): Boolean {
+            val octets = IPV4_PATTERN.matchEntire(address)?.groupValues?.drop(1)?.map { it.toInt() } ?: return false
+            if (octets.any { it > 255 }) return false
+            return octets[0] == 10 ||
+                (octets[0] == 172 && octets[1] in 16..31) ||
+                (octets[0] == 192 && octets[1] == 168)
+        }
+
         private val PAIRING_TIMEOUT = 30.seconds
         private val PAIRING_POLL = 2.seconds
         private const val SLOW_MOTION_INTERVAL = 8_000L

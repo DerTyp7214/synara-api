@@ -243,7 +243,10 @@ tasks.register("generateEnvDocs") {
             "PROXY_SSL" to mapOf("desc" to "Whether to use SSL (true/false).", "cat" to "Proxy Configuration"),
             "PROXY_NAME" to mapOf("desc" to "Display name for this proxy instance.", "cat" to "Proxy Configuration"),
             "PROXY_ID" to mapOf("desc" to "Unique identifier for this proxy.", "cat" to "Proxy Configuration"),
-            "PROXY_KEY" to mapOf("desc" to "Authentication key for the proxy.", "cat" to "Proxy Configuration"),
+            "PROXY_KEY" to mapOf(
+                "desc" to "Shared key between the proxy and the servers it tunnels. The proxy refuses every server tunnel while its own PROXY_KEY is empty, and a server needs the same value to connect.",
+                "cat" to "Proxy Configuration"
+            ),
             "CREDENTIAL_SERVER_PORT" to mapOf(
                 "desc" to "HTTP port of the credential server.",
                 "cat" to "Credential Server"

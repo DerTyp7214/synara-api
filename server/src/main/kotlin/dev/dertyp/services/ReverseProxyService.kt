@@ -5,6 +5,7 @@ import dev.dertyp.core.HttpClientFactory
 import dev.dertyp.core.ProxiedKey
 import dev.dertyp.core.cborFor
 import dev.dertyp.core.clientInfo
+import dev.dertyp.proxy.FrameLimits
 import dev.dertyp.proxy.HttpTunnel
 import dev.dertyp.proxy.ProxyMessage
 import dev.dertyp.routing.registerAuthenticatedServices
@@ -138,7 +139,7 @@ class ReverseProxyService(
                 }
             }
         ) {
-            val activeServers = ConcurrentHashMap<UUID, ProxyKrpcServer>()
+            val activeClients = ConcurrentHashMap<UUID, ProxiedClient>()
             val httpStreams = httpGateway.connect(this) { send(it.toFrame()) }
             logger.info("Connected to reverse proxy control at $proxyHost:$controlPort")
             _isConnected.store(true)
@@ -167,39 +168,31 @@ class ReverseProxyService(
 
                     when (msg) {
                         is ProxyMessage.NewClient -> {
-                            val call = ProxyCall(
-                                application = get(),
-                                uriString = msg.uri,
-                                headersMap = msg.headers,
-                            )
-                            val transport = MultiplexedTransport(this.coroutineContext, clientId, this)
-                            val server = ProxyKrpcServer(
-                                transport = transport,
-                                config = rpcServerConfig { serialization { cborFor(call.clientInfo) } },
-                            )
-                            activeServers[clientId] = server
+                            val transportContext = this.coroutineContext + SupervisorJob(this.coroutineContext.job)
+                            val client = ProxiedClient(MultiplexedTransport(transportContext, clientId, this))
+                            activeClients[clientId] = client
 
                             launch {
                                 try {
-                                    setupServer(server, call, msg)
-                                    server.awaitCompletion()
+                                    serveClient(client, msg)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
                                     logger.error("Error in proxied server for $clientId", e)
                                 } finally {
-                                    activeServers.remove(clientId)
+                                    activeClients.remove(clientId, client)
+                                    client.close()
                                 }
                             }
                         }
 
                         is ProxyMessage.ClientFrame -> {
-                            activeServers[clientId]?.transport?.onData(msg.data, msg.isBinary)
+                            activeClients[clientId]?.transport?.onData(msg.data, msg.isBinary)
                         }
 
                         is ProxyMessage.ClientDisconnected -> {
                             logger.info("Proxied client disconnected: $clientId")
-                            activeServers.remove(clientId)?.close()
+                            activeClients.remove(clientId)?.close()
                         }
 
                         is ProxyMessage.AssignedId -> {
@@ -218,7 +211,8 @@ class ReverseProxyService(
                         is ProxyMessage.HttpWindow,
                         is ProxyMessage.HttpReset -> httpStreams.handle(msg)
 
-                        is ProxyMessage.HttpResponse -> {}
+                        is ProxyMessage.HttpResponse,
+                        is ProxyMessage.ClientFrameLimit -> {}
                     }
                 }
 
@@ -230,41 +224,84 @@ class ReverseProxyService(
             } finally {
                 healthCheck?.cancel()
                 _isConnected.store(false)
-                activeServers.values.forEach { it.close() }
+                activeClients.values.forEach { it.close() }
                 httpStreams.close()
                 logger.info("Disconnected from reverse proxy control")
             }
         }
     }
 
-    private suspend fun setupServer(server: ProxyKrpcServer, call: ProxyCall, metadata: ProxyMessage.NewClient) {
-        val jwtService = get<JwtService>()
+    private suspend fun serveClient(client: ProxiedClient, metadata: ProxyMessage.NewClient) {
+        val call = ProxyCall(
+            application = get(),
+            uriString = metadata.uri,
+            headersMap = metadata.headers,
+            clientAddress = metadata.clientAddress ?: LOOPBACK,
+        )
         val authHeader = metadata.headers["Authorization"]
         val token = authHeader?.removePrefix("Bearer ")
-        val principal = token?.let { jwtService.validateToken(it) }
+        val principal = token?.let { get<JwtService>().validateToken(it) }
         principal?.let { call.authenticate(it) }
 
         val path = metadata.uri.substringBefore('?')
-        if (path == "/rpc" || path == "/rpc/auth") {
-            server.registerPublicServices(getKoin(), call)
-        } else if (path == "/rpc/services") {
-            val user = principal?.let {
+        val user = if (path == "/rpc/services") {
+            principal?.let {
                 get<UserService>().findUserByUsername(it.payload.getClaim(JwtService.CLAIM_USERNAME).asString())
             }
-            if (user != null) {
-                server.registerAuthenticatedServices(getKoin(), call, user)
-            } else {
-                server.close("Unauthorized")
-            }
         } else {
-            server.close("Invalid path")
+            null
         }
+        if (user != null) {
+            client.transport.proxySession.send(
+                ProxyMessage.ClientFrameLimit(metadata.clientId, FrameLimits.AUTHENTICATED_MAX_FRAME_SIZE).toFrame()
+            )
+        }
+
+        val server = ProxyKrpcServer(
+            transport = client.transport,
+            config = rpcServerConfig { serialization { cborFor(call.clientInfo) } },
+        )
+        if (!client.attach(server)) return
+
+        when {
+            path == "/rpc" || path == "/rpc/auth" -> server.registerPublicServices(getKoin(), call)
+            user != null -> server.registerAuthenticatedServices(getKoin(), call, user)
+            path == "/rpc/services" -> server.close("Unauthorized")
+            else -> server.close("Invalid path")
+        }
+        server.awaitCompletion()
     }
 
     private class ProxyKrpcServer(
-        val transport: MultiplexedTransport,
+        transport: MultiplexedTransport,
         config: KrpcConfig.Server,
     ) : KrpcServer(config, transport)
+
+    private class ProxiedClient(val transport: MultiplexedTransport) {
+        private var server: ProxyKrpcServer? = null
+        private var closed = false
+
+        @Synchronized
+        fun attach(server: ProxyKrpcServer): Boolean {
+            if (closed) {
+                server.close()
+                return false
+            }
+            this.server = server
+            return true
+        }
+
+        @Synchronized
+        fun close() {
+            closed = true
+            server?.close()
+            transport.cancel()
+        }
+    }
+
+    private companion object {
+        const val LOOPBACK = "127.0.0.1"
+    }
 
     private class MultiplexedTransport(
         override val coroutineContext: CoroutineContext,
@@ -300,6 +337,7 @@ class ReverseProxyService(
         override val application: Application,
         val uriString: String,
         val headersMap: Map<String, String>,
+        val clientAddress: String,
     ) : ApplicationCall {
         override val attributes = Attributes(true).apply {
             put(ProxiedKey, true)
@@ -332,8 +370,8 @@ class ReverseProxyService(
                 @Deprecated("Use localPort or serverPort instead", level = DeprecationLevel.ERROR)
                 @Suppress("DEPRECATION")
                 override val port: Int = 80
-                override val remoteHost: String = "127.0.0.1"
-                override val remoteAddress: String = "127.0.0.1"
+                override val remoteHost: String = clientAddress
+                override val remoteAddress: String = clientAddress
                 override val remotePort: Int = 0
                 override val scheme: String = "http"
                 override val uri: String = uriString

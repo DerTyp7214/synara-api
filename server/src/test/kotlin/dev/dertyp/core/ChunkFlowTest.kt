@@ -73,4 +73,14 @@ class ChunkFlowTest {
         assertEquals(0, file.chunkFlow(0, 4096).toList().size)
         assertEquals(0, legacyChunks(file, 0, 4096).toList().size)
     }
+
+    @Test
+    fun `a huge chunk size on a tiny file is not allocated`(@TempDir tempDir: Path): Unit = runBlocking {
+        val bytes = Random(7).nextBytes(20)
+        val file = tempDir.resolve("tiny.bin").toFile().apply { writeBytes(bytes) }
+
+        assertArrayEquals(bytes, file.chunkFlow(0, Int.MAX_VALUE).toList().single())
+        assertArrayEquals(bytes.copyOfRange(5, 20), file.chunkFlow(5, Int.MAX_VALUE).toList().single())
+        assertEquals(0, file.chunkFlow(40, Int.MAX_VALUE).toList().size)
+    }
 }

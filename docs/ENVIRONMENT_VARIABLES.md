@@ -119,7 +119,7 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 | `PROXY_CONTROL_PORT` | Port for the proxy control interface. | No | `8081` | - |
 | `PROXY_HOSTNAME` | Public hostname of the proxy. | No | - | - |
 | `PROXY_ID` | Unique identifier for this proxy. | No | - | - |
-| `PROXY_KEY` | Authentication key for the proxy. | No | - | - |
+| `PROXY_KEY` | Shared key between the proxy and the servers it tunnels. The proxy refuses every server tunnel while its own PROXY_KEY is empty, and a server needs the same value to connect. | No | - | - |
 | `PROXY_NAME` | Display name for this proxy instance. | No | - | - |
 | `PROXY_SSL` | Whether to use SSL (true/false). | No | `false` | - |
 

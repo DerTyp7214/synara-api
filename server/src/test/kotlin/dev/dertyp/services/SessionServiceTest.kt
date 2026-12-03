@@ -86,6 +86,58 @@ class SessionServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `sessionBelongsTo only matches the owner of the session`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val ownerId = UUID.randomUUID()
+        val otherId = UUID.randomUUID()
+        transaction(database) {
+            UserTable.insert {
+                it[id] = ownerId
+                it[username] = "owner"
+                it[passwordHash] = "hash"
+            }
+            UserTable.insert {
+                it[id] = otherId
+                it[username] = "other"
+                it[passwordHash] = "hash"
+            }
+        }
+
+        val sessionId = service.createSession(ownerId, "agent", "203.0.113.7")
+
+        assertTrue(service.sessionBelongsTo(sessionId, ownerId))
+        assertFalse(service.sessionBelongsTo(sessionId, otherId))
+        assertFalse(service.sessionBelongsTo(UUID.randomUUID(), ownerId))
+        assertEquals("203.0.113.7", service.getSessions(ownerId).single().ipAddress)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `deactivateSession leaves sessions of other users alone`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val ownerId = UUID.randomUUID()
+        val otherId = UUID.randomUUID()
+        transaction(database) {
+            UserTable.insert {
+                it[id] = ownerId
+                it[username] = "owner"
+                it[passwordHash] = "hash"
+            }
+            UserTable.insert {
+                it[id] = otherId
+                it[username] = "other"
+                it[passwordHash] = "hash"
+            }
+        }
+        val sessionId = service.createSession(ownerId, "agent", "203.0.113.7")
+
+        service.deactivateSession(sessionId, otherId)
+
+        assertTrue(service.isSessionActive(sessionId))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `cleanupOldSessions removes queue sync device rows of deleted sessions`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val userId = UUID.randomUUID()
