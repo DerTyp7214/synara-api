@@ -17,6 +17,7 @@ import dev.dertyp.services.credentials.remote.RemoteCredentialProvider
 import dev.dertyp.services.hue.HueService
 import dev.dertyp.services.ui.ImporterState
 import io.ktor.server.application.Application
+import kotlinx.coroutines.runBlocking
 import org.koin.ktor.ext.inject
 
 fun Application.configureServices() {
@@ -37,7 +38,8 @@ fun Application.configureServices() {
     ServiceLifecycle.start(reverseProxyService)
     ServiceLifecycle.start(localCredentialProvider)
     ServiceLifecycle.start(remoteCredentialProvider)
-    ServiceLifecycle.start(pluginManager)
+    ServiceLifecycle.register(pluginManager)
+    runBlocking { pluginManager.startService() }
     ServiceLifecycle.start(importerState)
     ServiceLifecycle.start(importService)
     ServiceLifecycle.start(storageService)
