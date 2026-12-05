@@ -17,6 +17,10 @@ object WorkerTasks {
             }
     }
 
+    val byKey: Map<String, WorkerTask> by lazy {
+        workerClasses.map { it.getAnnotation(WorkerTask::class.java) }.associateBy { it.key }
+    }
+
     val defaults: List<TaskConfiguration> by lazy {
         workerClasses.map { it.getAnnotation(WorkerTask::class.java).defaultConfiguration() }
     }

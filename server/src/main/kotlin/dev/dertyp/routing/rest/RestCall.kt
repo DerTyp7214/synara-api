@@ -169,7 +169,10 @@ class RestCall<S : Any>(
     fun <T : Any> required(name: String, value: T?): T =
         value ?: throw IllegalArgumentException("Missing required parameter '$name'")
 
-    suspend inline fun <R : Any> restInvoke(block: () -> R?): R? {
+    suspend inline fun <R : Any> restInvoke(
+        nullStatus: HttpStatusCode = HttpStatusCode.NotFound,
+        block: () -> R?,
+    ): R? {
         val result = try {
             block()
         } catch (e: CancellationException) {
@@ -178,7 +181,7 @@ class RestCall<S : Any>(
             return respondFailure(e)
         }
         if (result == null) {
-            call.respond(HttpStatusCode.NotFound)
+            call.respond(nullStatus)
             return null
         }
         return result

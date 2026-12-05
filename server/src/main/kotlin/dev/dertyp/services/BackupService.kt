@@ -4,6 +4,7 @@ import com.github.luben.zstd.ZstdInputStream
 import com.github.luben.zstd.ZstdOutputStream
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.db.dbQuery
+import dev.dertyp.data.TaskKeys
 import dev.dertyp.data.User
 import dev.dertyp.db.BackupSchemaCheck
 import dev.dertyp.db.BackupSchemaInfo
@@ -11,6 +12,7 @@ import dev.dertyp.db.FlacInfoTable
 import dev.dertyp.db.PcmInfoTable
 import dev.dertyp.db.SongMusicBrainzTable
 import dev.dertyp.db.SongTable
+import dev.dertyp.plugins.IScheduleService
 import dev.dertyp.plugins.PluginManager
 import dev.dertyp.services.import.ImportBackend
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,8 @@ data class ImageEntry(
 
 class RpcBackupService(
     private val user: User,
-    private val backupService: BackupService
+    private val backupService: BackupService,
+    private val scheduleService: IScheduleService,
 ) : IBackupService {
     private fun checkAdmin() {
         if (!user.isAdmin) {
@@ -71,9 +74,10 @@ class RpcBackupService(
         }
     }
 
-    override suspend fun createBackup(): BackupResult {
+    override suspend fun createBackup(): BackupResult? {
         checkAdmin()
-        return backupService.createBackup()
+        check(scheduleService.triggerTask(TaskKeys.DATABASE_BACKUP)) { "The backup task is not registered" }
+        return null
     }
 
     override suspend fun listBackups(): List<BackupInfo> {

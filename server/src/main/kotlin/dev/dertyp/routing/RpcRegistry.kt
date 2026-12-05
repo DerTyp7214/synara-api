@@ -167,6 +167,7 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
     val mirrorService = koin.get<MirrorService>()
     val remoteMirrorService = koin.get<RemoteMirrorService>()
     val scheduledTaskLogService = koin.get<ScheduledTaskLogService>()
+    val taskHealthService = koin.get<TaskHealthService>()
     val scheduledTaskConfigurationService = koin.get<ScheduledTaskConfigurationService>()
     val scheduleService = koin.get<ScheduleService>()
     val releaseService = koin.get<ReleaseService>()
@@ -368,7 +369,7 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
         dbManagementService.withAuthorization<IDbManagementService>(user).withLogging<IDbManagementService>(call)
     }
     registrar.register(IBackupService::class) {
-        RpcBackupService(user, backupService).withAuthorization<IBackupService>(
+        RpcBackupService(user, backupService, scheduleService).withAuthorization<IBackupService>(
             user
         ).withLogging<IBackupService>(call)
     }
@@ -390,7 +391,8 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
     registrar.register(IScheduledTaskLogService::class) {
         RpcScheduledTaskLogService(
             user,
-            scheduledTaskLogService
+            scheduledTaskLogService,
+            taskHealthService
         ).withAuthorization<IScheduledTaskLogService>(user).withLogging<IScheduledTaskLogService>(call)
     }
     registrar.register(IScheduledTaskConfigurationService::class) {

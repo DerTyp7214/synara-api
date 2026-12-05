@@ -56,7 +56,7 @@ POST /auth/authenticate IAuthService.authenticate | Logs in a user and returns J
 POST /auth/deviceSession IAuthService.createDeviceSession | Creates a new session for another device (e.g. Apple TV) on behalf of the authenticated user. | auth | - | userAgent:query | body:no
 POST /auth/refreshToken IAuthService.refreshToken | Refreshes an expired access token. | auth | - | refreshToken:query | body:no
 DELETE /backup/backup IBackupService.deleteBackup | Delete a system backup file from the server. | backup | UserAuth | fileName:query | body:no
-POST /backup/backup IBackupService.createBackup | Trigger the creation of a full system backup. | backup | UserAuth | - | body:no
+POST /backup/backup IBackupService.createBackup | Start a full system backup as a background task and return once it has started. The result is null, progress and outcome appear in the scheduled task logs. | backup | UserAuth | - | body:no
 GET /backup/backups IBackupService.listBackups | List all available system backup files. | backup | UserAuth | - | body:no
 POST /backup/restoreBackup IBackupService.loadBackup | Restore the entire server state from a backup file. | backup | UserAuth | fileName:query | body:no
 GET /change/observeChanges IChangeService.observeChanges | Watch the state of the user for changes. The stream stays silent until something changes and then emits the @ChangeTopic that changed, which names the getter to call again. Bursts of changes to the same topic within a short window arrive as a single change. Nothing is replayed, so a client reads the current state after every (re)subscribe. | change | UserAuth | - | body:no
@@ -339,6 +339,7 @@ GET /scheduledTaskConfiguration/configurations IScheduledTaskConfigurationServic
 GET /scheduledTaskConfiguration/observeConfigurations IScheduledTaskConfigurationService.observeConfigurations | Stream real-time updates for all background task configurations. | scheduledTaskConfiguration | UserAuth | - | body:no
 POST /scheduledTaskConfiguration/triggerTask IScheduledTaskConfigurationService.triggerTask | Manually trigger a background task by its unique key. | scheduledTaskConfiguration | UserAuth | key:query | body:no
 GET /scheduledTaskLog/groupedLogs IScheduledTaskLogService.getGroupedLogs | Retrieve a snapshot of the most recent background task logs grouped by task name. | scheduledTaskLog | UserAuth | - | body:no
+GET /scheduledTaskLog/healthReport IScheduledTaskLogService.getHealthReport | Retrieve the health of the server backups and of every other enabled background task. | scheduledTaskLog | UserAuth | - | body:no
 GET /scheduledTaskLog/observeGroupedLogs IScheduledTaskLogService.observeGroupedLogs | Stream real-time updates for all background task progress and completion. | scheduledTaskLog | UserAuth | - | body:no
 POST /scrobble/clearNowPlaying IScrobbleService.clearNowPlaying | Clear the current user's now-playing state, e.g. when playback stops. | scrobble | UserAuth | - | body:no
 POST /scrobble/listened IScrobbleService.listened | Record that the current user finished listening to a library song. | scrobble | UserAuth | - | body:yes

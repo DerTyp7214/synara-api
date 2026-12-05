@@ -411,7 +411,8 @@ class ClientCompatTest {
     @Test
     fun `old clients always have an active rule and current clients none for songs`() {
         assertEquals(false, ResponseShaper(ClientInfo(10, uiSchemaVersion = UiSchemaVersion.CURRENT)).isNoop)
-        assertEquals(true, ResponseShaper(ClientInfo(11, uiSchemaVersion = UiSchemaVersion.CURRENT)).isNoop)
+        assertEquals(false, ResponseShaper(ClientInfo(11, uiSchemaVersion = UiSchemaVersion.CURRENT)).isNoop)
+        assertEquals(true, ResponseShaper(ClientInfo(ApiVersion.CURRENT, uiSchemaVersion = UiSchemaVersion.CURRENT)).isNoop)
         assertEquals(true, ResponseShaper(ClientInfo(11), rules = listOf(LegacyLyricsCompat)).isNoop)
     }
 

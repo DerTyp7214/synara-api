@@ -11,7 +11,7 @@ An admin implicitly has every capability, so every method on this page is open t
 | Service | Method | Description |
 | :--- | :--- | :--- |
 | [IIndexer](RPC_SERVICES.md#devdertypiindexer) | `start` | Start indexing files in the media library and stream progress updates. |
-| [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `createBackup` | Trigger the creation of a full system backup. |
+| [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `createBackup` | Start a full system backup as a background task and return once it has started. The result is null, progress and outcome appear in the scheduled task logs. |
 | [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `deleteBackup` | Delete a system backup file from the server. |
 | [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `listBackups` | List all available system backup files. |
 | [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `loadBackup` | Restore the entire server state from a backup file. |
@@ -65,6 +65,7 @@ An admin implicitly has every capability, so every method on this page is open t
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `triggerTask` | Manually trigger a background task by its unique key. |
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `updateConfiguration` | Update a task configuration. |
 | [IScheduledTaskLogService](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice) | `getGroupedLogs` | Retrieve a snapshot of the most recent background task logs grouped by task name. |
+| [IScheduledTaskLogService](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice) | `getHealthReport` | Retrieve the health of the server backups and of every other enabled background task. |
 | [IScheduledTaskLogService](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice) | `observeGroupedLogs` | Stream real-time updates for all background task progress and completion. |
 | [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `moveSongs` | Batch update song file paths. |
 | [IUserService](RPC_SERVICES.md#devdertypservicesiuserservice) | `allUsers` | List all users on the server. |

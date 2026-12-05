@@ -81,6 +81,12 @@ enum class ClientFeature(val minApiVersion: Int, val maxApiVersion: Int? = null)
         fallback = "Songs carry `lyrics` with the stored plain or line-synced text and no `lyricsInfo`.",
     )
     LYRICS_SERVICE(11),
+
+    @FeatureDoc(
+        introduces = "`createBackup` on @IBackupService starts the backup as a background task and returns null once it has started. Progress and outcome appear in the scheduled task logs.",
+        fallback = "The call waits for that backup run to finish and returns its @BackupResult, or fails if the run fails. Cancelling the call leaves the backup running.",
+    )
+    BACKUP_AS_TASK(12),
 }
 
 data class ClientInfo(

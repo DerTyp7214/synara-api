@@ -6,6 +6,8 @@ import dev.dertyp.core.fullName
 import dev.dertyp.core.fullTitle
 import dev.dertyp.data.Album
 import dev.dertyp.data.Song
+import dev.dertyp.data.TaskKeys
+import dev.dertyp.data.TaskStatus
 import dev.dertyp.data.User
 import dev.dertyp.data.UserSong
 import dev.dertyp.services.models.RecentRelease
@@ -13,11 +15,17 @@ import dev.dertyp.ui.UiComponent
 import dev.dertyp.ui.UiContext
 import dev.dertyp.ui.UiInvokePayload
 import dev.dertyp.ui.UiInvokeResult
+import dev.dertyp.services.BackupResult
 import dev.dertyp.services.LegacyLyricsCache
+import dev.dertyp.services.ScheduledTaskLogService
+import dev.dertyp.services.schedule.DatabaseBackupWorker
+import dev.dertyp.services.schedule.WorkerTasks
 import io.ktor.server.application.ApplicationCall
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import java.util.UUID
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 data class CompatScope(
     val client: ClientInfo,
@@ -40,6 +48,7 @@ interface CompatRule {
         actionId: String,
         payload: UiInvokePayload,
     ): UiInvokeResult? = null
+    suspend fun interceptCreateBackup(scope: CompatScope, start: suspend () -> Unit): BackupResult? = null
     fun shapeAlbums(albums: List<Album>): List<Album> = albums
     fun shapeRecentReleases(releases: List<RecentRelease>): List<RecentRelease> = releases
     suspend fun prefetch(songIds: Set<UUID>) {}
@@ -97,6 +106,29 @@ object LegacyLyricsCompat : CompatRule, KoinComponent {
     }
 }
 
+object BackupAsTaskCompat : CompatRule, KoinComponent {
+    override val feature = ClientFeature.BACKUP_AS_TASK
+
+    private val startTimeout = 1.minutes
+    private val finishTimeout = 12.hours
+
+    override suspend fun interceptCreateBackup(scope: CompatScope, start: suspend () -> Unit): BackupResult {
+        val logService = get<ScheduledTaskLogService>()
+        val taskName = WorkerTasks.byKey.getValue(TaskKeys.DATABASE_BACKUP).name
+        val runId = logService.startRun(taskName, startTimeout, start)
+            ?: throw IllegalStateException("The backup did not start within $startTimeout")
+        val run = logService.awaitFinished(runId, finishTimeout)
+            ?: throw IllegalStateException("The backup did not finish within $finishTimeout")
+        if (run.status == TaskStatus.FAILURE) throw IllegalStateException(run.message ?: "The backup failed")
+        val details = run.details.orEmpty()
+        return BackupResult(
+            fileName = details.getValue(DatabaseBackupWorker.FILE_NAME),
+            size = details.getValue(DatabaseBackupWorker.SIZE).toLong(),
+            imageCount = details.getValue(DatabaseBackupWorker.IMAGE_COUNT).toInt(),
+        )
+    }
+}
+
 object CompatRules {
     val all: List<CompatRule> = listOf(
         TitleTagsCompat,
@@ -104,6 +136,7 @@ object CompatRules {
         AlbumTitleTagsCompat,
         AlbumVersionsCompat,
         LegacyLyricsCompat,
+        BackupAsTaskCompat,
         UiSchemaCompat(),
     )
 }

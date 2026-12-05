@@ -339,6 +339,7 @@ GET /scheduledTaskConfiguration/observeConfigurations IScheduledTaskConfiguratio
 POST /scheduledTaskConfiguration/triggerTask IScheduledTaskConfigurationService.triggerTask [q:key] JSON
 PUT /scheduledTaskConfiguration/configuration IScheduledTaskConfigurationService.updateConfiguration [b:configuration] UNIT
 GET /scheduledTaskLog/groupedLogs IScheduledTaskLogService.getGroupedLogs [] JSON
+GET /scheduledTaskLog/healthReport IScheduledTaskLogService.getHealthReport [] JSON
 GET /scheduledTaskLog/observeGroupedLogs IScheduledTaskLogService.observeGroupedLogs [] SSE
 GET /scrobble/recentAlbums IScrobbleService.recentAlbums [q:limit] JSON
 GET /scrobble/recentArtists IScrobbleService.recentArtists [q:limit] JSON

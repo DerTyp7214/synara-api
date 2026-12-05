@@ -8,8 +8,14 @@ import org.koin.core.component.inject
 class DatabaseBackupWorker : Worker("DatabaseBackupWorker") {
     private val backupService by inject<BackupService>()
 
+    companion object {
+        const val FILE_NAME = "fileName"
+        const val SIZE = "size"
+        const val IMAGE_COUNT = "imageCount"
+    }
+
     override suspend fun execute(onProgress: suspend (Double, String) -> Unit): Map<String, Any?> {
         val res = backupService.createBackup { p, l -> onProgress(p, l) }
-        return mapOf("fileName" to res.fileName, "size" to res.size, "imageCount" to res.imageCount)
+        return mapOf(FILE_NAME to res.fileName, SIZE to res.size, IMAGE_COUNT to res.imageCount)
     }
 }

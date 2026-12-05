@@ -19,6 +19,8 @@ import dev.dertyp.data.RecentListens
 import dev.dertyp.data.Song
 import dev.dertyp.data.User
 import dev.dertyp.data.UserSong
+import dev.dertyp.services.BackupResult
+import dev.dertyp.services.IBackupService
 import dev.dertyp.services.IUiService
 import dev.dertyp.services.models.RecentRelease
 import dev.dertyp.ui.UiComponent
@@ -67,6 +69,9 @@ open class ResponseShaper(
         actionId: String,
         payload: UiInvokePayload,
     ): UiInvokeResult? = activeRules.firstNotNullOfOrNull { it.interceptUiInvoke(scope, contributionId, actionId, payload) }
+
+    suspend fun interceptCreateBackup(scope: CompatScope, start: suspend () -> Unit): BackupResult? =
+        activeRules.firstNotNullOfOrNull { it.interceptCreateBackup(scope, start) }
 
     private inner class Walk(private val scope: CompatScope) {
         val songIds = LinkedHashSet<UUID>()
@@ -177,12 +182,23 @@ private fun ResponseShaper.scopeOf(method: Method, params: Array<Any?>): CompatS
     return scope(contributionId, context)
 }
 
-private suspend fun ResponseShaper.intercept(method: Method, params: Array<Any?>, scope: CompatScope): UiInvokeResult? {
-    if (method.declaringClass != IUiService::class.java || method.name != IUiService::invoke.name) return null
-    val contributionId = params[0] as String
-    val actionId = params[1] as String
-    val payload = params[2] as UiInvokePayload
-    return interceptUiInvoke(scope, contributionId, actionId, payload)
+private suspend fun ResponseShaper.intercept(
+    method: Method,
+    params: Array<Any?>,
+    scope: CompatScope,
+    proceed: suspend () -> Any?,
+): Any? = when {
+    method.declaringClass == IUiService::class.java && method.name == IUiService::invoke.name -> {
+        val contributionId = params[0] as String
+        val actionId = params[1] as String
+        val payload = params[2] as UiInvokePayload
+        interceptUiInvoke(scope, contributionId, actionId, payload)
+    }
+
+    method.declaringClass == IBackupService::class.java && method.name == IBackupService::createBackup.name ->
+        interceptCreateBackup(scope) { proceed() }
+
+    else -> null
 }
 
 private fun invokeTarget(target: Any, method: Method, args: Array<Any?>): Any? = try {
@@ -216,7 +232,8 @@ fun <T : Any> T.withClientCompat(interfaceClass: Class<T>, shaper: ResponseShape
             val params = callArgs.copyOfRange(0, callArgs.size - 1)
             val scope = shaper.scopeOf(method, params)
             val shaped: suspend () -> Any? = {
-                shaper.intercept(method, params, scope) ?: shaper.shape(invokeSuspending(target, method, params), scope)
+                shaper.intercept(method, params, scope) { invokeSuspending(target, method, params) }
+                    ?: shaper.shape(invokeSuspending(target, method, params), scope)
             }
             shaped.startCoroutineUninterceptedOrReturn(continuation)
         } else {

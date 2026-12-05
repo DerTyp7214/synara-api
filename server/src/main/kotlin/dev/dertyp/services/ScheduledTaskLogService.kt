@@ -3,25 +3,33 @@
 package dev.dertyp.services
 
 import dev.dertyp.core.ApplicationScope
+import dev.dertyp.data.AdminHealthReport
 import dev.dertyp.data.ScheduledTaskLog
 import dev.dertyp.data.TaskStatus
 import dev.dertyp.data.User
 import dev.dertyp.db.ScheduledTaskLogTable
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.serializers.AppCbor
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.notInList
+import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Instant
@@ -29,7 +37,8 @@ import java.util.UUID
 
 class RpcScheduledTaskLogService(
     private val user: User,
-    private val logService: ScheduledTaskLogService
+    private val logService: ScheduledTaskLogService,
+    private val healthService: TaskHealthService,
 ) : IScheduledTaskLogService {
     override suspend fun getGroupedLogs(): Map<String, List<ScheduledTaskLog>> {
         if (!user.isAdmin) {
@@ -44,13 +53,21 @@ class RpcScheduledTaskLogService(
         }
         return logService.groupedLogsFlow
     }
+
+    override suspend fun getHealthReport(): AdminHealthReport {
+        if (!user.isAdmin) {
+            throw SecurityException("Only admins can access the health report")
+        }
+        return healthService.getHealthReport()
+    }
 }
 
 class ScheduledTaskLogService : Service() {
     private val updateTrigger = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    val groupedLogsFlow: Flow<Map<String, List<ScheduledTaskLog>>> = updateTrigger
-        .onStart { emit(Unit) }
+    private val changes: Flow<Unit> = updateTrigger.onStart { emit(Unit) }
+
+    val groupedLogsFlow: Flow<Map<String, List<ScheduledTaskLog>>> = changes
         .sample(1.seconds)
         .map { getGroupedLogs() }
 
@@ -129,32 +146,64 @@ class ScheduledTaskLogService : Service() {
         triggerUpdate()
     }
 
+    private fun ResultRow.toLog() = ScheduledTaskLog(
+        id = this[ScheduledTaskLogTable.id].value,
+        taskName = this[ScheduledTaskLogTable.taskName],
+        startTime = this[ScheduledTaskLogTable.startTime],
+        endTime = this[ScheduledTaskLogTable.endTime],
+        status = this[ScheduledTaskLogTable.status],
+        message = this[ScheduledTaskLogTable.message],
+        details = this[ScheduledTaskLogTable.details]?.let { bytes ->
+            AppCbor.decodeFromByteArray<Map<String, String>>(
+                bytes
+            )
+        },
+        progress = this[ScheduledTaskLogTable.progress],
+        logs = try {
+            ApplicationScope.json.decodeFromString<List<String>>(this[ScheduledTaskLogTable.logs])
+        } catch (_: Exception) {
+            emptyList()
+        },
+        logTime = this[ScheduledTaskLogTable.logTime]
+    )
+
     suspend fun getGroupedLogs(): Map<String, List<ScheduledTaskLog>> = dbQuery {
         ScheduledTaskLogTable.selectAll()
             .orderBy(ScheduledTaskLogTable.logTime, SortOrder.DESC)
-            .map {
-                ScheduledTaskLog(
-                    id = it[ScheduledTaskLogTable.id].value,
-                    taskName = it[ScheduledTaskLogTable.taskName],
-                    startTime = it[ScheduledTaskLogTable.startTime],
-                    endTime = it[ScheduledTaskLogTable.endTime],
-                    status = it[ScheduledTaskLogTable.status],
-                    message = it[ScheduledTaskLogTable.message],
-                    details = it[ScheduledTaskLogTable.details]?.let { bytes ->
-                        AppCbor.decodeFromByteArray<Map<String, String>>(
-                            bytes
-                        )
-                    },
-                    progress = it[ScheduledTaskLogTable.progress],
-                    logs = try {
-                        ApplicationScope.json.decodeFromString<List<String>>(it[ScheduledTaskLogTable.logs])
-                    } catch (_: Exception) {
-                        emptyList()
-                    },
-                    logTime = it[ScheduledTaskLogTable.logTime]
-                )
-            }
+            .map { it.toLog() }
             .groupBy { it.taskName }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    }
+
+    private fun runningOrStartedSince(taskName: String, since: Long): UUID? =
+        ScheduledTaskLogTable.select(ScheduledTaskLogTable.id)
+            .where { ScheduledTaskLogTable.taskName eq taskName }
+            .andWhere {
+                (ScheduledTaskLogTable.status eq TaskStatus.RUNNING) or
+                    (ScheduledTaskLogTable.startTime greaterEq since)
+            }
+            .orderBy(ScheduledTaskLogTable.startTime, SortOrder.ASC)
+            .firstOrNull()?.get(ScheduledTaskLogTable.id)?.value
+
+    suspend fun startRun(taskName: String, startTimeout: Duration, start: suspend () -> Unit): UUID? {
+        val requestedAt = Instant.now().toEpochMilli()
+        val inProgress = dbQuery { runningOrStartedSince(taskName, requestedAt) }
+        start()
+        return inProgress ?: withTimeoutOrNull(startTimeout) {
+            changes.mapNotNull { dbQuery { runningOrStartedSince(taskName, requestedAt) } }.first()
+        }
+    }
+
+    suspend fun awaitFinished(runId: UUID, timeout: Duration): ScheduledTaskLog? = withTimeoutOrNull(timeout) {
+        changes
+            .map {
+                dbQuery {
+                    ScheduledTaskLogTable.selectAll()
+                        .where { ScheduledTaskLogTable.id eq runId }
+                        .singleOrNull()?.toLog()
+                        ?: throw IllegalStateException("The log of task run $runId is gone")
+                }
+            }
+            .first { it.status != TaskStatus.RUNNING }
     }
 
     suspend fun cleanupRunningLogs() = dbQuery {

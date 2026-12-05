@@ -8,7 +8,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · Models: [MODELS.md](MODELS.md) �
 
 - Every route is derived from an RPC interface function; the derivation rules (method, path segment, parameter binding) are listed in [How routes are derived](#how-routes-are-derived) below and explained with examples in [CLIENT_REST.md](CLIENT_REST.md).
 - **Parameters** lists each parameter with its binding: `path` (a path segment), `query` (a query parameter; collections repeat the `name=` pair, objects on GET are JSON-encoded) or `body` (JSON; when a route has several body parameters the request body is one JSON object with one field per parameter). `optional` marks a parameter that has a default or is nullable, and the text after the colon is its documentation.
-- **Response** is `JSON <type>` (a JSON body), `SSE <item type>` (Server-Sent Events, one JSON object per `data:` line), `FILE` (served on GET and HEAD with `Accept-Ranges: bytes` and `Content-Disposition: inline`), `BYTES` (a raw binary body) or `-` (an empty `200`).
+- **Response** is `JSON <type>` (a JSON body), `SSE <item type>` (Server-Sent Events, one JSON object per `data:` line), `FILE` (served on GET and HEAD with `Accept-Ranges: bytes` and `Content-Disposition: inline`), `BYTES` (a raw binary body) or `-` (an empty `200`). A JSON response marked `or 204` answers a null result with an empty `204` instead of `404`.
 - **Auth** is `public` (no token needed), `JWT` (an `Authorization: Bearer <token>` header or the `synara-auth` cookie), `JWT + Admin` or `JWT + <CAPABILITY>` for a required user capability.
 - The `serverStats`, `auth`, `handshake` services are mounted without requiring a user, so all of their routes are reachable without a token and are listed as `public` here.
 - Errors are returned as a plain-text body with status `400`, `401`, `403`, `404` or `500`.
@@ -260,7 +260,7 @@ RPC reference: [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice)
 | Method | Path | Parameters | Response | Auth | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | DELETE | `/backup/backup` <a name="devdertypservicesibackupservice-deletebackup"></a> | `fileName` (query, `String`): The name of the backup file. | - | JWT + Admin | Delete a system backup file from the server. ([deleteBackup](RPC_SERVICES.md#devdertypservicesibackupservice)) |
-| POST | `/backup/backup` <a name="devdertypservicesibackupservice-createbackup"></a> | - | JSON [BackupResult](MODELS.md#devdertypservicesbackupresult) | JWT + Admin | Trigger the creation of a full system backup. ([createBackup](RPC_SERVICES.md#devdertypservicesibackupservice)) |
+| POST | `/backup/backup` <a name="devdertypservicesibackupservice-createbackup"></a> | - | JSON [BackupResult](MODELS.md#devdertypservicesbackupresult)? or 204 | JWT + Admin | Start a full system backup as a background task and return once it has started. The result is null, progress and outcome appear in the scheduled task logs. ([createBackup](RPC_SERVICES.md#devdertypservicesibackupservice)) |
 | GET | `/backup/backups` <a name="devdertypservicesibackupservice-listbackups"></a> | - | JSON `List`&lt;[BackupInfo](MODELS.md#devdertypservicesbackupinfo)&gt; | JWT + Admin | List all available system backup files. ([listBackups](RPC_SERVICES.md#devdertypservicesibackupservice)) |
 | POST | `/backup/restoreBackup` <a name="devdertypservicesibackupservice-loadbackup"></a> | `fileName` (query, `String`): The name of the backup file. | - | JWT + Admin | Restore the entire server state from a backup file. ([loadBackup](RPC_SERVICES.md#devdertypservicesibackupservice)) |
 
@@ -794,6 +794,7 @@ RPC reference: [IScheduledTaskLogService](RPC_SERVICES.md#devdertypservicesische
 | Method | Path | Parameters | Response | Auth | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | GET | `/scheduledTaskLog/groupedLogs` <a name="devdertypservicesischeduledtasklogservice-getgroupedlogs"></a> | - | JSON `Map`&lt;`String`, `List`&lt;[ScheduledTaskLog](MODELS.md#devdertypdatascheduledtasklog)&gt;&gt; | JWT + Admin | Retrieve a snapshot of the most recent background task logs grouped by task name. ([getGroupedLogs](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice)) |
+| GET | `/scheduledTaskLog/healthReport` <a name="devdertypservicesischeduledtasklogservice-gethealthreport"></a> | - | JSON [AdminHealthReport](MODELS.md#devdertypdataadminhealthreport) | JWT + Admin | Retrieve the health of the server backups and of every other enabled background task. ([getHealthReport](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice)) |
 | GET | `/scheduledTaskLog/observeGroupedLogs` <a name="devdertypservicesischeduledtasklogservice-observegroupedlogs"></a> | - | SSE `Map`&lt;`String`, `List`&lt;[ScheduledTaskLog](MODELS.md#devdertypdatascheduledtasklog)&gt;&gt; | JWT + Admin | Stream real-time updates for all background task progress and completion. ([observeGroupedLogs](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice)) |
 
 ### /scrobble — IScrobbleService <a name="devdertypservicesiscrobbleservice"></a>

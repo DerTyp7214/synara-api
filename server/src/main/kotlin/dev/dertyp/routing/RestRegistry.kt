@@ -20,6 +20,7 @@ import dev.dertyp.services.metadata.MetadataDispatcherService
 import dev.dertyp.services.metadata.RpcLinkResolverService
 import dev.dertyp.services.podcast.RpcPodcastService
 import dev.dertyp.services.schedule.RpcScheduledTaskConfigurationService
+import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.subsonic.RpcSubsonicCredentialService
 import dev.dertyp.services.sync.RpcListenBackupService
 import dev.dertyp.services.sync.RpcListenBrainzService
@@ -185,7 +186,7 @@ fun Route.registerAuthenticatedRestServices(koin: Koin) {
     }
     registerIBackupServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
-        RpcBackupService(user, koin.get()).withAuthorization<IBackupService>(user)
+        RpcBackupService(user, koin.get(), koin.get<ScheduleService>()).withAuthorization<IBackupService>(user)
     }
     registerIUserPlaylistBackupServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
@@ -201,7 +202,7 @@ fun Route.registerAuthenticatedRestServices(koin: Koin) {
     }
     registerIScheduledTaskLogServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
-        RpcScheduledTaskLogService(user, koin.get()).withAuthorization<IScheduledTaskLogService>(user)
+        RpcScheduledTaskLogService(user, koin.get(), koin.get()).withAuthorization<IScheduledTaskLogService>(user)
     }
     registerIScheduledTaskConfigurationServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")

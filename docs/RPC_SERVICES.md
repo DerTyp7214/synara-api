@@ -173,7 +173,7 @@ System-wide data persistence and disaster recovery.
 | `listBackups` <a name="devdertypservicesibackupservice-listbackups"></a> | - | `List`<[BackupInfo](MODELS.md#devdertypservicesbackupinfo)> | **Admin** | SecurityException | List all available system backup files. |
 | `loadBackup` <a name="devdertypservicesibackupservice-loadbackup"></a> | `fileName` (`String`): The name of the backup file. | `Unit` | **Admin** | SecurityException, IllegalArgumentException | Restore the entire server state from a backup file. |
 | `deleteBackup` <a name="devdertypservicesibackupservice-deletebackup"></a> | `fileName` (`String`): The name of the backup file. | `Unit` | **Admin** | SecurityException | Delete a system backup file from the server. |
-| `createBackup` <a name="devdertypservicesibackupservice-createbackup"></a> | - | [BackupResult](MODELS.md#devdertypservicesbackupresult) | **Admin** | SecurityException | Trigger the creation of a full system backup. |
+| `createBackup` <a name="devdertypservicesibackupservice-createbackup"></a> | - | [BackupResult](MODELS.md#devdertypservicesbackupresult)? | **Admin** | SecurityException, IllegalStateException | Start a full system backup as a background task and return once it has started. The result is null, progress and outcome appear in the scheduled task logs. |
 
 ### IChangeService <a name="devdertypservicesichangeservice"></a>
 Tells a client which parts of the user's state changed, so it reads them again with the regular getters instead of polling or keeping one stream open per screen.
@@ -605,6 +605,7 @@ Monitoring and tracking of background scheduled tasks.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `getGroupedLogs` <a name="devdertypservicesischeduledtasklogservice-getgroupedlogs"></a> | - | `Map`<`String`, `List`<[ScheduledTaskLog](MODELS.md#devdertypdatascheduledtasklog)>> | **Admin** | SecurityException | Retrieve a snapshot of the most recent background task logs grouped by task name. |
 | `observeGroupedLogs` <a name="devdertypservicesischeduledtasklogservice-observegroupedlogs"></a> | - | `Flow`<`Map`<`String`, `List`<[ScheduledTaskLog](MODELS.md#devdertypdatascheduledtasklog)>>> | **Admin** | SecurityException | Stream real-time updates for all background task progress and completion. |
+| `getHealthReport` <a name="devdertypservicesischeduledtasklogservice-gethealthreport"></a> | - | [AdminHealthReport](MODELS.md#devdertypdataadminhealthreport) | **Admin** | SecurityException | Retrieve the health of the server backups and of every other enabled background task. |
 
 ### IScrobbleService <a name="devdertypservicesiscrobbleservice"></a>
 Submit playback scrobbles and observe the current user's recently listened songs, artists and albums.
