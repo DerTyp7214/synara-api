@@ -14,7 +14,9 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.audio.AudioHeader
@@ -25,9 +27,12 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class BaseIndexerTest {
     private val context = mockk<PluginContext>(relaxed = true)
@@ -338,5 +343,38 @@ class BaseIndexerTest {
         assertEquals(3, keptTagDate.songCount)
         assertEquals(LocalDate.of(2020, 6, 5), testIndexer.testUpdate(tagged.copy(releaseDate = null), providerAlbum).releaseDate)
         assertEquals(null, testIndexer.testUpdate(tagged.copy(releaseDate = null), null).releaseDate)
+    }
+
+    @Test
+    fun `a failing batch fails only its own queue item and the queue keeps running`(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("base-indexer-queue-test")
+        try {
+            val testIndexer = object : BaseIndexer(context) {
+                override val id = "test"
+                override val name = "test"
+                override suspend fun groupByAlbum(files: List<Path>): Pair<Map<String, InsertableImage>, Map<InsertableAlbum, List<AudioFile>>> =
+                    emptyMap<String, InsertableImage>() to emptyMap()
+            }
+            val releaseFirst = CompletableDeferred<Unit>()
+            val batches = AtomicInteger()
+            coEvery { context.songLibrary.createBatch(any()) } coAnswers {
+                if (batches.incrementAndGet() == 1) {
+                    releaseFirst.await()
+                    error("database unavailable")
+                }
+                emptyMap()
+            }
+
+            val first = testIndexer.queue(listOf(tempDir), emptyList(), null, null) {}
+            val second = testIndexer.queue(listOf(tempDir), emptyList(), null, null) {}
+            releaseFirst.complete(Unit)
+
+            assertFailsWith<IllegalStateException> { withTimeout(10.seconds) { first.await() } }
+            withTimeout(10.seconds) { second.await() }
+            withTimeout(10.seconds) { testIndexer.queue(listOf(tempDir), emptyList(), null, null) {}.await() }
+            assertEquals(3, batches.get())
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
     }
 }

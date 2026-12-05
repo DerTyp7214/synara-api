@@ -126,11 +126,13 @@ class RedisRankedSearchIntegrationTest : KoinTest {
             }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId1
                 it[title] = "Target"
                 it[albumId] = album1
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId2
                 it[title] = "Other"
                 it[albumId] = album2
@@ -166,6 +168,7 @@ class RedisRankedSearchIntegrationTest : KoinTest {
             }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "DatabaseOnly"
                 it[this.albumId] = albumId

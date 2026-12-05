@@ -70,18 +70,21 @@ class LyricsSyncWorkerTest : KoinTest {
 
         transaction {
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = song1Id
                 it[title] = "Song with lyrics"
                 it[this.albumId] = albumId
                 it[lyrics] = "Some lyrics"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = song2Id
                 it[title] = "Song without lyrics"
                 it[this.albumId] = albumId
                 it[lyrics] = ""
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = song3Id
                 it[title] = "Another song"
                 it[this.albumId] = albumId
@@ -131,6 +134,7 @@ class LyricsSyncWorkerTest : KoinTest {
             val albumId = AlbumTable.insert { it[name] = "Test Album" }[AlbumTable.id]
             listOf(wordSynced, lineSynced, wordMissed).forEach { songId ->
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = "Song"
                     it[this.albumId] = albumId
@@ -186,6 +190,7 @@ class LyricsSyncWorkerTest : KoinTest {
                 it[name] = "Test Album"
             }[AlbumTable.id]
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[title] = "Test Song"
                 it[this.albumId] = albumId
             }

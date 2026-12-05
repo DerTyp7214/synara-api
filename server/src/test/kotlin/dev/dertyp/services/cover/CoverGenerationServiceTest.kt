@@ -175,6 +175,7 @@ class CoverGenerationServiceTest {
             covers.forEachIndexed { index, coverId ->
                 val songId = UUID.randomUUID()
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = "Song $index"
                     it[cover] = EntityID(coverId, ImageTable)
@@ -255,6 +256,7 @@ class CoverGenerationServiceTest {
         transaction(database) {
             val songId = UUID.randomUUID()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Extra"
                 it[cover] = EntityID(extraCover, ImageTable)

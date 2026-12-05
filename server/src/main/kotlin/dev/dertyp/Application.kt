@@ -10,6 +10,7 @@ import dev.dertyp.core.configureScheduledTasks
 import dev.dertyp.core.coreModule
 import dev.dertyp.core.db.SqliteForeignKeyCheck
 import dev.dertyp.core.process.killAll
+import dev.dertyp.data.EntityType
 import dev.dertyp.data.RemoteServerConfig
 import dev.dertyp.db.BackupSchemaException
 import dev.dertyp.db.DatabaseNotAtBaseException
@@ -118,6 +119,17 @@ fun Application.module() {
     } catch (refusal: DatabaseNotAtBaseException) {
         log.error(refusal.message)
         Runtime.getRuntime().halt(1)
+    }
+    val mergedSongPaths = get<DatabaseManager>().mergedSongPaths
+    if (mergedSongPaths.isNotEmpty()) {
+        val entityEvents = get<EntityEventPublisher>()
+        transaction {
+            mergedSongPaths.forEach { merged ->
+                entityEvents.merging(EntityType.SONG, merged.kept, merged.removed)
+                merged.likedBy.forEach { entityEvents.likesChanged(it, EntityType.SONG, listOf(merged.kept)) }
+                merged.taggedBy.forEach { entityEvents.timecodesChanged(it, listOf(merged.kept)) }
+            }
+        }
     }
     configureCache()
 

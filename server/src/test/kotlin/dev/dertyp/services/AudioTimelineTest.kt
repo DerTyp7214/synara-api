@@ -68,6 +68,7 @@ class AudioTimelineTest {
             }[AlbumTable.id]
             songs.forEachIndexed { index, id ->
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[SongTable.id] = id
                     it[title] = "Song $index"
                     it[albumId] = album
@@ -107,6 +108,7 @@ class AudioTimelineTest {
                 it[name] = "Album"
             }[AlbumTable.id]
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[SongTable.id] = songId
                 it[title] = "Song"
                 it[albumId] = album
@@ -156,6 +158,7 @@ class AudioTimelineTest {
                 it[name] = "Album"
             }[AlbumTable.id]
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[SongTable.id] = songId
                 it[title] = "Song"
                 it[albumId] = album
@@ -188,6 +191,7 @@ class AudioTimelineTest {
             }[AlbumTable.id]
             listOf(staleSongId, currentSongId).forEach { id ->
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[SongTable.id] = id
                     it[title] = "Song $id"
                     it[albumId] = album

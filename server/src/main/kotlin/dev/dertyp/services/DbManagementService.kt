@@ -8,6 +8,8 @@ import dev.dertyp.db.BackupSchemaCheck
 import dev.dertyp.db.BackupSchemaInfo
 import dev.dertyp.db.CustomMigrationTable
 import dev.dertyp.db.SearchIndexQueueTable
+import dev.dertyp.db.SongPathMerge
+import dev.dertyp.db.SongTable
 import dev.dertyp.db.TsVectorColumnType
 import kotlinx.serialization.*
 import kotlinx.serialization.Serializable
@@ -18,6 +20,7 @@ import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.jdbc.*
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import java.io.*
 import java.util.UUID
 import kotlin.sequences.Sequence
@@ -148,7 +151,12 @@ class DbManagementService(
             spool.outputStream().use { input.copyTo(it) }
             BackupSchemaCheck.refusal(readSchemaInfo(spool), databaseManager.schemaVersion())?.let { throw it }
             dbQuery {
-                TransactionManager.current().maxAttempts = 1
+                val transaction = TransactionManager.current()
+                transaction.maxAttempts = 1
+                val uniquePath = { index: Index -> index.unique && index.columns == listOf(SongTable.filePath) }
+                currentDialectMetadata.resetCaches()
+                currentDialectMetadata.existingIndices(SongTable)[SongTable].orEmpty().filter(uniquePath)
+                    .forEach { index -> index.dropStatement().forEach { transaction.exec(it) } }
                 val restore = Restore()
                 ZstdInputStream(BufferedInputStream(FileInputStream(spool))).use { zstd ->
                     DataInputStream(zstd).use { dis ->
@@ -160,6 +168,8 @@ class DbManagementService(
                         }
                     }
                 }
+                SongPathMerge.merge()
+                SongTable.indices.filter(uniquePath).forEach { index -> index.createStatement().forEach { transaction.exec(it) } }
                 entityChangeRecorder.restartTracking()
             }
         } finally {

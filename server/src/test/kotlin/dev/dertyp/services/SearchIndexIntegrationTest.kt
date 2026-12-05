@@ -118,6 +118,7 @@ class SearchIndexIntegrationTest : KoinTest {
                 it[name] = "Converting Vegetarians"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Deeply Disturbed"
                 it[this.albumId] = albumId
@@ -186,6 +187,7 @@ class SearchIndexIntegrationTest : KoinTest {
                 it[name] = "Vicious Delicious"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Becoming Insane"
                 it[titleTags] = """[{"kind":"REMIX","label":"Infected Mushroom Remix"}]"""
@@ -239,11 +241,13 @@ class SearchIndexIntegrationTest : KoinTest {
                 it[songCount] = 2
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Dang"
                 it[this.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = plainSongId
                 it[title] = "Ladders"
                 it[this.albumId] = plainAlbumId

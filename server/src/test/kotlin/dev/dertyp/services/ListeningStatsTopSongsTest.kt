@@ -110,6 +110,7 @@ class ListeningStatsTopSongsTest : KoinTest {
 
     private fun insertSongWithId(albumId: UUID, songId: UUID, durationMs: Long = 240_000) {
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[id] = songId
             it[title] = "Song"
             it[SongTable.albumId] = albumId

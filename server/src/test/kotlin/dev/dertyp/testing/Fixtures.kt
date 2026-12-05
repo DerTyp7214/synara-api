@@ -57,6 +57,7 @@ fun insertArtist(database: Database, id: UUID, name: String) {
 fun insertSong(albumId: UUID, title: String = "Song", durationMs: Long = 0, isrc: String? = null): UUID {
     val sid = UUID.randomUUID()
     SongTable.insert {
+        it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
         it[id] = sid
         it[SongTable.title] = title
         it[SongTable.albumId] = albumId

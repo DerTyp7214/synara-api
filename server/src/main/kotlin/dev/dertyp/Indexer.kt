@@ -297,7 +297,13 @@ class Indexer(
             return@coroutineScope
         }
 
-        coreIndexer.start(mySongs, myPlaylists, userId, stdout)
+        coreIndexer.queue(
+            songPaths = mySongs,
+            playlistPaths = myPlaylists,
+            type = "core",
+            userId = userId,
+            stdout = stdout,
+        ).await()
         storageService.invalidate(StorageCategory.TOTAL)
     }
 }

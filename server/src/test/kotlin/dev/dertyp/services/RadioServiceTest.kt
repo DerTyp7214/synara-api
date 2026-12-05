@@ -43,6 +43,7 @@ class RadioServiceTest : KoinTest {
             }
             songIds.forEachIndexed { i, sid ->
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = sid
                     it[title] = "Song $i"
                     it[this.albumId] = albumId

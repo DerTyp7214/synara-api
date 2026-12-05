@@ -60,6 +60,7 @@ class TasteLibraryTest {
         UUID.randomUUID().also { id ->
             transaction(database) {
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[SongTable.id] = id
                     it[SongTable.albumId] = testAlbumId
                 }

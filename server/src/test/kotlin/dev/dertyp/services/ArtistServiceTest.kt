@@ -1629,6 +1629,7 @@ class ArtistServiceTest : KoinTest {
                 it[name] = "Artist A & Artist B"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Shared Song"
                 it[albumId] = UUID.randomUUID().also { albumId ->
@@ -1705,6 +1706,7 @@ class ArtistServiceTest : KoinTest {
             }
             val songId = UUID.randomUUID()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Song"
                 it[albumId] = UUID.randomUUID().also { albumId ->
@@ -1749,6 +1751,7 @@ class ArtistServiceTest : KoinTest {
 
             val songId = UUID.randomUUID()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Song"
                 it[albumId] = UUID.randomUUID().also { albumId ->
@@ -2091,8 +2094,8 @@ class ArtistServiceTest : KoinTest {
             ArtistTable.insert { it[id] = artistB; it[name] = "Artist B" }
             ArtistTable.insert { it[id] = other; it[name] = "Other" }
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = featuredSong; it[title] = "Featured"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = duetSong; it[title] = "Duet"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = featuredSong; it[title] = "Featured"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = duetSong; it[title] = "Duet"; it[this.albumId] = albumId }
             SongArtistTable.insert {
                 it[songId] = featuredSong; it[artistId] = other; it[position] = 0; it[joinPhrase] = " feat. "
             }
@@ -2152,7 +2155,7 @@ class ArtistServiceTest : KoinTest {
                 ArtistTable.insert { it[id] = combined; it[name] = "Artist A & Artist B" }
                 ArtistTable.insert { it[id] = other; it[name] = "Other" }
                 AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-                SongTable.insert { it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
+                SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
                 SongArtistTable.insert {
                     it[this.songId] = songId; it[artistId] = other; it[position] = 0; it[joinPhrase] = " feat. "
                 }

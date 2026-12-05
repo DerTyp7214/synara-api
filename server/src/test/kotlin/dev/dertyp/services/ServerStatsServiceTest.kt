@@ -111,12 +111,14 @@ class ServerStatsServiceTest {
             val albumId = AlbumTable.insert { it[name] = "Album" }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[title] = "Song 1"
                 it[this.albumId] = albumId
                 it[fileSize] = 100L
                 it[duration] = 60L
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[title] = "Song 2"
                 it[this.albumId] = albumId
                 it[fileSize] = 200L

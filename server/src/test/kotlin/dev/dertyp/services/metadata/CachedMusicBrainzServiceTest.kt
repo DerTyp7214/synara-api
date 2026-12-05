@@ -243,4 +243,35 @@ class CachedMusicBrainzServiceTest {
         coVerify(exactly = 1) { musicBrainzService.fetchRecordingByIsrc(isrc, any()) }
         coVerify(exactly = 1) { musicBrainzCacheService.updateRecordingCache(any()) }
     }
+
+    @Test
+    fun `lookupRecording caches what it finds and reports a miss without touching the cache`(): Unit = runBlocking {
+        val id = UUID.randomUUID()
+        val artists = listOf(
+            MusicBrainzArtistCredit(
+                name = "Artist",
+                artist = MusicBrainzArtist(id = UUID.randomUUID(), name = "Artist")
+            )
+        )
+        val complete = MusicBrainzRecording(id = id, title = "Title", artistCredit = artists, fetchedAt = 123L)
+        val stub = MusicBrainzRecording(id = id, title = "Title", fetchedAt = 0L)
+
+        coEvery { musicBrainzCacheService.getRecording(id) } returns complete
+        assertEquals(RecordingLookup.Found(complete), rpcService.lookupRecording(id))
+        coVerify(exactly = 0) { musicBrainzService.lookupRecordingById(any(), any()) }
+
+        coEvery { musicBrainzCacheService.getRecording(id) } returns stub
+        coEvery { musicBrainzService.lookupRecordingById(id, any()) } returns RecordingLookup.Found(complete)
+        coEvery { musicBrainzCacheService.updateRecordingCache(complete) } just Runs
+        assertEquals(RecordingLookup.Found(complete), rpcService.lookupRecording(id))
+        coVerify(exactly = 1) { musicBrainzCacheService.updateRecordingCache(complete) }
+
+        for (miss in listOf(RecordingLookup.NotFound, RecordingLookup.Unavailable)) {
+            clearMocks(musicBrainzService, musicBrainzCacheService, answers = true, verificationMarks = true)
+            coEvery { musicBrainzCacheService.getRecording(id) } returns stub
+            coEvery { musicBrainzService.lookupRecordingById(id, any()) } returns miss
+            assertEquals(miss, rpcService.lookupRecording(id))
+            coVerify(exactly = 0) { musicBrainzCacheService.updateRecordingCache(any()) }
+        }
+    }
 }

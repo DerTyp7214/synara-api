@@ -119,12 +119,12 @@ object TestDatabase {
         }
     }
 
-    fun connectMigrated(dialect: DbDialect, name: String): Database {
+    fun connectMigrated(dialect: DbDialect, name: String, upTo: String? = null): Database {
         return when (dialect) {
-            DbDialect.POSTGRES -> connectPostgres(name, migratedTemplate(upTo = null))
+            DbDialect.POSTGRES -> connectPostgres(name, migratedTemplate(upTo))
 
             DbDialect.SQLITE -> connectSqlite(name, foreignKeys = true).also { database ->
-                migrate(Dialect.SQLITE, database.url, user = "", password = "", upTo = null)
+                migrate(Dialect.SQLITE, database.url, user = "", password = "", upTo = upTo)
             }
         }
     }

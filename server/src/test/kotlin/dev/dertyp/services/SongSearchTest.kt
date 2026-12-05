@@ -94,6 +94,7 @@ class SongSearchTest : KoinTest {
                 it[name] = "Discovery"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "One More Time"
                 it[albumId] = album1[AlbumTable.id]
@@ -129,6 +130,7 @@ class SongSearchTest : KoinTest {
             }
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Target Song"
                 it[albumId] = album1[AlbumTable.id]
@@ -139,6 +141,7 @@ class SongSearchTest : KoinTest {
                 it[name] = "Target Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Other Song"
                 it[albumId] = album2[AlbumTable.id]
@@ -169,12 +172,14 @@ class SongSearchTest : KoinTest {
             }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Song with lyrics"
                 it[lyrics] = "I'm a barbie girl, in a barbie world"
                 it[SongTable.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Other song"
                 it[lyrics] = "Life in plastic, it's fantastic"
@@ -207,6 +212,7 @@ class SongSearchTest : KoinTest {
 
             val songId = UUID.randomUUID()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "AI Transcribed"
                 it[SongTable.albumId] = albumId
@@ -241,12 +247,14 @@ class SongSearchTest : KoinTest {
             }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Good Match"
                 it[lyrics] = "hello world"
                 it[SongTable.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Bad Match"
                 it[lyrics] = "hello darkness"
@@ -279,6 +287,7 @@ class SongSearchTest : KoinTest {
             val albumId = albumRow[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Explicit Song"
                 it[lyrics] = "curse words"
@@ -286,6 +295,7 @@ class SongSearchTest : KoinTest {
                 it[SongTable.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Clean Song"
                 it[lyrics] = "nice words"
@@ -322,6 +332,7 @@ class SongSearchTest : KoinTest {
                 }[AlbumTable.id]
 
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = UUID.randomUUID()
                     it[title] = "Plain Match"
                     it[lyrics] = "The quick brown fox"
@@ -330,6 +341,7 @@ class SongSearchTest : KoinTest {
 
                 val song2Id = UUID.randomUUID()
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = song2Id
                     it[title] = "Synced Match"
                     it[SongTable.albumId] = albumId

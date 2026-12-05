@@ -121,6 +121,7 @@ class AppleMusicArtistResolverTest : KoinTest {
     private fun insertSong(album: UUID, artists: List<UUID>, code: String? = null, at: Long = 1_000L): UUID {
         val id = UUID.randomUUID()
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[SongTable.id] = id
             it[SongTable.title] = "Song"
             it[SongTable.albumId] = album

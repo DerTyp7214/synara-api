@@ -17,7 +17,9 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -132,6 +134,7 @@ class LibraryMergeServiceTest : KoinTest {
     @EnumSource(DbDialect::class)
     fun `mergeDuplicates should merge exact duplicate songs`(dialect: DbDialect) = runBlocking {
         setup(dialect)
+        coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
 
         every { MetadataService.getMetadataService(any(), any()) } returns tidalService
 
@@ -151,61 +154,16 @@ class LibraryMergeServiceTest : KoinTest {
                 it[this.albumId] = albumId
                 it[fileSize] = 100L
                 it[duration] = 60L
-                it[filePath] = "path/1"
+                it[filePath] = "path/2"
                 it[inserted] = 2000L
             }
         }
 
         val result = service.mergeDuplicates()
 
-        assertEquals(1, result["songsMerged"])
+        assertEquals(1, result["sameAlbumSongsMerged"])
         transaction(database) {
             assertEquals(1, SongTable.selectAll().count())
-        }
-    }
-
-    @ParameterizedTest
-    @EnumSource(DbDialect::class)
-    fun `merging duplicate songs keeps the title tag table in sync`(dialect: DbDialect) = runBlocking {
-        setup(dialect)
-
-        val remixTags = listOf(TitleTag(TitleTagKind.REMIX, "Skrillex Remix"), TitleTag(TitleTagKind.FEAT, "feat. X"))
-        val (keptId, mergedId) = transaction(database) {
-            val albumId = AlbumTable.insert { it[name] = "Album" }[AlbumTable.id]
-
-            val kept = SongTable.insert {
-                it[title] = "\uD83C\uDD74"
-                it[this.albumId] = albumId
-                it[fileSize] = 100L
-                it[duration] = 60L
-                it[filePath] = "path/1"
-                it[inserted] = 1000L
-            }[SongTable.id].value
-            val merged = SongTable.insert {
-                it[title] = "Song"
-                it[titleTags] = encodeTitleTags(remixTags)
-                it[this.albumId] = albumId
-                it[fileSize] = 100L
-                it[duration] = 60L
-                it[filePath] = "path/1"
-                it[inserted] = 2000L
-            }[SongTable.id].value
-            syncSongTitleTags(merged, remixTags)
-            kept to merged
-        }
-
-        val mergedCount = transaction(database) { service.mergeDuplicateSongs() }
-
-        assertEquals(1, mergedCount)
-        transaction(database) {
-            val row = SongTable.selectAll().single()
-            assertEquals(keptId, row[SongTable.id].value)
-            assertEquals(remixTags, row.titleTags())
-            val kinds =
-                SongTitleTagTable.selectAll().map { it[SongTitleTagTable.songId].value to it[SongTitleTagTable.kind] }
-                    .toSet()
-            assertEquals(setOf(keptId to TitleTagKind.REMIX, keptId to TitleTagKind.FEAT), kinds)
-            assertEquals(0L, SongTitleTagTable.selectAll().where { SongTitleTagTable.songId eq mergedId }.count())
         }
     }
 
@@ -459,12 +417,12 @@ class LibraryMergeServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
-    fun `mergeDuplicates should handle emoji title variations and path-based duplicates`(dialect: DbDialect) =
+    fun `mergeDuplicates should handle emoji title variations`(dialect: DbDialect) =
         runBlocking {
             setup(dialect)
+            coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
             val albumId = UUID.randomUUID()
             val artistId = UUID.randomUUID()
-            val path = "/music/song.flac"
 
             transaction(database) {
                 ArtistTable.insert {
@@ -480,7 +438,7 @@ class LibraryMergeServiceTest : KoinTest {
                     it[id] = UUID.randomUUID()
                     it[title] = "Song Title \uD83C\uDD74"
                     it[SongTable.albumId] = albumId
-                    it[filePath] = path
+                    it[filePath] = "/music/song.flac"
                     it[explicit] = false
                     it[inserted] = 1000
                 }
@@ -489,7 +447,7 @@ class LibraryMergeServiceTest : KoinTest {
                     it[id] = UUID.randomUUID()
                     it[title] = "Song Title"
                     it[SongTable.albumId] = albumId
-                    it[filePath] = path
+                    it[filePath] = "/music/song (1).flac"
                     it[explicit] = true
                     it[inserted] = 2000
                 }
@@ -498,8 +456,8 @@ class LibraryMergeServiceTest : KoinTest {
             service.mergeDuplicates()
 
             transaction(database) {
-                val songs = SongTable.selectAll().where { SongTable.filePath eq path }.toList()
-                assertEquals(1, songs.size, "Should have merged duplicates with same path")
+                val songs = SongTable.selectAll().where { SongTable.albumId eq albumId }.toList()
+                assertEquals(1, songs.size, "Should have merged the duplicates on the album")
                 assertEquals("Song Title", songs[0][SongTable.title])
                 assertEquals(true, songs[0][SongTable.explicit], "Should have propagated explicit flag")
             }
@@ -509,6 +467,7 @@ class LibraryMergeServiceTest : KoinTest {
     @EnumSource(DbDialect::class)
     fun `mergeSongReferences should update all dependent tables`(dialect: DbDialect) = runBlocking {
         setup(dialect)
+        coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
 
         transaction(database) {
             val albumId = AlbumTable.insert { it[name] = "Album" }[AlbumTable.id]
@@ -528,7 +487,7 @@ class LibraryMergeServiceTest : KoinTest {
                 it[this.albumId] = albumId
                 it[fileSize] = 100L
                 it[inserted] = 2000L
-                it[filePath] = "p1"
+                it[filePath] = "p2"
             }[SongTable.id]
 
             SongArtistTable.insert { it[songId] = song1; it[this.artistId] = artistId }
@@ -564,6 +523,7 @@ class LibraryMergeServiceTest : KoinTest {
     fun `mergeSongReferences keeps the earliest superLikedAt and marks the merged row a favourite`(dialect: DbDialect) =
         runBlocking {
             setup(dialect)
+            coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
 
             data class Ids(val song1: UUID, val song2: UUID, val userLikedOnly: UUID, val userBothSuper: UUID)
 
@@ -587,7 +547,7 @@ class LibraryMergeServiceTest : KoinTest {
                     it[this.albumId] = albumId
                     it[fileSize] = 100L
                     it[inserted] = 2000L
-                    it[filePath] = "p-super"
+                    it[filePath] = "p-super-2"
                 }[SongTable.id].value
 
                 UserSongTable.insert {
@@ -640,8 +600,9 @@ class LibraryMergeServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
-    fun `mergeDuplicateSongs repoints collection song links to the kept song`(dialect: DbDialect) = runBlocking {
+    fun `mergeDuplicates repoints collection song links to the kept song`(dialect: DbDialect) = runBlocking {
         setup(dialect)
+        coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
         every { MetadataService.getMetadataService(any(), any()) } returns tidalService
         val collectionId = UUID.randomUUID()
 
@@ -654,7 +615,7 @@ class LibraryMergeServiceTest : KoinTest {
             }[SongTable.id].value
             val removed = SongTable.insert {
                 it[title] = "Dup"; it[this.albumId] = albumId; it[fileSize] = 100L; it[duration] = 60L; it[filePath] =
-                    "p"; it[inserted] = 2000L
+                    "p2"; it[inserted] = 2000L
             }[SongTable.id].value
 
             val userId = UserTable.insert { it[username] = "u"; it[passwordHash] = "p" }[UserTable.id]
@@ -676,8 +637,9 @@ class LibraryMergeServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
-    fun `mergeDuplicateSongs collapses a collection holding both songs into one row`(dialect: DbDialect) = runBlocking {
+    fun `mergeDuplicates collapses a collection holding both songs into one row`(dialect: DbDialect) = runBlocking {
         setup(dialect)
+        coEvery { songService.deleteSongs(any()) } answers { SongTable.deleteWhere { id inList firstArg<List<UUID>>() } > 0 }
         every { MetadataService.getMetadataService(any(), any()) } returns tidalService
         val collectionId = UUID.randomUUID()
 
@@ -689,7 +651,7 @@ class LibraryMergeServiceTest : KoinTest {
             }[SongTable.id].value
             val removed = SongTable.insert {
                 it[title] = "Dup"; it[this.albumId] = albumId; it[fileSize] = 100L; it[duration] = 60L; it[filePath] =
-                    "p"; it[inserted] = 2000L
+                    "p2"; it[inserted] = 2000L
             }[SongTable.id].value
 
             val userId = UserTable.insert { it[username] = "u"; it[passwordHash] = "p" }[UserTable.id]

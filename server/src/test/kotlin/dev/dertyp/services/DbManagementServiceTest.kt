@@ -24,6 +24,7 @@ import dev.dertyp.db.ScheduledTaskLogTable
 import dev.dertyp.db.SearchIndexEntityType
 import dev.dertyp.db.SearchIndexQueueTable
 import dev.dertyp.db.SessionTable
+import dev.dertyp.db.SongArtistTable
 import dev.dertyp.db.SongTable
 import dev.dertyp.db.SyncServiceTable
 import dev.dertyp.db.TsVectorColumnType
@@ -44,6 +45,7 @@ import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.encodeToByteArray
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.deleteAll
@@ -52,6 +54,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -519,6 +522,133 @@ class DbManagementServiceTest : KoinTest {
 
             assertLibrary(imageId, albumId, songId, "backup")
         }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a backup with songs sharing a path restores them merged into the oldest one`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val userId = UUID.randomUUID()
+            val albumId = UUID.randomUUID()
+            val keptArtist = UUID.randomUUID()
+            val duplicateArtist = UUID.randomUUID()
+            val kept = UUID.randomUUID()
+            val duplicate = UUID.randomUUID()
+            val single = UUID.randomUUID()
+            transaction(database) {
+                currentDialectMetadata.existingIndices(SongTable).getValue(SongTable)
+                    .single { it.unique && it.columns == listOf(SongTable.filePath) }
+                    .dropStatement().forEach { exec(it) }
+                seedLibrary(userId, albumId, keptArtist, duplicateArtist)
+                librarySong(kept, albumId, "/music/a.flac", 1000L, keptArtist)
+                librarySong(duplicate, albumId, "/music/a.flac", 2000L, duplicateArtist)
+                librarySong(single, albumId, "/music/b.flac", 1000L, duplicateArtist)
+                like(userId, kept, favourite = false, superLikedAt = null)
+                like(userId, duplicate, favourite = true, superLikedAt = 300L)
+            }
+            val exportedData = service.exportData()
+            val tables = getDiscoveredTables(service).toTypedArray()
+            transaction(database) {
+                SchemaUtils.drop(*tables)
+                SchemaUtils.create(*tables)
+            }
+
+            service.importData(exportedData)
+
+            transaction(database) {
+                assertEquals(
+                    mapOf("/music/a.flac" to kept, "/music/b.flac" to single),
+                    SongTable.selectAll().associate { it[SongTable.filePath] to it[SongTable.id].value }
+                )
+                assertEquals(
+                    setOf(kept to keptArtist, single to duplicateArtist),
+                    SongArtistTable.selectAll()
+                        .map { it[SongArtistTable.songId].value to it[SongArtistTable.artistId].value }
+                        .toSet()
+                )
+                assertEquals(
+                    listOf(Triple(kept, true, 300L)),
+                    UserSongTable.selectAll().map {
+                        Triple(it[UserSongTable.songId].value, it[UserSongTable.isFavourite], it[UserSongTable.superLikedAt])
+                    }
+                )
+            }
+            assertThrows(ExposedSQLException::class.java) {
+                transaction(database) { librarySong(UUID.randomUUID(), albumId, "/music/a.flac", 3000L, keptArtist) }
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a backup with distinct song paths restores unchanged`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val userId = UUID.randomUUID()
+        val albumId = UUID.randomUUID()
+        val firstArtist = UUID.randomUUID()
+        val secondArtist = UUID.randomUUID()
+        transaction(database) {
+            seedLibrary(userId, albumId, firstArtist, secondArtist)
+            librarySong(UUID.randomUUID(), albumId, "/music/a.flac", 1000L, firstArtist)
+            librarySong(UUID.randomUUID(), albumId, "/music/b.flac", 2000L, secondArtist)
+        }
+        val before = transaction(database) { librarySnapshot() }
+        val exportedData = service.exportData()
+        val tables = getDiscoveredTables(service).toTypedArray()
+        transaction(database) {
+            SchemaUtils.drop(*tables)
+            SchemaUtils.create(*tables)
+        }
+
+        service.importData(exportedData)
+
+        assertEquals(before, transaction(database) { librarySnapshot() })
+    }
+
+    private fun seedLibrary(userId: UUID, albumId: UUID, vararg artists: UUID) {
+        UserTable.insert {
+            it[id] = userId
+            it[username] = "listener"
+            it[passwordHash] = "hash"
+        }
+        AlbumTable.insert {
+            it[id] = albumId
+            it[name] = "Album"
+        }
+        artists.forEach { artist ->
+            ArtistTable.insert {
+                it[id] = artist
+                it[name] = "Artist $artist"
+            }
+        }
+    }
+
+    private fun librarySong(songId: UUID, album: UUID, path: String, insertedAt: Long, artist: UUID) {
+        SongTable.insert {
+            it[id] = songId
+            it[title] = "Song"
+            it[albumId] = album
+            it[filePath] = path
+            it[inserted] = insertedAt
+        }
+        SongArtistTable.insert {
+            it[this.songId] = songId
+            it[artistId] = artist
+        }
+    }
+
+    private fun like(user: UUID, song: UUID, favourite: Boolean, superLikedAt: Long?) {
+        UserSongTable.insert {
+            it[userId] = user
+            it[songId] = song
+            it[isFavourite] = favourite
+            it[this.superLikedAt] = superLikedAt
+        }
+    }
+
+    private fun librarySnapshot(): List<Any?> = listOf(
+        SongTable.selectAll().map { listOf(it[SongTable.id].value, it[SongTable.filePath], it[SongTable.inserted]) }.toSet(),
+        SongArtistTable.selectAll().map { it[SongArtistTable.songId].value to it[SongArtistTable.artistId].value }.toSet(),
+    )
 
     @OptIn(ExperimentalSerializationApi::class)
     @ParameterizedTest

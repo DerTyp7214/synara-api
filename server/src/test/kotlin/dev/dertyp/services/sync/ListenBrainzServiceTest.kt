@@ -100,6 +100,7 @@ class ListenBrainzServiceTest : KoinTest {
             fun insertSong(): UUID {
                 val sid = UUID.randomUUID()
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = sid
                     it[title] = "Song"
                     it[SongTable.albumId] = albumId

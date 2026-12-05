@@ -80,6 +80,7 @@ class SongDeduplicationTest : KoinTest {
                 single { imageService }
                 single { pluginManager }
                 single { LibraryMergeService() }
+                single { SongService() }
                 single { LibraryFileDeleter() }
                 single { mockk<RedisSearchService>(relaxed = true) }
                 single { noLyricsCandidates() }
@@ -573,7 +574,7 @@ class SongDeduplicationTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
-    fun `mergeDuplicateSongs should merge SongProviderTable entries`(dialect: DbDialect) = runBlocking {
+    fun `mergeDuplicates should merge SongProviderTable entries`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val libraryMergeService = get<LibraryMergeService>()
 
@@ -612,7 +613,7 @@ class SongDeduplicationTest : KoinTest {
                 it[id] = songId2
                 it[title] = "Duplicate"
                 it[SongTable.albumId] = albumId
-                it[filePath] = "/path/1"
+                it[filePath] = "/path/2"
                 it[duration] = 1000
                 it[fileSize] = 1000
                 it[inserted] = 200
@@ -625,8 +626,8 @@ class SongDeduplicationTest : KoinTest {
             }
         }
 
-        val merged = transaction(database) { libraryMergeService.mergeDuplicateSongs() }
-        assertEquals(1, merged)
+        val result = libraryMergeService.mergeDuplicates()
+        assertEquals(1, result["sameAlbumSongsMerged"])
 
         transaction(database) {
             assertEquals(1L, SongTable.selectAll().count())

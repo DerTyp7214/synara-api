@@ -191,8 +191,8 @@ class UserStateEntityChangeTest : EntityChangeContentTest() {
     fun `a song merge records the like that moves to the kept song`(dialect: DbDialect) = runBlocking {
         setupContent(dialect)
         val album = album("Album")
-        val kept = song(album, "Title", location = "/music/same.flac")
-        val removed = song(album, "Title", location = "/music/same.flac")
+        val kept = song(album, "Title")
+        val removed = song(album, "Title")
         db {
             SongTable.update({ SongTable.id eq kept }) { it[inserted] = 1000 }
             SongTable.update({ SongTable.id eq removed }) { it[inserted] = 2000 }
@@ -212,7 +212,7 @@ class UserStateEntityChangeTest : EntityChangeContentTest() {
 
         val result = libraryMergeService.mergeDuplicates()
 
-        assertEquals(1, result["songsMerged"])
+        assertEquals(1, result["sameAlbumSongsMerged"])
         assertEquals(
             setOf(liked(owner, EntityType.SONG, kept), liked(stranger, EntityType.SONG, kept)),
             recordedUserChanges(database)

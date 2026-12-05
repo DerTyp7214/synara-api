@@ -106,4 +106,42 @@ class MusicBrainzServiceRetryTest {
         assertEquals("Artist", artist?.name)
         assertEquals(2, requests.size)
     }
+
+    @Test
+    fun `a missing recording is reported as not found`(): Unit = runBlocking {
+        useEngine {
+            respond(
+                content = """{"error": "Not Found"}""",
+                status = HttpStatusCode.NotFound,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        assertEquals(RecordingLookup.NotFound, service.lookupRecordingById(UUID.randomUUID()))
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `a recording lookup that keeps failing is reported as unavailable`(): Unit = runBlocking {
+        useEngine { respondError(HttpStatusCode.ServiceUnavailable) }
+
+        assertEquals(RecordingLookup.Unavailable, service.lookupRecordingById(UUID.randomUUID()))
+        assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun `a found recording is returned by both lookups`(): Unit = runBlocking {
+        val recordingId = UUID.randomUUID()
+        useEngine {
+            respond(
+                content = """{"id": "$recordingId", "title": "Recording"}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        val lookup = service.lookupRecordingById(recordingId)
+        assertEquals(recordingId, (lookup as RecordingLookup.Found).recording.id)
+        assertEquals("Recording", service.fetchRecordingById(recordingId)?.title)
+    }
 }

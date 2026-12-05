@@ -83,6 +83,7 @@ class RankedSearchTotalTest : KoinTest {
         titles.map { songTitle ->
             val songId = UUID.randomUUID()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = songTitle
                 it[albumId] = album[AlbumTable.id]

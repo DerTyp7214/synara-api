@@ -21,135 +21,22 @@ class LibraryMergeService : Service() {
     private val albumMergePending = AtomicBoolean(false)
 
     suspend fun mergeDuplicates(onProgress: suspend (Double, String) -> Unit = { _, _ -> }): Map<String, Any?> {
-        onProgress(0.0, "Merging duplicate songs...")
-        val songsMerged = dbQuery { mergeDuplicateSongs() }
-
-        onProgress(25.0, "Merging same album songs...")
+        onProgress(0.0, "Merging same album songs...")
         val sameAlbumSongsMerged = dbQuery { mergeSameAlbumSongs() }
 
-        onProgress(50.0, "Merging duplicate images...")
+        onProgress(33.0, "Merging duplicate images...")
         val imagesMerged = dbQuery { mergeDuplicateImages() }
 
-        onProgress(75.0, "Merging duplicate albums...")
+        onProgress(66.0, "Merging duplicate albums...")
         val albumsMerged = mergeDuplicateAlbums()
 
         onProgress(100.0, "Library merge completed")
         return mapOf(
-            "songsMerged" to songsMerged,
             "sameAlbumSongsMerged" to sameAlbumSongsMerged,
             "imagesMerged" to imagesMerged,
             "albumsMerged" to albumsMerged,
-            "totalMerged" to (songsMerged + sameAlbumSongsMerged + imagesMerged + albumsMerged),
+            "totalMerged" to (sameAlbumSongsMerged + imagesMerged + albumsMerged),
         )
-    }
-
-    fun mergeDuplicateSongs(): Int {
-        logger.info("Starting duplicate song merge check")
-
-        val perfectDuplicates = SongTable
-            .select(
-                SongTable.title,
-                SongTable.titleTags,
-                SongTable.albumId,
-                SongTable.duration,
-                SongTable.filePath,
-                SongTable.trackNumber,
-                SongTable.discNumber,
-                SongTable.fileSize
-            )
-            .groupBy(
-                SongTable.title,
-                SongTable.titleTags,
-                SongTable.albumId,
-                SongTable.duration,
-                SongTable.filePath,
-                SongTable.trackNumber,
-                SongTable.discNumber,
-                SongTable.fileSize
-            )
-            .having { SongTable.id.count() greater 1L }
-            .toList()
-
-        var totalMerged = 0
-        for (duplicateGroup in perfectDuplicates) {
-            val songsInGroup = SongTable
-                .select(SongTable.id, SongTable.inserted, SongTable.title, SongTable.titleTags, SongTable.explicit)
-                .andWhere { SongTable.title eq duplicateGroup[SongTable.title] }
-                .andWhere { SongTable.titleTags eq duplicateGroup[SongTable.titleTags] }
-                .andWhere { SongTable.albumId eq duplicateGroup[SongTable.albumId] }
-                .andWhere { SongTable.duration eq duplicateGroup[SongTable.duration] }
-                .andWhere { SongTable.filePath eq duplicateGroup[SongTable.filePath] }
-                .andWhere { SongTable.trackNumber eq duplicateGroup[SongTable.trackNumber] }
-                .andWhere { SongTable.discNumber eq duplicateGroup[SongTable.discNumber] }
-                .andWhere { SongTable.fileSize eq duplicateGroup[SongTable.fileSize] }
-                .orderBy(SongTable.inserted, SortOrder.ASC)
-                .toList()
-
-            if (songsInGroup.size <= 1) continue
-            totalMerged += performSongMerge(songsInGroup)
-        }
-
-        val pathDuplicates = SongTable
-            .select(SongTable.filePath)
-            .groupBy(SongTable.filePath)
-            .having { SongTable.id.count() greater 1L }
-            .toList()
-
-        for (duplicateGroup in pathDuplicates) {
-            val songsInGroup = SongTable
-                .select(SongTable.id, SongTable.inserted, SongTable.title, SongTable.titleTags, SongTable.explicit)
-                .where { SongTable.filePath eq duplicateGroup[SongTable.filePath] }
-                .orderBy(SongTable.inserted, SortOrder.ASC)
-                .toList()
-
-            if (songsInGroup.size <= 1) continue
-            totalMerged += performSongMerge(songsInGroup)
-        }
-
-        logger.info("Duplicate song merge completed. Total merged: $totalMerged")
-        return totalMerged
-    }
-
-    private fun performSongMerge(songsInGroup: List<ResultRow>): Int {
-        val keptSongRow = songsInGroup.first()
-        val keptSongId = keptSongRow[SongTable.id].value
-        val songsToMerge = songsInGroup.drop(1)
-
-        val anyExplicit = songsInGroup.any {
-            it[SongTable.explicit] || it[SongTable.title].contains("\uD83C\uDD74")
-        }
-
-        val bestTitleRow = songsInGroup
-            .firstOrNull { it[SongTable.title].replace("\uD83C\uDD74", "").trim().isNotBlank() }
-        val bestTitle = bestTitleRow?.get(SongTable.title)?.replace("\uD83C\uDD74", "")?.trim()
-            ?: keptSongRow[SongTable.title]
-        val bestTags = (bestTitleRow ?: keptSongRow).titleTags()
-
-        entityEvents.merging(EntityType.SONG, keptSongId, songsToMerge.map { it[SongTable.id].value })
-
-        if (bestTitle != keptSongRow[SongTable.title] ||
-            anyExplicit != keptSongRow[SongTable.explicit] ||
-            bestTags != keptSongRow.titleTags()
-        ) {
-            SongTable.update({ SongTable.id eq keptSongId }) {
-                it[title] = bestTitle
-                it[explicit] = anyExplicit
-                it[titleTags] = encodeTitleTags(bestTags)
-            }
-            syncSongTitleTags(keptSongId, bestTags)
-        }
-
-        logger.info("Merging ${songsToMerge.size} songs into $keptSongId")
-
-        var mergedInGroup = 0
-        for (oldSongRow in songsToMerge) {
-            val oldSongId = oldSongRow[SongTable.id].value
-            mergeSongReferences(oldSongId, keptSongId)
-            SongTable.deleteWhere { SongTable.id eq oldSongId }
-            mergedInGroup++
-        }
-        entityEvents.updated(EntityType.SONG, listOf(keptSongId), containersChanged = true)
-        return mergedInGroup
     }
 
     private suspend fun mergeSameAlbumSongs(): Int {

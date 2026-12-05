@@ -40,7 +40,7 @@ object SongTable : UUIDTable("song") {
 
     init {
         index(false, albumId)
-        index(false, filePath)
+        uniqueIndex(filePath)
         index(false, isrc)
         index(false, originalUrl)
     }

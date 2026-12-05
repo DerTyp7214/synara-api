@@ -105,11 +105,13 @@ class ImageEntityChangeTest {
             it[image] = EntityID(picture, ImageTable)
         }
         val song = SongTable.insertAndGetId {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[title] = "Covered Song"
             it[albumId] = album
             it[cover] = EntityID(picture, ImageTable)
         }
         val plain = SongTable.insertAndGetId {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[title] = "Plain Song"
             it[albumId] = plainAlbum
         }

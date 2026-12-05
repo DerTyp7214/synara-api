@@ -8,15 +8,19 @@ import dev.dertyp.data.InsertableAlbum
 import dev.dertyp.data.InsertableSong
 import dev.dertyp.db.AlbumTable
 import dev.dertyp.db.MBRecordingTable
+import dev.dertyp.db.SongArtistTable
 import dev.dertyp.db.SongProviderTable
 import dev.dertyp.db.SongTable
+import dev.dertyp.db.UserSongTable
 import dev.dertyp.services.schedule.LrcLibWorker
 import dev.dertyp.testing.clearRecordedChanges
 import dev.dertyp.testing.created
 import dev.dertyp.testing.deleted
+import dev.dertyp.testing.liked
 import dev.dertyp.testing.members
 import dev.dertyp.testing.recordedChanges
 import dev.dertyp.testing.recordedScopes
+import dev.dertyp.testing.recordedUserChanges
 import dev.dertyp.testing.updated
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -716,5 +720,54 @@ class SongEntityChangeTest : EntityChangeLibraryTest() {
 
         assertEquals(emptySet<Any>(), recordedChanges(database))
         assertEquals(setOf(performer), runBlocking { songService.byId(song)!!.artists.map { it.id }.toSet() })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `moving a song onto the path of another song merges it into that song`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val album = album("Album")
+        val keptArtist = artist("Kept Artist")
+        val movedArtist = artist("Moved Artist")
+        val existing = song(album, "Title", keptArtist, location = "/new/title.flac")
+        val moved = song(album, "Title", movedArtist, location = "/old/title.flac")
+        val other = song(album, "Other", movedArtist, location = "/old/other.flac")
+        db {
+            UserSongTable.insert {
+                it[userId] = owner
+                it[songId] = existing
+            }
+            UserSongTable.insert {
+                it[userId] = owner
+                it[songId] = moved
+                it[isFavourite] = true
+                it[superLikedAt] = 500L
+            }
+        }
+        clearRecordedChanges(database)
+
+        assertEquals(2, songService.moveSongs("/old", "/new"))
+
+        assertEquals(mapOf(existing to "/new/title.flac", other to "/new/other.flac"), locations())
+        db {
+            assertEquals(
+                setOf(existing to keptArtist, other to movedArtist),
+                SongArtistTable.selectAll().map { it[SongArtistTable.songId].value to it[SongArtistTable.artistId].value }.toSet()
+            )
+            assertEquals(
+                listOf(Triple(existing, true, 500L)),
+                UserSongTable.selectAll().map {
+                    Triple(it[UserSongTable.songId].value, it[UserSongTable.isFavourite], it[UserSongTable.superLikedAt])
+                }
+            )
+        }
+        val changes = recordedChanges(database)
+        assertTrue(
+            changes.containsAll(
+                setOf(deleted(EntityType.SONG, moved), updated(EntityType.SONG, existing), updated(EntityType.SONG, other))
+            ),
+            changes.toString()
+        )
+        assertEquals(setOf(liked(owner, EntityType.SONG, existing)), recordedUserChanges(database))
     }
 }

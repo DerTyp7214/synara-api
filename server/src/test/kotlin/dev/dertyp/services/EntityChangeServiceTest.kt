@@ -896,6 +896,7 @@ class EntityChangeServiceTest : KoinTest {
         val rowIds = songs.associateWith { UUID.randomUUID() }
         db {
             SongTable.batchInsert(songs, shouldReturnGeneratedValues = false) { song ->
+                this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 this[SongTable.id] = song
                 this[SongTable.title] = "Song"
                 this[SongTable.albumId] = album
@@ -1156,6 +1157,7 @@ class EntityChangeServiceTest : KoinTest {
         val rowIds = songs.associateWith { UUID.randomUUID() }
         db {
             SongTable.batchInsert(songs, shouldReturnGeneratedValues = false) { song ->
+                this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 this[SongTable.id] = song
                 this[SongTable.title] = "Song"
                 this[SongTable.albumId] = album

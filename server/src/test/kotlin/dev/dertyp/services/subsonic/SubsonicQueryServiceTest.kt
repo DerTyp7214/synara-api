@@ -58,6 +58,7 @@ class SubsonicQueryServiceTest {
         val songId = UUID.randomUUID()
         dbQuery {
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "song"
                 it[SongTable.albumId] = albumId

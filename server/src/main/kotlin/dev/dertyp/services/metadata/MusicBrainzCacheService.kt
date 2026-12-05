@@ -156,6 +156,22 @@ class MusicBrainzCacheService : Service() {
         }
     }
 
+    suspend fun recordingCacheStates(ids: Collection<UUID>): Map<UUID, Boolean> = dbQuery {
+        if (ids.isEmpty()) return@dbQuery emptyMap()
+        val credited = MBRecordingArtistCreditTable
+            .select(MBRecordingArtistCreditTable.recordingId)
+            .withDistinct()
+            .where { MBRecordingArtistCreditTable.recordingId inList ids }
+            .mapTo(mutableSetOf()) { it[MBRecordingArtistCreditTable.recordingId].value }
+        MBRecordingTable
+            .select(MBRecordingTable.id, MBRecordingTable.title, MBRecordingTable.lastUpdate)
+            .where { MBRecordingTable.id inList ids }
+            .associate { row ->
+                val id = row[MBRecordingTable.id].value
+                id to (row[MBRecordingTable.lastUpdate] != 0L && row[MBRecordingTable.title].isNotBlank() && id in credited)
+            }
+    }
+
     suspend fun getRecordingByIsrc(isrc: String): MusicBrainzRecording? = dbQuery {
         MBRecordingIsrcTable
             .leftJoin(MBRecordingTable)

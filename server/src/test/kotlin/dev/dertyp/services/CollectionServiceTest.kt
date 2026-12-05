@@ -97,6 +97,7 @@ class CollectionServiceTest : KoinTest {
     private fun insertSong(albumId: UUID, fileSize: Long): UUID {
         val sid = UUID.randomUUID()
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[id] = sid
             it[title] = "Song"
             it[SongTable.albumId] = albumId
@@ -594,6 +595,7 @@ class CollectionServiceTest : KoinTest {
                 val albumId = insertAlbum()
                 val songIds = (1..2500).map { UUID.randomUUID() }
                 SongTable.batchInsert(songIds) { songId ->
+                    this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     this[SongTable.id] = songId
                     this[SongTable.title] = "Song"
                     this[SongTable.albumId] = albumId
@@ -692,6 +694,7 @@ class CollectionServiceTest : KoinTest {
     private fun insertNamedSong(albumId: UUID, title: String): UUID {
         val sid = UUID.randomUUID()
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[id] = sid
             it[SongTable.title] = title
             it[SongTable.albumId] = albumId

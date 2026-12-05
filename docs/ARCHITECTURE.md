@@ -144,6 +144,19 @@ Before Flyway runs, `MigrationBaseCheck` reads the migration history without wri
 
 A database from before the base has to be started once with the last `0.0.1` image first, see [Updating from 0.0.1](../README.md#updating-from-001).
 
+`V1_120__UniqueSongFilePath` makes `song.filePath` unique. A database that has not applied it yet is first migrated to the version before it, and `SongPathMerge` merges every group of songs that share a path into its oldest row (by `inserted`, then the smallest id) in one transaction:
+
+- **References:** every column of a table object with a foreign key to `song` is moved to the kept song, as long as the table and column exist in the database at that version. A row that would collide with a row of the kept song in the primary key or a unique index of the database is dropped, so the kept song's row wins.
+- **Artists:** the links of a duplicate are only moved when the kept song has none.
+- **Likes:** where a user liked both, the kept row is favourite if either row was or carries a super like, and gets the earliest `superLikedAt`, the earliest `createdAt` and the latest `updatedAt`.
+
+Flyway then applies the rest. After `DatabaseManager.init()`, `Application` announces each merge through `EntityEventPublisher.merging`, and the moved likes and timecode tags as like and timecode changes of their users.
+
+The same merge runs in two more places:
+
+- **Restore:** `DbManagementService.importData` drops the unique path index inside the import transaction, restores the rows, merges songs that share a path and creates the index again, so a backup made before the index still restores.
+- **Folder moves:** `SongService.moveSongs` merges a moved song into the song that already holds its new path, and songs moved onto the same path into the oldest of them, and records the merge like `LibraryMergeService` does.
+
 Data backfills and one-off cleanups that need Kotlin logic are `migrations/custom/` classes annotated `@Migration("3.x")`, extending `CustomMigration`, numbered from `3.33`. `CustomMigrationService.runMigrations()` discovers them, sorts by version, and runs the ones not yet recorded in `CustomMigrationTable`, after Flyway has run. Writing a schema migration is described in [DEVELOPMENT.md](DEVELOPMENT.md#schema-changes).
 
 A backup records the schema version of the database it was made from, as its own `schema.version` entry and as a section of the database dump. A restore compares it before any table is cleared: a backup older than the base, one from a newer server, or one without a version whose custom migrations did not finish is refused and nothing is changed. This holds for the startup restore, `IBackupService.loadBackup` and `IDbManagementService.importData`.

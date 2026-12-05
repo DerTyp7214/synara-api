@@ -110,6 +110,7 @@ class RecommendationServingServiceTest {
         val id = UUID.randomUUID()
         dbQuery {
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[SongTable.id] = id
                 it[SongTable.albumId] = testAlbumId
             }

@@ -5,6 +5,9 @@
 # Entries are sorted.
 server/src/main/kotlin/dev/dertyp/db/AlbumTitleTagTable.kt | syncAlbumTitleTags | AlbumTitleTagTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/db/AlbumTitleTagTable.kt | syncAlbumTitleTags | AlbumTitleTagTable | deleteWhere | 1 | RECORDED
+server/src/main/kotlin/dev/dertyp/db/SongPathMerge.kt | mergeAll | SongArtistTable | deleteWhere | 1 | RECORDED: announced as merging(SONG), likesChanged and timecodesChanged by the callers SongService.moveSongs and Application (from DatabaseManager.mergedSongPaths), and covered by restartTracking in DbManagementService.importData
+server/src/main/kotlin/dev/dertyp/db/SongPathMerge.kt | mergeAll | SongTable | deleteWhere | 1 | RECORDED: announced as merging(SONG), likesChanged and timecodesChanged by the callers SongService.moveSongs and Application (from DatabaseManager.mergedSongPaths), and covered by restartTracking in DbManagementService.importData
+server/src/main/kotlin/dev/dertyp/db/SongPathMerge.kt | mergeUserSongs | UserSongTable | update | 1 | RECORDED: announced as merging(SONG), likesChanged and timecodesChanged by the callers SongService.moveSongs and Application (from DatabaseManager.mergedSongPaths), and covered by restartTracking in DbManagementService.importData
 server/src/main/kotlin/dev/dertyp/db/SongTitleTagTable.kt | syncSongTitleTags | SongTitleTagTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/db/SongTitleTagTable.kt | syncSongTitleTags | SongTitleTagTable | deleteWhere | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/AlbumService.kt | addProviderUrl | AlbumProviderTable | upsert | 1 | RECORDED
@@ -143,8 +146,6 @@ server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | mergeSongRef
 server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | mergeSongReferences | UserPlaylistSongTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | mergeSongReferences | UserSongTable | deleteWhere | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | mergeSongReferences | UserSongTable | update | 2 | RECORDED
-server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | performSongMerge | SongTable | deleteWhere | 1 | RECORDED
-server/src/main/kotlin/dev/dertyp/services/LibraryMergeService.kt | performSongMerge | SongTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/LyricsService.kt | transcribeLyrics | SyncedLyricsTable | upsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/MetadataFetchingService.kt | fetchAlbumGenresWithMbId | AlbumGenreTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/MetadataFetchingService.kt | fetchAlbumGenresWithMbId | AlbumGenreTable | deleteWhere | 1 | RECORDED
@@ -188,7 +189,6 @@ server/src/main/kotlin/dev/dertyp/services/ReleaseService.kt | unfollowArtistByM
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | AlbumTable | deleteWhere | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | SongArtistTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | SongAudioDataTable | batchInsert | 1 | RECORDED
-server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | SongMusicBrainzTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | SongTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | createBatch | SongTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | enrichProviders | SongProviderTable | upsert | 1 | RECORDED
@@ -198,6 +198,7 @@ server/src/main/kotlin/dev/dertyp/services/SongService.kt | fetchMusicBrainzId |
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | fetchMusicBrainzId | SongGenreTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | fetchMusicBrainzId | SongGenreTable | deleteWhere | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | insertVariants | SongVariantTable | insertIgnore | 1 | RECORDED
+server/src/main/kotlin/dev/dertyp/services/SongService.kt | linkRecordings | SongMusicBrainzTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | moveSongs | SongTable | update | 2 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | setArtists | SongArtistTable | batchInsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | setArtists | SongArtistTable | deleteWhere | 1 | RECORDED

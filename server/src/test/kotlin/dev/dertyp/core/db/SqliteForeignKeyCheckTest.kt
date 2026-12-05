@@ -56,11 +56,13 @@ class SqliteForeignKeyCheckTest {
         transaction(database) {
             val albumId = AlbumTable.insertAndGetId { it[AlbumTable.name] = "Album" }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[SongTable.title] = "Orphan cover one"
                 it[SongTable.albumId] = albumId
                 it[SongTable.cover] = EntityID(UUID.randomUUID(), ImageTable)
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[SongTable.title] = "Orphan cover two"
                 it[SongTable.albumId] = albumId
                 it[SongTable.cover] = EntityID(UUID.randomUUID(), ImageTable)

@@ -76,6 +76,7 @@ class DiscoveryServiceTest : KoinTest {
                 it[name] = "Test Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = seedSongId
                 it[title] = "Seed Song"
                 it[this.albumId] = albumId
@@ -88,6 +89,7 @@ class DiscoveryServiceTest : KoinTest {
                 it[danceability] = 0.7
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = similarSongId
                 it[title] = "Similar Song"
                 it[this.albumId] = albumId
@@ -100,6 +102,7 @@ class DiscoveryServiceTest : KoinTest {
                 it[danceability] = 0.72
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = differentSongId
                 it[title] = "Different Song"
                 it[this.albumId] = albumId
@@ -160,13 +163,13 @@ class DiscoveryServiceTest : KoinTest {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             PersonTable.insert { it[id] = personId; it[name] = "Great Composer" }
 
-            SongTable.insert { it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
             SongComposerTable.insert { it[songId] = seedSongId; it[this.personId] = personId }
 
-            SongTable.insert { it[id] = matchedSongId; it[title] = "Matched"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = matchedSongId; it[title] = "Matched"; it[this.albumId] = albumId }
             SongComposerTable.insert { it[songId] = matchedSongId; it[this.personId] = personId }
 
-            SongTable.insert { it[id] = unrelatedSongId; it[title] = "Unrelated"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = unrelatedSongId; it[title] = "Unrelated"; it[this.albumId] = albumId }
         }
 
         val userId = UUID.randomUUID()
@@ -203,7 +206,7 @@ class DiscoveryServiceTest : KoinTest {
         val seedSongs = (1..5).map { i ->
             val id = UUID.randomUUID()
             dbQuery {
-                SongTable.insert { it[this.id] = id; it[title] = "Seed $i"; it[this.albumId] = albumId }
+                SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[this.id] = id; it[title] = "Seed $i"; it[this.albumId] = albumId }
                 SongAudioDataTable.insert {
                     it[this.songId] = id
                     it[bpm] = 100.0 + (i * 10)
@@ -233,7 +236,7 @@ class DiscoveryServiceTest : KoinTest {
         for (i in 1..15) {
             val id = UUID.randomUUID()
             dbQuery {
-                SongTable.insert { it[this.id] = id; it[title] = "Candidate $i"; it[this.albumId] = albumId }
+                SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[this.id] = id; it[title] = "Candidate $i"; it[this.albumId] = albumId }
                 SongAudioDataTable.insert {
                     it[this.songId] = id
                     it[bpm] = 105.0 + (i * 5)
@@ -282,7 +285,7 @@ class DiscoveryServiceTest : KoinTest {
         dbQuery {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             (listOf(seedId) + candidates).forEachIndexed { index, songId ->
-                SongTable.insert { it[id] = songId; it[title] = "Song $index"; it[this.albumId] = albumId }
+                SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Song $index"; it[this.albumId] = albumId }
                 SongAudioDataTable.insert {
                     it[this.songId] = songId
                     it[bpm] = 100.0 + index
@@ -330,6 +333,7 @@ class DiscoveryServiceTest : KoinTest {
         val candidateIds = (1..10000).map { UUID.randomUUID() }
         dbQuery {
             SongTable.batchInsert(candidateIds) { id ->
+                this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 this[SongTable.id] = id
                 this[SongTable.title] = "Candidate"
                 this[SongTable.albumId] = albumId
@@ -345,6 +349,7 @@ class DiscoveryServiceTest : KoinTest {
         val seedIds = (1..3000).map { UUID.randomUUID() }
         dbQuery {
             SongTable.batchInsert(seedIds) { id ->
+                this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 this[SongTable.id] = id
                 this[SongTable.title] = "Seed"
                 this[SongTable.albumId] = albumId
@@ -391,10 +396,10 @@ class DiscoveryServiceTest : KoinTest {
 
         dbQuery {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = perfectMatch; it[title] = "Perfect"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = closeMatch; it[title] = "Close"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = farMatch; it[title] = "Far"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = perfectMatch; it[title] = "Perfect"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = closeMatch; it[title] = "Close"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = farMatch; it[title] = "Far"; it[this.albumId] = albumId }
 
             SongAudioDataTable.insert { it[this.songId] = seedSongId; it[bpm] = 120.0 }
             SongAudioDataTable.insert { it[this.songId] = perfectMatch; it[bpm] = 121.0 }
@@ -436,10 +441,10 @@ class DiscoveryServiceTest : KoinTest {
 
         dbQuery {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match1; it[title] = "Match1"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match2; it[title] = "Match2"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match3; it[title] = "Match3"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match1; it[title] = "Match1"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match2; it[title] = "Match2"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match3; it[title] = "Match3"; it[this.albumId] = albumId }
 
             SongAudioDataTable.insert { it[this.songId] = seedSongId; it[energy] = 0.9 }
             SongAudioDataTable.insert { it[this.songId] = match1; it[energy] = 0.89 }
@@ -481,10 +486,10 @@ class DiscoveryServiceTest : KoinTest {
 
         dbQuery {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match1; it[title] = "Match1"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match2; it[title] = "Match2"; it[this.albumId] = albumId }
-            SongTable.insert { it[id] = match3; it[title] = "Match3"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = seedSongId; it[title] = "Seed"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match1; it[title] = "Match1"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match2; it[title] = "Match2"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = match3; it[title] = "Match3"; it[this.albumId] = albumId }
 
             SongAudioDataTable.insert { it[this.songId] = seedSongId; it[energy] = 0.9; it[valence] = 0.9 }
             SongAudioDataTable.insert { it[this.songId] = match1; it[energy] = 0.89; it[valence] = 0.89 }

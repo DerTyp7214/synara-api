@@ -11,6 +11,7 @@ import dev.dertyp.plugins.PluginManager
 import dev.dertyp.services.metadata.CachedMusicBrainzService
 import dev.dertyp.services.metadata.MusicBrainzCacheService
 import dev.dertyp.services.metadata.MusicBrainzService
+import dev.dertyp.services.metadata.RecordingLookup
 import dev.dertyp.testing.entityChangeTables
 import dev.dertyp.testing.entityEventsModule
 import dev.dertyp.testing.relaxedTaskLogService
@@ -125,12 +126,13 @@ class ArtistCreditOrderTest : KoinTest {
         val recordingId = UUID.randomUUID()
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Duet"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Duet"; it[this.albumId] = albumId }
             MBRecordingTable.insert { it[id] = recordingId; it[title] = "Duet" }
             SongMusicBrainzTable.insert { it[this.songId] = songId; it[musicBrainzId] = recordingId }
         }
-        coEvery { cachedMusicBrainzService.getRecording(recordingId, any()) } returns
-            MusicBrainzRecording(id = recordingId, title = "Duet", artistCredit = credits())
+        val recording = MusicBrainzRecording(id = recordingId, title = "Duet", artistCredit = credits())
+        coEvery { cachedMusicBrainzService.lookupRecording(recordingId, any()) } returns RecordingLookup.Found(recording)
+        coEvery { cachedMusicBrainzService.getRecording(recordingId, any()) } returns recording
 
         val songService = SongService()
         songService.fetchMusicBrainzId(songId, UUID.randomUUID())
@@ -152,7 +154,7 @@ class ArtistCreditOrderTest : KoinTest {
         val releaseId = UUID.randomUUID()
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Track"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Track"; it[this.albumId] = albumId }
             MBReleaseTable.insert { it[id] = releaseId; it[title] = "Album" }
             AlbumMusicBrainzTable.insert { it[this.albumId] = albumId; it[musicBrainzId] = releaseId }
         }
@@ -183,7 +185,7 @@ class ArtistCreditOrderTest : KoinTest {
         val releaseId = UUID.randomUUID()
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Duet"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Duet"; it[this.albumId] = albumId }
             MBRecordingTable.insert { it[id] = recordingId; it[title] = "Duet" }
             SongMusicBrainzTable.insert { it[this.songId] = songId; it[musicBrainzId] = recordingId }
             MBReleaseTable.insert { it[id] = releaseId; it[title] = "Album" }
@@ -241,7 +243,7 @@ class ArtistCreditOrderTest : KoinTest {
             ArtistTable.insert { it[id] = unmatchedId; it[name] = "Unmatched" }
             ArtistTable.insert { it[id] = secondUnmatchedId; it[name] = "Second Unmatched" }
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
             MBRecordingTable.insert { it[id] = recordingId; it[title] = "Song" }
             SongMusicBrainzTable.insert { it[this.songId] = songId; it[musicBrainzId] = recordingId }
             MBRecordingArtistCreditTable.insert {
@@ -298,7 +300,7 @@ class ArtistCreditOrderTest : KoinTest {
             ArtistTable.insert { it[id] = highId; it[name] = "High" }
             ArtistTable.insert { it[id] = lowId; it[name] = "Low" }
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
             SongArtistTable.insert { it[this.songId] = songId; it[artistId] = highId }
             SongArtistTable.insert { it[this.songId] = songId; it[artistId] = lowId }
             AlbumArtistTable.insert { it[this.albumId] = albumId; it[artistId] = highId }
@@ -386,7 +388,7 @@ class ArtistCreditOrderTest : KoinTest {
         val jazz = UUID.fromString("88888888-0000-0000-0000-00000000000c")
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "Song"; it[this.albumId] = albumId }
             GenreTable.insert { it[id] = rock; it[name] = "Rock" }
             GenreTable.insert { it[id] = ambient; it[name] = "Ambient" }
             GenreTable.insert { it[id] = jazz; it[name] = "Jazz" }
@@ -410,9 +412,10 @@ class ArtistCreditOrderTest : KoinTest {
         val explicitNewest = UUID.fromString("88888888-0000-0000-0000-000000000003")
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = oldest; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
-            SongTable.insert { it[id] = newer; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 2000L }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = oldest; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = newer; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 2000L }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = explicitNewest; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] =
                     3000L; it[explicit] = true
             }
@@ -436,8 +439,8 @@ class ArtistCreditOrderTest : KoinTest {
         val low = UUID.fromString("00000000-0000-0000-0000-000000000002")
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
-            SongTable.insert { it[id] = high; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
-            SongTable.insert { it[id] = low; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = high; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
+            SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = low; it[title] = "Song"; it[this.albumId] = albumId; it[inserted] = 1000L }
         }
 
         val songService = SongService()
@@ -457,10 +460,12 @@ class ArtistCreditOrderTest : KoinTest {
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = storedSong; it[title] = "Stored"; it[this.albumId] = albumId; it[originalUrl] =
                     "https://tidal/2"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = legacySong; it[title] = "Legacy"; it[this.albumId] = albumId; it[originalUrl] =
                     "https://legacy/1"
             }

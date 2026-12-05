@@ -7,8 +7,10 @@ import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.db.Dialect
 import dev.dertyp.db.MigrationBase
 import dev.dertyp.db.MigrationBaseCheck
+import dev.dertyp.db.SongPathMerge
 import dev.dertyp.db.UserTable
 import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.MigrationVersion
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
@@ -18,6 +20,8 @@ import java.io.Closeable
 class DatabaseManager(private val config: ServerConfig) : Closeable {
     private var mainDataSource: HikariDataSource? = null
     private var currentSchemaVersion: String? = null
+    var mergedSongPaths: List<SongPathMerge.Merged> = emptyList()
+        private set
 
     fun init() {
         val database = setupDatabase()
@@ -89,6 +93,13 @@ class DatabaseManager(private val config: ServerConfig) : Closeable {
 
         val database = Database.connect(dataSource)
         MigrationBaseCheck(flyway, database).refusal()?.let { throw it }
+        val mergeVersion = MigrationVersion.fromVersion(SongPathMerge.BEFORE_VERSION)
+        val info = flyway.info()
+        if (info.pending().any { it.version == mergeVersion }) {
+            val previous = info.all().mapNotNull { it.version }.filter { it < mergeVersion }.max()
+            Flyway.configure().configuration(flyway.configuration).target(previous).load().migrate()
+            mergedSongPaths = transaction(database) { SongPathMerge.merge() }
+        }
         flyway.migrate()
         currentSchemaVersion = flyway.info().current()?.version?.version
 

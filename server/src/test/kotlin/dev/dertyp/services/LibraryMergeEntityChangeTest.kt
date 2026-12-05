@@ -61,44 +61,6 @@ class LibraryMergeEntityChangeTest : EntityChangeLibraryTest() {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
-    fun `merging duplicate songs records the removed song, the kept one and their containers`(dialect: DbDialect) =
-        runBlocking {
-            setup(dialect)
-            val keptArtist = artist("Kept Artist")
-            val removedArtist = artist("Removed Artist")
-            val album = album("Album")
-            val kept = song(album, "Title", keptArtist, location = "/music/same.flac")
-            val removed = song(album, "Title", removedArtist, location = "/music/same.flac")
-            indexedAt(kept, 1000)
-            indexedAt(removed, 2000)
-            val playlist = playlistWith(removed)
-
-            val result = libraryMergeService.mergeDuplicates()
-
-            assertEquals(1, result["songsMerged"])
-            assertEquals(
-                setOf(
-                    deleted(EntityType.SONG, removed),
-                    updated(EntityType.SONG, kept),
-                    members(EntityType.ALBUM, album),
-                    members(EntityType.ARTIST, keptArtist),
-                    members(EntityType.ARTIST, removedArtist),
-                    members(EntityType.USER_PLAYLIST, playlist),
-                ),
-                recordedChanges(database)
-            )
-            assertEquals(
-                setOf(EntityType.ALBUM to album, EntityType.ARTIST to removedArtist),
-                recordedScopes(database, EntityType.SONG, removed)
-            )
-            assertEquals(
-                setOf(EntityType.ALBUM to album, EntityType.ARTIST to keptArtist, EntityType.ARTIST to removedArtist),
-                recordedScopes(database, EntityType.SONG, kept)
-            )
-        }
-
-    @ParameterizedTest
-    @EnumSource(DbDialect::class)
     fun `merging songs repeated on one album records the smaller file as deleted`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val keptArtist = artist("Kept Artist")

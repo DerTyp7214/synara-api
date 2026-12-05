@@ -35,6 +35,7 @@ class BatchedResultsTest {
         }
         SongTable.batchInsert((1..count).map { UUID.randomUUID() }) { songId ->
             this[SongTable.id] = songId
+            this[SongTable.filePath] = "/music/$songId.flac"
             this[SongTable.title] = "Song"
             this[SongTable.albumId] = albumId
             this[SongTable.inserted] = 1000L

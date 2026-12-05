@@ -33,6 +33,7 @@ class LegacyLyricsFixture : AutoCloseable {
 
     fun insertSong(lyrics: String, id: UUID = UUID.randomUUID()): UUID = transaction(database) {
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[SongTable.id] = id
             it[title] = "Song"
             it[SongTable.albumId] = this@LegacyLyricsFixture.albumId

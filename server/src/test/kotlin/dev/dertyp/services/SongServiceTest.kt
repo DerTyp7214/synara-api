@@ -50,7 +50,18 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
+import org.bytedeco.ffmpeg.global.avcodec
+import org.bytedeco.ffmpeg.global.avutil
+import org.bytedeco.javacv.FFmpegFrameRecorder
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import java.io.File
+import java.nio.ShortBuffer
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.toSet
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -180,6 +191,11 @@ class SongServiceTest : KoinTest {
         }
 
         coEvery { fingerprintService.fingerprint(any()) } returns null
+        coEvery { musicBrainzService.lookupRecordingById(any(), any()) } coAnswers {
+            musicBrainzService.fetchRecordingById(firstArg(), secondArg())
+                ?.let { RecordingLookup.Found(it) }
+                ?: RecordingLookup.NotFound
+        }
 
         songService = SongService()
         rpcService = SongRpcService(user, songService)
@@ -345,6 +361,7 @@ class SongServiceTest : KoinTest {
                 it[AlbumArtistTable.artistId] = artistId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Test Song"
                 it[SongTable.albumId] = albumId
@@ -373,6 +390,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Likable Song"
                 it[SongTable.albumId] = albumId
@@ -620,11 +638,13 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Searching for this"
                 it[SongTable.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Not this one"
                 it[SongTable.albumId] = albumId
@@ -658,6 +678,7 @@ class SongServiceTest : KoinTest {
                 it[AlbumArtistTable.artistId] = artistId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Some Track"
                 it[SongTable.albumId] = albumId
@@ -767,6 +788,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Abbey Road"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = testSongId
                 it[title] = "Come Together"
                 it[SongTable.albumId] = testAlbumId
@@ -810,6 +832,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Imagine Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = testSongId
                 it[title] = "Imagine"
                 it[SongTable.albumId] = testAlbumId
@@ -844,11 +867,13 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId1
                 it[title] = "Song 1"
                 it[SongTable.albumId] = albumId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId2
                 it[title] = "Song 2"
                 it[SongTable.albumId] = albumId
@@ -887,6 +912,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "MBID Song"
                 it[SongTable.albumId] = albumId
@@ -947,6 +973,7 @@ class SongServiceTest : KoinTest {
             }
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Library Song"
                 it[SongTable.albumId] = albumId
@@ -1242,6 +1269,7 @@ class SongServiceTest : KoinTest {
                 it[AlbumArtistTable.artistId] = artistId
             }
             val existingSongId = SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Existing Song"
                 it[SongTable.albumId] = albumId
@@ -1707,6 +1735,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "High Quality"
                 it[SongTable.albumId] = albumId
@@ -1714,6 +1743,7 @@ class SongServiceTest : KoinTest {
                 it[bitsPerSample] = 24
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Normal Quality"
                 it[SongTable.albumId] = albumId
@@ -1721,6 +1751,7 @@ class SongServiceTest : KoinTest {
                 it[bitsPerSample] = 16
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "With Lyrics"
                 it[SongTable.albumId] = albumId
@@ -1768,6 +1799,7 @@ class SongServiceTest : KoinTest {
         val songId = UUID.randomUUID()
         transaction(database) {
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[SongTable.title] = title
                 it[SongTable.albumId] = albumId
@@ -1943,6 +1975,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Shared Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Versioned Song"
                 it[SongTable.albumId] = albumId
@@ -1951,6 +1984,7 @@ class SongServiceTest : KoinTest {
                 it[trackNumber] = 1
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Versioned Song"
                 it[SongTable.albumId] = albumId
@@ -1981,6 +2015,7 @@ class SongServiceTest : KoinTest {
             }
             repeat(5) { i ->
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = UUID.randomUUID()
                     it[title] = "Song $i"
                     it[SongTable.albumId] = albumId
@@ -2025,6 +2060,7 @@ class SongServiceTest : KoinTest {
                 it[AlbumArtistTable.artistId] = artistId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = albumSongId
                 it[title] = "Album Song"
                 it[SongTable.albumId] = albumId
@@ -2036,6 +2072,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Other Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = directSongId
                 it[title] = "Direct Song"
                 it[SongTable.albumId] = otherAlbumId
@@ -2060,6 +2097,7 @@ class SongServiceTest : KoinTest {
         transaction(database) {
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "44.1kHz"
                 it[SongTable.albumId] = albumId
@@ -2067,6 +2105,7 @@ class SongServiceTest : KoinTest {
                 it[bitsPerSample] = 16
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "192kHz"
                 it[SongTable.albumId] = albumId
@@ -2082,6 +2121,7 @@ class SongServiceTest : KoinTest {
                 }
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = mbSongId
                 it[title] = "MBID"
                 it[SongTable.albumId] = albumId
@@ -2108,6 +2148,7 @@ class SongServiceTest : KoinTest {
         val songId = UUID.randomUUID()
         transaction(database) {
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = songTitle
                 it[SongTable.albumId] = albumId
@@ -2337,6 +2378,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Test Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Test Song"
                 it[SongTable.albumId] = albumId
@@ -2405,6 +2447,7 @@ class SongServiceTest : KoinTest {
                 it[AlbumArtistTable.artistId] = artistId
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Song"
                 it[SongTable.albumId] = albumId
@@ -2481,6 +2524,7 @@ class SongServiceTest : KoinTest {
                     it[name] = "Album"
                 }
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = "Song"
                     it[SongTable.albumId] = albumId
@@ -2545,6 +2589,7 @@ class SongServiceTest : KoinTest {
             val albumId = UUID.randomUUID()
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Current Song"
                 it[SongTable.albumId] = albumId
@@ -2555,6 +2600,7 @@ class SongServiceTest : KoinTest {
             }
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = otherSongId
                 it[title] = "Other Song"
                 it[SongTable.albumId] = albumId
@@ -2610,6 +2656,7 @@ class SongServiceTest : KoinTest {
             val albumId = UUID.randomUUID()
             AlbumTable.insert { it[id] = albumId; it[name] = "Album" }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "New Song"
                 it[SongTable.albumId] = albumId
@@ -2703,12 +2750,14 @@ class SongServiceTest : KoinTest {
                 it[name] = "Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId1
                 it[title] = "Tidal Song"
                 it[SongTable.albumId] = albumId
                 it[originalUrl] = url1
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId2
                 it[title] = "Youtube Song"
                 it[SongTable.albumId] = albumId
@@ -2755,6 +2804,7 @@ class SongServiceTest : KoinTest {
                     it[name] = "Album"
                 }
                 fun song(songId: UUID, songTitle: String, url: String, insertedAt: Long) = SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = songTitle
                     it[SongTable.albumId] = albumId
@@ -2814,6 +2864,7 @@ class SongServiceTest : KoinTest {
                     it[name] = "Album"
                 }
                 fun song(songId: UUID, songTitle: String, url: String, insertedAt: Long) = SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = songTitle
                     it[SongTable.albumId] = albumId
@@ -2891,6 +2942,7 @@ class SongServiceTest : KoinTest {
                 it[name] = "Test Album"
             }
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[title] = "Test Song"
                 it[this.albumId] = albumId
@@ -3320,6 +3372,7 @@ class SongServiceTest : KoinTest {
                 }
                 val songIds = (1..2500).map { UUID.randomUUID() }
                 SongTable.batchInsert(songIds) { songId ->
+                    this[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     this[SongTable.id] = songId
                     this[SongTable.title] = "Song"
                     this[SongTable.albumId] = albumId
@@ -3387,6 +3440,7 @@ class SongServiceTest : KoinTest {
             songs.forEachIndexed { index, (songAlbumId, songReleaseDate, track) ->
                 val songId = UUID.randomUUID()
                 SongTable.insert {
+                    it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                     it[id] = songId
                     it[title] = "Song $index"
                     it[albumId] = songAlbumId
@@ -3626,4 +3680,252 @@ class SongServiceTest : KoinTest {
             assertEquals(f.songs, rpcService.byUserPlaylist(0, 50, f.playlist).data.map { it.id })
             assertEquals(f.songs, rpcService.songIdsByUserPlaylist(f.playlist).toList())
         }
+
+    private fun failingFetchSong(recordingId: UUID) = InsertableSong(
+        title = "Unreachable",
+        artists = listOf("Outage Artist"),
+        album = InsertableAlbum("Outage Album", listOf("Outage Artist")),
+        duration = 100,
+        explicit = false,
+        path = "/path/outage/unreachable.flac",
+        originalUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        musicBrainzId = recordingId,
+        audioData = SongAudioData(bpm = 120.0),
+    )
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `createBatch writes a complete song when its recording fetch fails and inserts it only once`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val recordingId = UUID.randomUUID()
+        coEvery { musicBrainzService.fetchRecordingById(recordingId, any()) } returns null
+        val incoming = failingFetchSong(recordingId)
+
+        val created = songService.createBatch(listOf(incoming))
+
+        val songId = created.keys.single()
+        assertEquals(listOf("Outage Artist"), created.getValue(songId).artists.map { it.name })
+        assertNull(created.getValue(songId).musicBrainzId)
+        transaction(database) {
+            assertEquals(1, SongArtistTable.selectAll().where { SongArtistTable.songId eq songId }.count())
+            assertEquals(1, SongProviderTable.selectAll().where { SongProviderTable.songId eq songId }.count())
+            assertEquals(
+                120.0,
+                SongAudioDataTable.selectAll().where { SongAudioDataTable.songId eq songId }.single()[SongAudioDataTable.bpm]
+            )
+            assertEquals(0, SongMusicBrainzTable.selectAll().count())
+        }
+
+        assertTrue(songService.createBatch(listOf(incoming)).isEmpty())
+        transaction(database) {
+            assertEquals(1, SongTable.selectAll().where { SongTable.filePath eq incoming.path }.count())
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `createBatch finds an existing row by path even when it has no artist links`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val path = "/path/orphan/song.flac"
+            val orphanId = insertSongWithPath(path)
+
+            val created = songService.createBatch(
+                listOf(
+                    InsertableSong(
+                        title = "Song",
+                        artists = listOf("Orphan Artist"),
+                        album = InsertableAlbum("Album", listOf("Orphan Artist")),
+                        duration = 100,
+                        explicit = false,
+                        path = path,
+                    )
+                )
+            )
+
+            assertTrue(created.isEmpty())
+            transaction(database) {
+                assertEquals(
+                    listOf(orphanId),
+                    SongTable.selectAll().where { SongTable.filePath eq path }.map { it[SongTable.id].value }
+                )
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `createBatch commits songs and their artists without waiting for a slow recording fetch`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val recordingId = UUID.randomUUID()
+        val release = CompletableDeferred<Unit>()
+        coEvery { musicBrainzService.fetchRecordingById(recordingId, any()) } coAnswers {
+            release.await()
+            MusicBrainzRecording(id = recordingId, title = "Unreachable", artistCredit = emptyList())
+        }
+        val createdSongs = CompletableDeferred<Set<UUID>>()
+        events.hooks.on(HookEvent.EntitiesCreated::class) {
+            if (it.type == EntityType.SONG) createdSongs.complete(it.ids)
+        }
+
+        val batch = async { songService.createBatch(listOf(failingFetchSong(recordingId))) }
+        val songIds = withTimeout(30.seconds) { createdSongs.await() }
+
+        transaction(database) {
+            assertEquals(1, SongArtistTable.selectAll().where { SongArtistTable.songId inList songIds }.count())
+            assertEquals(1, SongProviderTable.selectAll().where { SongProviderTable.songId inList songIds }.count())
+            assertEquals(0, SongMusicBrainzTable.selectAll().count())
+        }
+        assertFalse(batch.isCompleted)
+
+        release.complete(Unit)
+        val created = withTimeout(30.seconds) { batch.await() }
+
+        assertEquals(songIds, created.keys)
+        assertEquals(recordingId, created.values.single().musicBrainzId)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `createBatch rolls a failing batch back and records no song changes`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val spied = spyk(get<ArtistService>())
+            coEvery { spied.getOrBulkCreate(listOf("Rollback Artist")) } returns
+                mapOf("Rollback Artist" to listOf(UUID.randomUUID()))
+            loadKoinModules(module { single<ArtistService> { spied } })
+            val songEvents = CopyOnWriteArrayList<HookEvent>()
+            events.hooks.on(HookEvent.EntitiesCreated::class) { if (it.type == EntityType.SONG) songEvents += it }
+            events.hooks.on(HookEvent.EntitiesUpdated::class) { if (it.type == EntityType.SONG) songEvents += it }
+
+            val result = runCatching {
+                songService.createBatch(
+                    listOf(
+                        InsertableSong(
+                            title = "Missing Artist",
+                            artists = listOf("Rollback Artist"),
+                            album = InsertableAlbum("Rollback Album", listOf("Album Owner")),
+                            duration = 100,
+                            explicit = false,
+                            path = "/path/rollback/missing-artist.flac",
+                            originalUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                        )
+                    )
+                )
+            }
+
+            assertTrue(result.isFailure)
+            transaction(database) {
+                assertEquals(0, SongTable.selectAll().count())
+                assertEquals(0, SongArtistTable.selectAll().count())
+                assertEquals(0, SongProviderTable.selectAll().count())
+                assertEquals(
+                    0,
+                    EntityChangeTable.selectAll().where { EntityChangeTable.entityType eq EntityType.SONG }.count()
+                )
+            }
+            assertEquals(emptyList<HookEvent>(), songEvents.toList())
+        }
+
+    private fun writeFlac(file: File, recordingId: UUID?): File {
+        val recorder = FFmpegFrameRecorder(file.absolutePath, 1).apply {
+            audioCodec = avcodec.AV_CODEC_ID_FLAC
+            format = "flac"
+            sampleFormat = avutil.AV_SAMPLE_FMT_S16
+            sampleRate = 44100
+            start()
+        }
+        recorder.recordSamples(44100, 1, ShortBuffer.allocate(4410))
+        recorder.stop()
+        recorder.release()
+        if (recordingId != null) {
+            val audio = AudioFileIO.read(file)
+            audio.tagOrCreateAndSetDefault.setField(FieldKey.MUSICBRAINZ_TRACK_ID, recordingId.toString())
+            audio.commit()
+        }
+        return file
+    }
+
+    private fun taggedRecordingId(file: File): String = AudioFileIO.read(file).tag.getFirst(FieldKey.MUSICBRAINZ_TRACK_ID)
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `fetchMusicBrainzId starts from the file tag of an unlinked song`(dialect: DbDialect, @TempDir tempDir: Path): Unit =
+        runBlocking {
+            setup(dialect)
+            val recordingId = UUID.randomUUID()
+            val file = writeFlac(tempDir.resolve("tagged.flac").toFile(), recordingId)
+            val songId = insertSongWithPath(file.absolutePath)
+            coEvery { musicBrainzService.fetchRecordingById(recordingId, any()) } returns
+                MusicBrainzRecording(id = recordingId, title = "Tagged", artistCredit = emptyList())
+
+            val updated = songService.fetchMusicBrainzId(songId, user.id)
+
+            assertEquals(recordingId, updated?.musicBrainzId)
+            coVerify(exactly = 0) { fingerprintService.fingerprint(any()) }
+            coVerify(exactly = 0) { musicBrainzService.searchMb(any(), any()) }
+            assertEquals(recordingId.toString(), taggedRecordingId(file))
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `fetchMusicBrainzId keeps the link and the file tag while MusicBrainz is unavailable`(
+        dialect: DbDialect,
+        @TempDir tempDir: Path
+    ): Unit = runBlocking {
+        setup(dialect)
+        val recordingId = UUID.randomUUID()
+        val file = writeFlac(tempDir.resolve("linked.flac").toFile(), recordingId)
+        val songId = insertSongWithPath(file.absolutePath)
+        transaction(database) {
+            MBRecordingTable.insert {
+                it[id] = recordingId
+                it[title] = "Linked"
+            }
+            SongMusicBrainzTable.insert {
+                it[SongMusicBrainzTable.songId] = songId
+                it[musicBrainzId] = recordingId
+                it[lastCheck] = 123L
+            }
+        }
+        coEvery { musicBrainzService.lookupRecordingById(recordingId, any()) } returns RecordingLookup.Unavailable
+
+        val updated = songService.fetchMusicBrainzId(songId, user.id)
+
+        assertEquals(recordingId, updated?.musicBrainzId)
+        val link = transaction(database) {
+            SongMusicBrainzTable.selectAll().where { SongMusicBrainzTable.songId eq songId }.single()
+        }
+        assertEquals(recordingId, link[SongMusicBrainzTable.musicBrainzId]?.value)
+        assertEquals(123L, link[SongMusicBrainzTable.lastCheck])
+        assertEquals(recordingId.toString(), taggedRecordingId(file))
+        coVerify(exactly = 0) { fingerprintService.fingerprint(any()) }
+        coVerify(exactly = 0) { musicBrainzService.searchMb(any(), any()) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `fetchMusicBrainzId searches again when the tagged recording does not exist`(
+        dialect: DbDialect,
+        @TempDir tempDir: Path
+    ): Unit = runBlocking {
+        setup(dialect)
+        val goneId = UUID.randomUUID()
+        val foundId = UUID.randomUUID()
+        val file = writeFlac(tempDir.resolve("gone.flac").toFile(), goneId)
+        val songId = insertSongWithPath(file.absolutePath)
+        val found = MusicBrainzRecording(id = foundId, title = "Song", artistCredit = emptyList())
+        coEvery { musicBrainzService.lookupRecordingById(goneId, any()) } returns RecordingLookup.NotFound
+        coEvery { musicBrainzService.searchMb(any(), any()) } returns found
+        coEvery { musicBrainzService.fetchRecordingById(foundId, any()) } returns found
+
+        val updated = songService.fetchMusicBrainzId(songId, user.id)
+
+        assertEquals(foundId, updated?.musicBrainzId)
+        coVerify(exactly = 1) { musicBrainzService.searchMb(any(), any()) }
+        assertEquals(foundId.toString(), taggedRecordingId(file))
+    }
 }

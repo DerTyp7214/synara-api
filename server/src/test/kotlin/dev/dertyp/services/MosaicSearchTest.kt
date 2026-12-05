@@ -159,6 +159,7 @@ class MosaicSearchTest : KoinTest {
             }[AlbumTable.id]
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Red Song"
                 it[cover] = imgRed1
@@ -166,6 +167,7 @@ class MosaicSearchTest : KoinTest {
             }
 
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = UUID.randomUUID()
                 it[title] = "Blue Song"
                 it[cover] = imgBlue
@@ -229,6 +231,7 @@ class MosaicSearchTest : KoinTest {
                     }[AlbumTable.id]
 
                     SongTable.insert {
+                        it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                         it[id] = UUID.randomUUID()
                         it[title] = "Red Song $i"
                         it[cover] = imgId

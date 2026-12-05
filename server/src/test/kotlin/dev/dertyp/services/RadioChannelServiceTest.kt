@@ -56,7 +56,7 @@ class RadioChannelServiceTest : KoinTest {
             ArtistTable.insert { it[id] = channelArtist; it[name] = "Channel Artist" }
 
             fun song(songId: UUID, album: UUID) =
-                SongTable.insert { it[id] = songId; it[title] = "s"; it[albumId] = album }
+                SongTable.insert { it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"; it[id] = songId; it[title] = "s"; it[albumId] = album }
             song(songExplicit, otherAlbum)
             song(songInAlbum, channelAlbum)
             song(songByArtistA, otherAlbum)
@@ -223,6 +223,7 @@ class RadioChannelServiceTest : KoinTest {
     private fun insertNamedSong(albumId: UUID, title: String): UUID {
         val sid = UUID.randomUUID()
         SongTable.insert {
+            it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
             it[id] = sid
             it[SongTable.title] = title
             it[SongTable.albumId] = albumId

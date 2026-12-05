@@ -45,7 +45,8 @@ abstract class BaseIndexer(
         val songPaths: List<Path>,
         val playlistPaths: List<Path>,
         val stdout: suspend (String) -> Unit,
-        val userId: PlatformUUID? = null
+        val userId: PlatformUUID? = null,
+        val done: CompletableDeferred<Unit> = CompletableDeferred()
     )
 
     override fun canHandle(path: Path): Boolean {
@@ -217,24 +218,37 @@ abstract class BaseIndexer(
         userId: PlatformUUID?,
         stdout: suspend (String) -> Unit
     ): Deferred<Unit> {
+        val item = IndexQueueItem(songPaths, playlistPaths, stdout, userId)
         queueMutex.withLock {
-            indexQueue.add(IndexQueueItem(songPaths, playlistPaths, stdout, userId))
+            indexQueue.add(item)
         }
 
-        return CoroutineScope(Dispatchers.IO + SupervisorJob()).async {
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             startIndexer()
         }
+        return item.done
     }
 
     private suspend fun startIndexer() {
         if (!isActive.compareAndSet(expectedValue = false, newValue = true)) return
 
-        while (queueMutex.withLock { indexQueue.isNotEmpty() }) {
-            val item = queueMutex.withLock { indexQueue.removeFirst() }
-            start(item.songPaths, item.playlistPaths, item.userId, item.stdout)
+        try {
+            while (true) {
+                val item = queueMutex.withLock { indexQueue.removeFirstOrNull() } ?: break
+                try {
+                    start(item.songPaths, item.playlistPaths, item.userId, item.stdout)
+                    item.done.complete(Unit)
+                } catch (e: CancellationException) {
+                    item.done.completeExceptionally(e)
+                    throw e
+                } catch (e: Exception) {
+                    context.logger.error("Indexing ${item.songPaths.size} song path(s) failed", e)
+                    item.done.completeExceptionally(e)
+                }
+            }
+        } finally {
+            isActive.store(false)
         }
-
-        isActive.store(false)
         if (queueMutex.withLock { indexQueue.isNotEmpty() }) startIndexer()
     }
 

@@ -111,6 +111,7 @@ class LyricsProviderWorkerTest : KoinTest {
         transaction(database) {
             val albumId = insertAlbum()
             SongTable.insert {
+                it[SongTable.filePath] = "/music/${UUID.randomUUID()}.flac"
                 it[id] = songId
                 it[SongTable.title] = title
                 it[SongTable.albumId] = albumId

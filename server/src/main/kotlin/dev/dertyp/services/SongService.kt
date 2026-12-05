@@ -28,6 +28,7 @@ import dev.dertyp.utils.parsers.ParserFactory
 import io.ktor.http.*
 import io.ktor.server.application.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.io.IOException
 import org.jaudiotagger.audio.AudioFileIO
@@ -766,12 +767,13 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
     ): UserSong? {
         val song = byId(id, userId) ?: return null
 
-        val mbRecording = if (song.musicBrainzId != null) {
-            cachedMusicBrainzService.getRecording(song.musicBrainzId!!, priority)
-        } else {
-            acoustIdService.matchRecording(song, priority)?.let { cachedMusicBrainzService.getRecording(it, priority) }
-                ?: musicBrainzService.searchMb(song, priority)
-        }
+        val knownRecording = (song.musicBrainzId ?: taggedRecordingId(song.path))
+            ?.let { cachedMusicBrainzService.lookupRecording(it, priority) }
+        if (knownRecording is RecordingLookup.Unavailable) return song
+
+        val mbRecording = (knownRecording as? RecordingLookup.Found)?.recording
+            ?: acoustIdService.matchRecording(song, priority)?.let { cachedMusicBrainzService.getRecording(it, priority) }
+            ?: musicBrainzService.searchMb(song, priority)
 
         if (mbRecording != null) {
             if (song.musicBrainzId == null) {
@@ -917,6 +919,20 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
         }
 
         return setMusicBrainzId(id, mbRecording?.id, userId)
+    }
+
+    private fun taggedRecordingId(path: String): UUID? {
+        val file = File(path)
+        if (!file.isFile || !file.isLossless) return null
+        return try {
+            AudioFileIO.read(file).tag
+                ?.getFirst(FieldKey.MUSICBRAINZ_TRACK_ID)
+                ?.ifBlank { null }
+                ?.let { UUID.fromString(it) }
+        } catch (e: Exception) {
+            logger.warn("Failed to read the MusicBrainz track id from $path: ${e.message}")
+            null
+        }
     }
 
     suspend fun findSongIdByMetadata(
@@ -2538,14 +2554,10 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     onColumn = { AlbumTable.id },
                     otherColumn = { AlbumMusicBrainzTable.albumId }
                 )
-                .innerJoin(SongArtistTable)
-                .innerJoin(
-                    ArtistTable,
-                    onColumn = { SongArtistTable.artistId },
-                    otherColumn = { ArtistTable.id }
-                )
+                .leftJoin(SongArtistTable)
                 .select(
                     SongTable.id,
+                    SongArtistTable.songId,
                     SongTable.title,
                     SongTable.titleTags,
                     SongTable.trackNumber,
@@ -2608,7 +2620,8 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     val isrcMatch =
                         song.isrc?.isNotBlank() == true && song.isrc!!.length >= 10 && song.isrc!!.uppercase() != "ISRC" && row[SongTable.isrc] == song.isrc && sameEdition
 
-                    val metadataMatch = legacyMatch || providerMatch || isrcMatch || (
+                    val hasArtists = row.getOrNull(SongArtistTable.songId) != null
+                    val metadataMatch = hasArtists && (legacyMatch || providerMatch || isrcMatch || (
                         song.originalUrl.isBlank() &&
                             row[SongTable.title] == song.title &&
                             row.titleTags() == song.tags &&
@@ -2616,7 +2629,7 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                             row[SongTable.discNumber] == song.discNumber &&
                             row[SongTable.explicit] == song.explicit &&
                             sameEdition
-                        )
+                        ))
 
                     if (pathMatch || metadataMatch) {
                         existingSongMap[song] = ExistingSong(
@@ -2632,6 +2645,19 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             }
             return@dbQuery existingSongMap
         }
+
+    private suspend fun linkRecordings(links: List<Pair<UUID, UUID>>) {
+        if (links.isEmpty()) return
+        dbQuery {
+            SongMusicBrainzTable.batchInsert(links) { (songId, mbId) ->
+                this[SongMusicBrainzTable.songId] = songId
+                this[SongMusicBrainzTable.musicBrainzId] = mbId
+            }
+            val songIds = links.map { it.first }
+            applyCachedSongCreditOrder(songIds)
+            entityEvents.updated(EntityType.SONG, songIds)
+        }
+    }
 
     override suspend fun createBatch(songs: List<InsertableSong>): Map<UUID, Song> =
         coroutineScope {
@@ -2771,8 +2797,25 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             }
             logBlock("Uniqueness filtering")
 
-            val songInsertResult: List<ResultRow> = dbQuery {
-                SongTable.batchInsert(filteredSongs) { song ->
+            val recordingIds = filteredSongs.mapNotNull { it.musicBrainzId }.distinct()
+            val cachedRecordings = recordingIds
+                .chunked(maxBatchSize / 3)
+                .flatMap { musicBrainzCacheService.recordingCacheStates(it).entries }
+                .associate { it.key to it.value }
+            val fetchedRecordings = Channel<Pair<UUID, MusicBrainzRecording?>>(Channel.UNLIMITED)
+            launch {
+                try {
+                    for (mbId in recordingIds.filter { cachedRecordings[it] != true }) {
+                        fetchedRecordings.send(mbId to musicBrainzService.fetchRecordingById(mbId, HttpClientPriority.NORMAL))
+                    }
+                } finally {
+                    fetchedRecordings.close()
+                }
+            }
+            logBlock("MusicBrainz cache lookup")
+
+            val insertedSongs: List<Pair<UUID, InsertableSong>> = dbQuery {
+                val inserted = SongTable.batchInsert(filteredSongs) { song ->
                     val albumId = albumIdMap[song.album]
                     val imageId = song.coverHash?.let { imageIdMap[it] }
 
@@ -2796,82 +2839,36 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     this[SongTable.channels] = song.audio.channels
                     this[SongTable.cover] = imageId
                     this[SongTable.isrc] = song.isrc
-                }.also { rows ->
-                    syncSongTitleTags(rows.mapIndexed { index, row -> row[SongTable.id].value to filteredSongs[index].tags })
-                    entityEvents.created(EntityType.SONG, rows.map { it[SongTable.id].value })
+                }.mapIndexed { index, row -> row[SongTable.id].value to filteredSongs[index] }
+                syncSongTitleTags(inserted.map { (songId, song) -> songId to song.tags })
+                entityEvents.created(EntityType.SONG, inserted.map { it.first })
+
+                val atmosVariants = inserted.mapNotNull { (songId, songData) ->
+                    songData.atmosPath?.let { Triple(songId, it, songData.atmos) }
                 }
-            }
-            logBlock("Main song insertion")
+                if (atmosVariants.isNotEmpty()) insertVariants(SongVariantKind.ATMOS, atmosVariants)
 
-            val insertedSongs: List<Pair<UUID, InsertableSong>> =
-                songInsertResult.map {
-                    it[SongTable.id].value to filteredSongs[songInsertResult.indexOf(
-                        it
-                    )]
+                val providerLinks = inserted.filter { (_, songData) -> songData.originalUrl.isNotBlank() }
+                providerLinks.forEach { (songId, songData) ->
+                    writeProviderUrl(songId, songData.originalUrl, newSong = true)
                 }
+                entityEvents.updated(EntityType.SONG, providerLinks.map { it.first })
 
-            val atmosVariants = insertedSongs.mapNotNull { (songId, songData) ->
-                songData.atmosPath?.let { Triple(songId, it, songData.atmos) }
-            }
-            if (atmosVariants.isNotEmpty()) {
-                dbQuery { insertVariants(SongVariantKind.ATMOS, atmosVariants) }
-                logBlock("Atmos variant insertion")
-            }
-
-            val musicBrainzBatch = insertedSongs.mapNotNull { (songId, songData) ->
-                songData.musicBrainzId?.let { mbId -> songId to mbId }
-            }
-
-            if (musicBrainzBatch.isNotEmpty()) {
-                val uniqueMbIds = musicBrainzBatch.map { it.second }.distinct()
-                uniqueMbIds.forEach { mbId ->
-                    cachedMusicBrainzService.getRecording(mbId, HttpClientPriority.NORMAL)
+                val audioDataBatch = inserted.mapNotNull { (songId, songData) ->
+                    songData.audioData?.bpm?.let { bpm -> songId to bpm }
                 }
-
-                dbQuery {
-                    SongMusicBrainzTable.batchInsert(musicBrainzBatch) { (songId, mbId) ->
-                        this[SongMusicBrainzTable.songId] = songId
-                        this[SongMusicBrainzTable.musicBrainzId] = mbId
-                    }
-                    entityEvents.updated(EntityType.SONG, musicBrainzBatch.map { it.first })
+                SongAudioDataTable.batchInsert(audioDataBatch) { (songId, bpmValue) ->
+                    this[SongAudioDataTable.songId] = songId
+                    this[SongAudioDataTable.bpm] = bpmValue
                 }
-                logBlock("MusicBrainz data")
-            }
+                entityEvents.updated(EntityType.SONG, audioDataBatch.map { it.first })
 
-            val providerLinks = insertedSongs.filter { (_, songData) -> songData.originalUrl.isNotBlank() }
-            if (providerLinks.isNotEmpty()) {
-                dbQuery {
-                    providerLinks.forEach { (songId, songData) ->
-                        writeProviderUrl(songId, songData.originalUrl, newSong = true)
-                    }
-                    entityEvents.updated(EntityType.SONG, providerLinks.map { it.first })
+                val songArtistLinks = inserted.flatMap { (songId, songData) ->
+                    songData.artists
+                        .flatMap { artistName -> artistIdMap[artistName] ?: emptyList() }
+                        .distinct()
+                        .mapIndexed { index, artistId -> Triple(songId, artistId, index) }
                 }
-            }
-            logBlock("Provider links")
-
-            val audioDataBatch = insertedSongs.mapNotNull { (songId, songData) ->
-                songData.audioData?.bpm?.let { bpm -> songId to bpm }
-            }
-
-            if (audioDataBatch.isNotEmpty()) {
-                dbQuery {
-                    SongAudioDataTable.batchInsert(audioDataBatch) { (songId, bpmValue) ->
-                        this[SongAudioDataTable.songId] = songId
-                        this[SongAudioDataTable.bpm] = bpmValue
-                    }
-                    entityEvents.updated(EntityType.SONG, audioDataBatch.map { it.first })
-                }
-                logBlock("Audio data insertion")
-            }
-
-            val songArtistLinks = insertedSongs.flatMap { (songId, songData) ->
-                songData.artists
-                    .flatMap { artistName -> artistIdMap[artistName] ?: emptyList() }
-                    .distinct()
-                    .mapIndexed { index, artistId -> Triple(songId, artistId, index) }
-            }
-
-            dbQuery {
                 SongArtistTable.batchInsert(songArtistLinks) { (songId, artistId, index) ->
                     this[SongArtistTable.songId] = songId
                     this[SongArtistTable.artistId] = artistId
@@ -2882,31 +2879,18 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     songArtistLinks.map { it.first },
                     containersChanged = true
                 )
-            }
-            if (musicBrainzBatch.isNotEmpty()) {
-                dbQuery {
-                    val reordered = musicBrainzBatch.map { it.first }
-                    if (applyCachedSongCreditOrder(reordered) > 0) {
-                        entityEvents.updated(EntityType.SONG, reordered)
-                    }
-                }
-            }
-            logBlock("Song-Artist links")
 
-            dbQuery {
-                entityEvents.deleting(
-                    EntityType.ALBUM,
-                    AlbumTable
-                        .select(AlbumTable.id)
-                        .where {
-                            notExists(
-                                SongTable.select(SongTable.id).where {
-                                    SongTable.albumId eq AlbumTable.id
-                                }
-                            )
-                        }
-                        .map { it[AlbumTable.id].value }
-                )
+                val emptyAlbums = AlbumTable
+                    .select(AlbumTable.id)
+                    .where {
+                        notExists(
+                            SongTable.select(SongTable.id).where {
+                                SongTable.albumId eq AlbumTable.id
+                            }
+                        )
+                    }
+                    .map { it[AlbumTable.id].value }
+                entityEvents.deleting(EntityType.ALBUM, emptyAlbums)
                 AlbumTable.deleteWhere {
                     notExists(
                         SongTable.select(SongTable.id).where {
@@ -2914,8 +2898,38 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                         }
                     )
                 }
+                inserted
             }
-            logBlock("Album cleanup")
+            logBlock("Song insertion")
+
+            val songsByRecording = insertedSongs
+                .mapNotNull { (songId, songData) -> songData.musicBrainzId?.let { it to songId } }
+                .groupBy({ it.first }, { it.second })
+            linkRecordings(
+                cachedRecordings
+                    .filterValues { it }
+                    .keys
+                    .flatMap { mbId -> songsByRecording[mbId].orEmpty().map { songId -> songId to mbId } }
+            )
+            for ((mbId, recording) in fetchedRecordings) {
+                try {
+                    val recordingId = when {
+                        recording != null -> {
+                            musicBrainzCacheService.updateRecordingCache(recording)
+                            recording.id
+                        }
+
+                        mbId in cachedRecordings -> mbId
+                        else -> continue
+                    }
+                    linkRecordings(songsByRecording[mbId].orEmpty().map { songId -> songId to recordingId })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error("Linking songs to MusicBrainz recording $mbId failed: ${e.message}", e)
+                }
+            }
+            logBlock("MusicBrainz links")
 
             val finalResult = insertedSongs
                 .map { it.first }
@@ -3021,7 +3035,37 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     .toList()
             }
 
-            val (prefixed, others) = songs.partition { it[SongTable.filePath].startsWith(oldPath) }
+            val targets = songs.associate { row ->
+                val currentPath = row[SongTable.filePath]
+                val target = if (currentPath.startsWith(oldPath)) {
+                    newPath + currentPath.substring(oldPath.length)
+                } else {
+                    currentPath.replaceFirst(oldPath, newPath)
+                }
+                row[SongTable.id].value to target
+            }
+            val moved = targets.keys
+            val occupied = targets.values.distinct().chunked(20000).flatMap { paths ->
+                SongTable.select(SongTable.id, SongTable.filePath)
+                    .where { SongTable.filePath inList paths }
+                    .mapNotNull { row -> row[SongTable.id].value.takeIf { it !in moved }?.let { row[SongTable.filePath] to it } }
+            }.toMap()
+            val groups = targets.entries.groupBy({ it.value }, { it.key })
+                .map { (target, ids) -> listOfNotNull(occupied[target]) + SongPathMerge.oldestFirst(ids) }
+                .filter { it.size > 1 }
+            groups.forEach { group -> entityEvents.merging(EntityType.SONG, group.first(), group.drop(1)) }
+            val merges = SongPathMerge.mergeAll(groups)
+            merges.forEach { merged ->
+                merged.likedBy.forEach { entityEvents.likesChanged(it, EntityType.SONG, listOf(merged.kept)) }
+                merged.taggedBy.forEach { entityEvents.timecodesChanged(it, listOf(merged.kept)) }
+            }
+            if (merges.isNotEmpty()) {
+                entityEvents.updated(EntityType.SONG, merges.map { it.kept }, containersChanged = true)
+            }
+            val removed = merges.flatMapTo(mutableSetOf()) { it.removed }
+            val remaining = songs.filter { it[SongTable.id].value !in removed }
+
+            val (prefixed, others) = remaining.partition { it[SongTable.filePath].startsWith(oldPath) }
             val suffixStart = intLiteral(oldPath.codePointCount(0, oldPath.length) + 1)
             prefixed.map { it[SongTable.id].value }.chunked(20000).forEach { ids ->
                 SongTable.update({ SongTable.id inList ids }) {
@@ -3034,14 +3078,11 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
 
             others.forEach { row ->
                 val id = row[SongTable.id].value
-                val currentPath = row[SongTable.filePath]
-                val newFilePath = currentPath.replaceFirst(oldPath, newPath)
-
                 SongTable.update({ SongTable.id eq id }) {
-                    it[filePath] = newFilePath
+                    it[filePath] = targets.getValue(id)
                 }
             }
-            entityEvents.updated(EntityType.SONG, affectedSongs)
+            entityEvents.updated(EntityType.SONG, affectedSongs - removed)
 
             songs.size
         }

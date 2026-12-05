@@ -64,6 +64,12 @@ data class MusicBrainzReleaseResponse(
     val releases: List<MusicBrainzRelease>? = null
 )
 
+sealed interface RecordingLookup {
+    data class Found(val recording: MusicBrainzRecording) : RecordingLookup
+    data object NotFound : RecordingLookup
+    data object Unavailable : RecordingLookup
+}
+
 class MusicBrainzService : Service() {
     private val mbBaseUrl = "https://musicbrainz.org/ws/2"
 
@@ -84,13 +90,17 @@ class MusicBrainzService : Service() {
     private suspend inline fun <reified T> retryableGet(
         urlString: String,
         priority: HttpClientPriority = HttpClientPriority.NORMAL,
+        noinline onRejected: (HttpStatusCode) -> Unit = {},
         noinline block: suspend HttpRequestBuilder.() -> Unit = {}
     ): T? = retryingGet(
         policy = RETRY_POLICY,
         label = "MusicBrainz request ($urlString)",
         logger = logger,
         request = { ApiClient.queueInstance.enqueue(urlString, priority, block) },
-        onGiveUp = { response, _ -> logger.debug("MusicBrainz request ($urlString) returned ${response.status}") },
+        onGiveUp = { response, _ ->
+            logger.debug("MusicBrainz request ($urlString) returned ${response.status}")
+            onRejected(response.status)
+        },
     ) { it.body<T>() }
 
     suspend fun searchRecordingMb(
@@ -573,9 +583,19 @@ class MusicBrainzService : Service() {
     suspend fun fetchRecordingById(
         mbId: PlatformUUID,
         priority: HttpClientPriority = HttpClientPriority.NORMAL
-    ): MusicBrainzRecording? {
-        return try {
-            retryableGet<MusicBrainzRecording>("$mbBaseUrl/recording/$mbId", priority) {
+    ): MusicBrainzRecording? = (lookupRecordingById(mbId, priority) as? RecordingLookup.Found)?.recording
+
+    suspend fun lookupRecordingById(
+        mbId: PlatformUUID,
+        priority: HttpClientPriority = HttpClientPriority.NORMAL
+    ): RecordingLookup {
+        var rejectedWith: HttpStatusCode? = null
+        val recording = try {
+            retryableGet<MusicBrainzRecording>(
+                "$mbBaseUrl/recording/$mbId",
+                priority,
+                onRejected = { rejectedWith = it }
+            ) {
                 parameter("inc", "artist-credits+releases+tags+genres+url-rels+isrcs")
                 parameter("fmt", "json")
                 header("User-Agent", "Synara/${BuildConfig.VERSION} ( https://github.com/dertyp7214/synara )")
@@ -585,6 +605,11 @@ class MusicBrainzService : Service() {
         } catch (e: Exception) {
             logger.error("Error fetching recording by ID $mbId", e)
             null
+        }
+        return when {
+            recording != null -> RecordingLookup.Found(recording)
+            rejectedWith == HttpStatusCode.NotFound -> RecordingLookup.NotFound
+            else -> RecordingLookup.Unavailable
         }
     }
 
@@ -682,6 +707,19 @@ class CachedMusicBrainzService(
         return musicBrainzService.fetchRecordingById(id, priority)?.also {
             musicBrainzCacheService.updateRecordingCache(it)
         } ?: cached
+    }
+
+    suspend fun lookupRecording(
+        id: PlatformUUID,
+        priority: HttpClientPriority = HttpClientPriority.NORMAL
+    ): RecordingLookup {
+        val cached = musicBrainzCacheService.getRecording(id)
+        if (cached != null && cached.fetchedAt != 0L && !cached.title.isNullOrBlank() && !cached.artistCredit.isNullOrEmpty()) {
+            return RecordingLookup.Found(cached)
+        }
+        val lookup = musicBrainzService.lookupRecordingById(id, priority)
+        if (lookup is RecordingLookup.Found) musicBrainzCacheService.updateRecordingCache(lookup.recording)
+        return lookup
     }
 
     override suspend fun getRecordingByIsrc(isrc: String) = getRecordingByIsrc(isrc, HttpClientPriority.HIGH)
