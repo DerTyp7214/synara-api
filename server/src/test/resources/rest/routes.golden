@@ -306,6 +306,7 @@ GET /recommendation/mix IRecommendationService.getMix [q:window? q:limit?] JSON
 GET /recommendation/moodPlaylist IRecommendationService.getMoodPlaylist [q:mood q:limit?] JSON
 GET /recommendation/moods IRecommendationService.getMoods [] JSON
 GET /recommendation/similarSongs IRecommendationService.getSimilarSongs [q:seedSongIds q:limit?] JSON
+GET /recommendation/superLikeMix IRecommendationService.getSuperLikeMix [q:limit?] JSON
 DELETE /release/unfollowArtist/{artistId} IReleaseService.unfollowArtist [p:artistId] JSON
 DELETE /release/unfollowArtistByMusicBrainzId/{musicBrainzId} IReleaseService.unfollowArtistByMusicBrainzId [p:musicBrainzId] JSON
 GET /release/artistRecentReleases/{artistId} IReleaseService.getArtistRecentReleases [p:artistId q:page? q:pageSize? q:includeHidden?] JSON

@@ -1319,6 +1319,32 @@ class ListenServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `songIdsHeardSince returns every song heard after the cutoff, skips included`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val (user, recent, skipped) = transaction(database) {
+                val u = insertUser()
+                val stranger = insertUser()
+                val album = insertAlbum()
+                val recent = insertSong(album)
+                val skipped = insertSong(album)
+                val old = insertSong(album)
+                val foreign = insertSong(album)
+                insertLocal(u, recent, 1_000)
+                insertLocal(u, recent, 2_000)
+                insertLocalPlayed(u, skipped, 3_000, 0)
+                insertLocal(u, old, 100)
+                insertLocal(stranger, foreign, 4_000)
+                Triple(u, recent, skipped)
+            }
+
+            val heard = service.songIdsHeardSince(user, 500)
+
+            assertEquals(setOf(recent, skipped), heard)
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `listen changes are announced to linked partners`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val (user, partner, stranger, song) = transaction(database) {

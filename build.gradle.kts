@@ -131,7 +131,7 @@ tasks.register("generateEnvDocs") {
                 "cat" to "External Services"
             ),
             "AUDIO_EMBED_URL" to mapOf(
-                "desc" to "URL of the audio embedding service (MusiCNN). Empty disables per-song audio embeddings.",
+                "desc" to "URL of the audio embedding service (audio-embed, Effnet-Discogs). Empty disables per-song audio embeddings.",
                 "cat" to "Recommendations"
             ),
             "RECSYS_DATA_DIR" to mapOf(

@@ -16,7 +16,8 @@ class AudioEmbeddingWorker : Worker("AudioEmbeddingWorker") {
             return mapOf("skipped" to true)
         }
 
-        val todo = audioEmbeddingService.getUnembeddedSongs()
+        val modelVersion = audioEmbeddingService.currentModelVersion()
+        val todo = audioEmbeddingService.getUnembeddedSongs(modelVersion)
         if (todo.isEmpty()) {
             logger.info("No songs to embed")
             return mapOf("embedded" to 0)

@@ -93,6 +93,7 @@ class RecommendationService : Service() {
 
     private suspend fun exportSongs(file: File, onProgress: suspend (Int, Int) -> Unit = { _, _ -> }): Int {
         val totalSongs = dbQuery { SongTable.selectAll().count().toInt() }
+        val audioModel = dbQuery { SongAudioEmbeddingTable.dominantModelVersion() }
         var total = 0
         file.bufferedWriter().use { writer ->
             var offset = 0L
@@ -108,6 +109,7 @@ class RecommendationService : Service() {
                 val audioBySong = dbQuery {
                     SongAudioEmbeddingTable.select(SongAudioEmbeddingTable.songId, SongAudioEmbeddingTable.vector)
                         .where { SongAudioEmbeddingTable.songId inList ids }
+                        .andWhere { SongAudioEmbeddingTable.modelVersion eq (audioModel ?: "") }
                         .associate { it[SongAudioEmbeddingTable.songId].value to unpackFloats(it[SongAudioEmbeddingTable.vector]) }
                 }
                 val genresBySong = dbQuery {

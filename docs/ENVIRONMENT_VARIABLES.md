@@ -127,7 +127,7 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 
 | Variable | Description | Required | Default (Standalone) | Default (Docker) |
 |:---|:---|:---:|:---|:---|
-| `AUDIO_EMBED_URL` | URL of the audio embedding service (MusiCNN). Empty disables per-song audio embeddings. | No | - | - |
+| `AUDIO_EMBED_URL` | URL of the audio embedding service (audio-embed, Effnet-Discogs). Empty disables per-song audio embeddings. | No | - | - |
 | `RECSYS_DATA_DIR` | Shared directory used to exchange training data with the recommendation (recsys) service. Empty disables recommendation training. | No | - | - |
 
 ## Redis Configuration

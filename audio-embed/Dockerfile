@@ -12,8 +12,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 RUN mkdir -p /models && \
-    curl -fsSL -o /models/msd-musicnn-1.pb \
-    https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.pb
+    curl -fsSL -o /models/discogs-effnet-bs64-1.pb \
+    https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bs64-1.pb
 
 COPY main.py .
 

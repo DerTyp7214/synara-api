@@ -172,6 +172,7 @@ class FlywayMigrationTest {
             "mb_artist_top_recording_fetch",
             "apple_chart_entry",
             "apple_chart_fetch",
+            "song_audio_feature",
         )
         assertEquals(createdByLaterMigrations, after.tables - before.tables)
         assertEquals(before.copy(tables = before.tables + createdByLaterMigrations, history = history), after)

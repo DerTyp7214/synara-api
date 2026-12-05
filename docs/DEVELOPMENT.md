@@ -191,6 +191,40 @@ Reads choose their owners through `listenOwnerPredicate(userId, scope)` in `db/L
 
 Recent listens, stats and the MCP summary deduplicate plays by time across the merged stream (`ListenTable.DEDUP_WINDOW_MS`, 2 s). If both linked users play the same song within that window, the two plays count once.
 
+## Recommendations
+
+The `audio-embed` sidecar (`audio-embed/main.py`) analyses each song with Essentia's Effnet-Discogs model (`discogs-effnet-bs64`, embedding output, 16 kHz) and returns:
+
+- `vector`, the L2-normalised mean of all patch embeddings of the track,
+- `peakVector`, the same mean over the patches inside the loudest 30 s (found from the RMS of 10 s windows with 5 s hops), and `peakStartMs`,
+- four scalar features from a 44.1 kHz load: `introToPeakSubDelta` (dB between the 20–80 Hz energy of the first 20 s and the 90th-percentile 10 s window), `peakSubDominance` (20–80 Hz share of the energy in the loudest 20 % of frames), `hiHatOnsetDensity` (onsets per second above 6 kHz in the peak window) and `midrangeScoop` (dB of 20–80 Hz plus 6–14 kHz energy against 300 Hz–3 kHz energy in the peak window).
+
+`AudioEmbeddingWorker` stores them in `song_audio_embedding` and `song_audio_feature`. A song whose row has another `modelVersion` than the sidecar reports is embedded again.
+
+`RecommendationServingService` ranks with `TasteRanker` (`services/recommendation/`). Its index holds the songs of the model version with the most rows, each as `unit(a·vector + (1−a)·peakVector)` (`PEAK_BLEND`), with the features as z-scores over the library. Without any audio embedding it falls back to the trained song vectors of `recsys` (`song_embedding`) without features. Seeds are clustered by weighted k-means on cosine distance (k-means++ with a fixed seed, `k = clamp(round(sqrt(n/2)), 1, 6)`, clusters under 5 % of the seed weight dropped). A candidate scores the best over all clusters of its cosine to the centroid minus `PHYSICS_WEIGHT` times its mean feature distance to the cluster, and the result interleaves the clusters by their seed weight.
+
+- `getMix` seeds with `ListenService.recentSeedWeights` and leaves the seeds out.
+- `getSimilarSongs` uses one centroid for up to three seeds.
+- `getSuperLikeMix` seeds with the user's super-liked songs at equal weight and leaves out those songs and every song the user heard in the last seven days (`ListenService.songIdsHeardSince`).
+
+### Offline evaluation
+
+`TasteEvaluationLiveTest` (`server/src/test/kotlin/dev/dertyp/services/recommendation/`) measures the ranking on a real database. It runs only when `SYNARA_EVAL_DB_URL` is set, opens the database read-only, reads the vectors, peak vectors and features of the same model version the server picks and, for one user, holds out 20 % of the super-liked songs over 5 fixed random splits, ranks with the rest and reports recall@50, recall@200 and the mean rank of the held-out songs for whole vector only, the blend, multi-centroid and several `a` and `λ` values.
+
+| Variable | Meaning |
+|---|---|
+| `SYNARA_EVAL_DB_URL` | JDBC URL, e.g. `jdbc:postgresql://host:5432/synara` or `jdbc:sqlite:/path/data.db` |
+| `SYNARA_EVAL_DB_USER`, `SYNARA_EVAL_DB_PASSWORD` | Database login (PostgreSQL) |
+| `SYNARA_EVAL_USER_ID` | Id of the user whose super-likes are evaluated |
+| `SYNARA_EVAL_MODEL_VERSION` | Optional. Model version to evaluate, defaults to the one with the most rows |
+
+```bash
+SYNARA_EVAL_DB_URL=jdbc:postgresql://host:5432/synara SYNARA_EVAL_DB_USER=synara SYNARA_EVAL_DB_PASSWORD=… \
+SYNARA_EVAL_USER_ID=<user id> ./gradlew :server:test --tests 'dev.dertyp.services.recommendation.TasteEvaluationLiveTest' --rerun
+```
+
+The table is written to `server/build/reports/taste-evaluation/live.txt`. `TasteEvaluationTest` runs the same evaluator on a synthetic library in every test run and writes `synthetic.txt` next to it.
+
 ## Lyrics providers
 
 Every lyrics source is a candidate of the song. `LyricsCandidateService` (`services/lyrics/`) stores one row per song and provider in `lyrics_candidate` (`LyricsCandidateTable`): a found answer keeps its sync level, match, duration gap, CBOR encoded `SyncedLyrics` and plain text, a miss keeps only the time it was asked, and a failed lookup (a provider error or exception) is stored with status `ERROR` and the time it failed. `ERROR` rows are bookkeeping only: they are never a candidate, never ranked, never the default and never count for lyrics info, tag filters, lyrics search or `LyricsSyncWorker`.

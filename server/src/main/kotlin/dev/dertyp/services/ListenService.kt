@@ -127,6 +127,16 @@ class ListenService : Service() {
         }
     }
 
+    suspend fun songIdsHeardSince(userId: PlatformUUID, cutoff: Long): Set<PlatformUUID> = dbQuery {
+        ListenTable.select(ListenTable.songId)
+            .where { listenOwnerPredicate(userId, ListenScope.RECOMMENDATIONS) }
+            .andWhere { ListenTable.listenedAt greater cutoff }
+            .andWhere { ListenTable.songId.isNotNull() }
+            .withDistinct()
+            .mapNotNull { it[ListenTable.songId]?.value }
+            .toSet()
+    }
+
     suspend fun ingestLocal(userId: PlatformUUID, songId: PlatformUUID, listenedAtMs: Long, msPlayed: Long?) {
         dbQuery {
             val meta = localListenMetadata(songId)

@@ -4,19 +4,22 @@ import dev.dertyp.ApiClient
 import dev.dertyp.PlatformUUID
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.db.SongAudioEmbeddingTable
+import dev.dertyp.db.SongAudioFeatureTable
 import dev.dertyp.db.SongTable
 import dev.dertyp.core.db.dbQuery
 import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
-import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.jdbc.andWhere
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.select
-import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
 import org.koin.core.component.inject
 import java.nio.ByteBuffer
@@ -34,16 +37,26 @@ class AudioEmbeddingService : Service() {
 
     fun isConfigured(): Boolean = url != null
 
-    suspend fun getUnembeddedSongs(): List<SongFileRef> = dbQuery {
-        val embedded = SongAudioEmbeddingTable.selectAll()
-            .map { it[SongAudioEmbeddingTable.songId].value }
-            .toHashSet()
-        SongTable.select(SongTable.id, SongTable.filePath)
+    suspend fun currentModelVersion(): String {
+        val endpoint = checkNotNull(url) { "audio-embed is not configured" }
+        val response = ApiClient.instance.get("$endpoint/health")
+        check(response.status == HttpStatusCode.OK) { "audio-embed /health returned ${response.status}" }
+        return response.body<HealthResponse>().modelVersion
+    }
+
+    suspend fun getUnembeddedSongs(modelVersion: String): List<SongFileRef> = dbQuery {
+        SongTable.join(
+            SongAudioEmbeddingTable,
+            JoinType.LEFT,
+            onColumn = SongTable.id,
+            otherColumn = SongAudioEmbeddingTable.songId
+        )
+            .select(SongTable.id, SongTable.filePath)
             .where { SongTable.filePath neq "" }
-            .mapNotNull { row ->
-                val id = row[SongTable.id].value
-                if (id in embedded) null else SongFileRef(id, row[SongTable.filePath])
+            .andWhere {
+                SongAudioEmbeddingTable.songId.isNull() or (SongAudioEmbeddingTable.modelVersion neq modelVersion)
             }
+            .map { SongFileRef(it[SongTable.id].value, it[SongTable.filePath]) }
     }
 
     suspend fun embedAndStore(batch: List<SongFileRef>): Int {
@@ -76,9 +89,25 @@ class AudioEmbeddingService : Service() {
                 SongAudioEmbeddingTable.upsert(SongAudioEmbeddingTable.songId) {
                     it[SongAudioEmbeddingTable.songId] = ref.id
                     it[SongAudioEmbeddingTable.vector] = packFloats(vector)
-                    it[SongAudioEmbeddingTable.dim] = body.dim
+                    it[SongAudioEmbeddingTable.peakVector] = result.peakVector?.let(::packFloats)
+                    it[SongAudioEmbeddingTable.peakStartMs] = result.peakStartMs
+                    it[SongAudioEmbeddingTable.dim] = vector.size
                     it[SongAudioEmbeddingTable.modelVersion] = body.modelVersion
                     it[SongAudioEmbeddingTable.updatedAt] = now
+                }
+                val features = result.features
+                if (features == null) {
+                    SongAudioFeatureTable.deleteWhere { songId eq ref.id }
+                } else {
+                    SongAudioFeatureTable.upsert(SongAudioFeatureTable.songId) {
+                        it[SongAudioFeatureTable.songId] = ref.id
+                        it[SongAudioFeatureTable.introToPeakSubDelta] = features.introToPeakSubDelta
+                        it[SongAudioFeatureTable.peakSubDominance] = features.peakSubDominance
+                        it[SongAudioFeatureTable.hiHatOnsetDensity] = features.hiHatOnsetDensity
+                        it[SongAudioFeatureTable.midrangeScoop] = features.midrangeScoop
+                        it[SongAudioFeatureTable.modelVersion] = body.modelVersion
+                        it[SongAudioFeatureTable.updatedAt] = now
+                    }
                 }
                 stored++
             }
@@ -94,14 +123,30 @@ class AudioEmbeddingService : Service() {
 }
 
 @Serializable
+private data class HealthResponse(val modelVersion: String)
+
+@Serializable
 private data class EmbedRequest(val paths: List<String>)
 
 @Serializable
-private data class EmbedResult(val path: String, val vector: List<Float>? = null)
+private data class AudioFeatures(
+    val introToPeakSubDelta: Double? = null,
+    val peakSubDominance: Double? = null,
+    val hiHatOnsetDensity: Double? = null,
+    val midrangeScoop: Double? = null,
+)
+
+@Serializable
+private data class EmbedResult(
+    val path: String,
+    val vector: List<Float>? = null,
+    val peakVector: List<Float>? = null,
+    val peakStartMs: Int? = null,
+    val features: AudioFeatures? = null,
+)
 
 @Serializable
 private data class EmbedResponse(
     val modelVersion: String,
-    val dim: Int,
     val results: List<EmbedResult>,
 )
