@@ -116,20 +116,28 @@ abstract class Worker(val name: String) : KoinComponent {
 
     suspend fun <R> runExclusive(
         block: suspend (runWorker: suspend (onProgress: suspend (Double, String) -> Unit) -> Map<String, Any?>) -> R
-    ): R = exclusive(onSkip = { throw WorkerAlreadyRunningException(name) }) {
-        block { onProgress -> perform(onProgress) }
+    ): R = exclusive(onSkip = { throw WorkerAlreadyRunningException(name) }) { release ->
+        block { onProgress ->
+            try {
+                perform(onProgress)
+            } finally {
+                release()
+            }
+        }
     }
 
-    private suspend fun <R> exclusive(onSkip: () -> R, block: suspend () -> R): R {
+    private suspend fun <R> exclusive(onSkip: () -> R, block: suspend (release: () -> Unit) -> R): R {
         if (!isRunning.compareAndSet(expectedValue = false, newValue = true)) {
             logger.info("$name is already running. Skipping this run.")
             return onSkip()
         }
 
+        val held = AtomicBoolean(true)
+        val release = { if (held.compareAndSet(expectedValue = true, newValue = false)) isRunning.store(false) }
         return try {
-            block()
+            block(release)
         } finally {
-            isRunning.store(false)
+            release()
         }
     }
 

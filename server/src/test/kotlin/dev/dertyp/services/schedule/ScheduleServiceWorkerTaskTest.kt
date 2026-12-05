@@ -7,6 +7,7 @@ import dev.dertyp.plugins.TaskCompletionTrigger
 import dev.dertyp.testing.RecordedEntityEvents
 import dev.dertyp.testing.entityEventsModule
 import dev.dertyp.testing.relaxedTaskLogService
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -103,6 +104,21 @@ class ScheduleServiceWorkerTaskTest : KoinTest {
         coVerify(exactly = 0) {
             logService.logTask(any(), any(), any(), TaskStatus.FAILURE, any(), any(), any(), any(), any())
         }
+    }
+
+    @Test
+    fun `the worker is free again when the result of its run is logged`(): Unit = runBlocking {
+        val worker = BlockingWorker()
+        var activeWhileLogging: Boolean? = null
+        coEvery {
+            logService.logTask("Blocking", any(), any(), TaskStatus.SUCCESS, any(), any(), any(), any(), any())
+        } answers { activeWhileLogging = worker.active }
+        worker.release.complete(Unit)
+
+        ScheduleService().workerTask("Blocking", worker)()
+
+        assertEquals(1, worker.executions.get())
+        assertEquals(false, activeWhileLogging)
     }
 
     @Test

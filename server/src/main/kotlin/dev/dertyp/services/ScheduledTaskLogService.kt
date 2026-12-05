@@ -23,9 +23,8 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.notInList
-import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -174,22 +173,24 @@ class ScheduledTaskLogService : Service() {
             .groupBy { it.taskName }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
     }
 
-    private fun runningOrStartedSince(taskName: String, since: Long): UUID? =
+    private fun settledRuns(taskName: String): List<UUID> =
         ScheduledTaskLogTable.select(ScheduledTaskLogTable.id)
             .where { ScheduledTaskLogTable.taskName eq taskName }
-            .andWhere {
-                (ScheduledTaskLogTable.status eq TaskStatus.RUNNING) or
-                    (ScheduledTaskLogTable.startTime greaterEq since)
-            }
+            .andWhere { ScheduledTaskLogTable.status neq TaskStatus.RUNNING }
+            .map { it[ScheduledTaskLogTable.id].value }
+
+    private fun firstRunBesides(taskName: String, settled: List<UUID>): UUID? =
+        ScheduledTaskLogTable.select(ScheduledTaskLogTable.id)
+            .where { ScheduledTaskLogTable.taskName eq taskName }
+            .andWhere { ScheduledTaskLogTable.id notInList settled }
             .orderBy(ScheduledTaskLogTable.startTime, SortOrder.ASC)
             .firstOrNull()?.get(ScheduledTaskLogTable.id)?.value
 
     suspend fun startRun(taskName: String, startTimeout: Duration, start: suspend () -> Unit): UUID? {
-        val requestedAt = Instant.now().toEpochMilli()
-        val inProgress = dbQuery { runningOrStartedSince(taskName, requestedAt) }
+        val settled = dbQuery { settledRuns(taskName) }
         start()
-        return inProgress ?: withTimeoutOrNull(startTimeout) {
-            changes.mapNotNull { dbQuery { runningOrStartedSince(taskName, requestedAt) } }.first()
+        return withTimeoutOrNull(startTimeout) {
+            changes.mapNotNull { dbQuery { firstRunBesides(taskName, settled) } }.first()
         }
     }
 

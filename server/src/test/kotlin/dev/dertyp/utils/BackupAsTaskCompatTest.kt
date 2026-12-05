@@ -42,6 +42,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -78,6 +81,7 @@ class BackupAsTaskCompatTest : KoinTest {
     private val started = CompletableDeferred<Unit>()
     private val release = CompletableDeferred<Map<String, Any?>>()
     private val finished = CompletableDeferred<Unit>()
+    private val returnedTriggers = MutableStateFlow(0)
     private var failure: Exception? = null
 
     private lateinit var database: Database
@@ -94,7 +98,14 @@ class BackupAsTaskCompatTest : KoinTest {
     private fun setup(dialect: DbDialect) {
         database = TestDatabase.connect(dialect, "backup_compat_test", ScheduledTaskLogTable)
         startKoin { modules(module { single { logService } }) }
-        scheduleService.registerManagedWorker(TaskKeys.DATABASE_BACKUP, taskName, GatedBackupWorker())
+        val backup = scheduleService.workerTask(taskName, GatedBackupWorker())
+        scheduleService.registerManagedTask(TaskKeys.DATABASE_BACKUP, taskName) {
+            try {
+                backup()
+            } finally {
+                returnedTriggers.update { it + 1 }
+            }
+        }
     }
 
     @AfterEach
@@ -183,6 +194,7 @@ class BackupAsTaskCompatTest : KoinTest {
         withTimeout(5.seconds) { started.await() }
 
         val call = async(Dispatchers.Default) { service(oldClient).createBackup() }
+        withTimeout(5.seconds) { returnedTriggers.first { it == 1 } }
         release.complete(backupDetails)
         val result = withTimeout(10.seconds) { call.await() }
 
