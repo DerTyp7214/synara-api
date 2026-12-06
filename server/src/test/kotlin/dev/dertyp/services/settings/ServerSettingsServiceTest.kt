@@ -49,6 +49,7 @@ class ServerSettingsServiceTest {
 
         assertEquals(true, service.get(QuizSettings.ENABLED))
         assertEquals(10, service.get(QuizSettings.MAX_ACTIVE_PER_USER))
+        assertEquals(3, service.get(QuizSettings.VARIANTS_PER_QUESTION))
     }
 
     @ParameterizedTest

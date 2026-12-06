@@ -176,12 +176,16 @@ class QuizCryptoTest {
             QuizManifestQuestion(
                 type = QuizQuestionType.NAME_THAT_SONG,
                 prompt = "Which song is this?",
-                clip = "clip0",
-                options = listOf(
-                    QuizManifestOption("Song A", "Artist A", "cover0"),
-                    QuizManifestOption("Song B", null, null),
+                variants = listOf(
+                    QuizManifestVariant(
+                        clip = "clip0",
+                        options = listOf(
+                            QuizManifestOption("Song A", "Artist A", "cover0"),
+                            QuizManifestOption("Song B", null, null),
+                        ),
+                        correct = 1,
+                    )
                 ),
-                correct = 1,
             )
         )
         val plaintext = QuizBundle.plaintext(
@@ -234,11 +238,13 @@ class QuizCryptoTest {
         assertEquals(assetsStart + clip.size + cover.size, decrypted.size)
 
         val question = manifest.getValue("questions").jsonArray.single().jsonObject
-        assertEquals(listOf("type", "prompt", "clip", "options", "correct"), question.keys.toList())
+        assertEquals(listOf("type", "prompt", "variants"), question.keys.toList())
         assertEquals("NAME_THAT_SONG", question.getValue("type").jsonPrimitive.content)
-        assertEquals("clip0", question.getValue("clip").jsonPrimitive.content)
-        assertEquals(1, question.getValue("correct").jsonPrimitive.int)
-        val options = question.getValue("options").jsonArray.map { it.jsonObject }
+        val variant = question.getValue("variants").jsonArray.single().jsonObject
+        assertEquals(listOf("clip", "options", "correct"), variant.keys.toList())
+        assertEquals("clip0", variant.getValue("clip").jsonPrimitive.content)
+        assertEquals(1, variant.getValue("correct").jsonPrimitive.int)
+        val options = variant.getValue("options").jsonArray.map { it.jsonObject }
         assertEquals(listOf("title", "artist", "cover"), options.first().keys.toList())
         assertEquals("cover0", options.first().getValue("cover").jsonPrimitive.content)
         assertEquals(JsonNull, options.last().getValue("artist"))

@@ -21,5 +21,15 @@ object QuizSettings {
         max = 50,
     )
 
-    val all: List<ServerSetting<*>> = listOf(ENABLED, MAX_ACTIVE_PER_USER)
+    val VARIANTS_PER_QUESTION = ServerSetting.IntRange(
+        key = "quiz.variantsPerQuestion",
+        group = GROUP,
+        titleKey = "serverSettings.quiz.variantsPerQuestion",
+        helperKey = "serverSettings.quiz.variantsPerQuestion.helper",
+        default = 3,
+        min = 1,
+        max = 5,
+    )
+
+    val all: List<ServerSetting<*>> = listOf(ENABLED, MAX_ACTIVE_PER_USER, VARIANTS_PER_QUESTION)
 }

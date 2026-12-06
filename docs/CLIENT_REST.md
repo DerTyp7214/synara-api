@@ -366,11 +366,13 @@ Two hand-written routes serve friend quizzes (`IFriendQuizService`) to players w
 | Route | Answer |
 |---|---|
 | `GET /quiz/{quizId}/bundle` | `200` with the encrypted bundle (`application/octet-stream`, `Content-Length`) and the header `X-Quiz-Session`, a new play session that is valid for 30 minutes and one result. |
-| `POST /quiz/{quizId}/result` | Needs `X-Quiz-Session` and the JSON body `{"name": String, "answers": [{"option": Int, "ms": Int}]}` with one answer per question. `option` is `-1` when the time ran out. `200` answers `{"score": Int, "rightCount": Int, "points": [Int]}`. |
+| `POST /quiz/{quizId}/result` | Needs `X-Quiz-Session` and the JSON body `{"name": String, "answers": [{"variant": Int, "option": Int, "ms": Int}]}` with one answer per question. `variant` is the index of the question variant that was played and is required. `option` is an index into that variant's options, or `-1` when the time ran out. `200` answers `{"score": Int, "rightCount": Int, "points": [Int]}`. |
 
-An unknown, ended or expired quiz, a missing or wrong token and turned off friend quizzes all answer the same empty `404`. The result route also answers `413` for a body over 4096 bytes, `400` for a malformed result (the name trimmed to 1 to 24 characters, the wrong number of answers, an option out of range, `ms` outside 0 to the clip length), `409` when the play session is missing, expired, used or belongs to another quiz, `422` when the answers took longer than the session has lasted, and `410` once the quiz holds 200 results. Both routes answer `429` with `Retry-After` when one address sends too many requests.
+An unknown, ended or expired quiz, a missing or wrong token and turned off friend quizzes all answer the same empty `404`. The result route also answers `413` for a body over 4096 bytes, `400` for a malformed result (the name trimmed to 1 to 24 characters, the wrong number of answers, a missing or out of range variant, an option out of range for the played variant, `ms` outside 0 to the clip length), `409` when the play session is missing, expired, used or belongs to another quiz, `422` when the answers took longer than the session has lasted, and `410` once the quiz holds 200 results. Both routes answer `429` with `Retry-After` when one address sends too many requests.
 
 The bundle is a 12-byte nonce followed by the AES-256-GCM ciphertext and its 16-byte tag, without associated data, under the quiz key. The plaintext starts with the ASCII magic `SQZ1`, a big-endian 32-bit manifest length and the UTF-8 manifest JSON, followed by the assets. Asset offsets in the manifest count from the first byte after the manifest.
+
+Every manifest question is `{"type", "prompt", "variants": [{"clip": String?, "options": [{"title", "artist", "cover"}], "correct": Int}]}` with at least one variant. `clip` and `cover` name assets by their `ref`. The player picks one variant of each question at random for a run, plays its clip and options, and sends that variant's index with the answer. The result is scored against the played variant.
 
 ## Common mistakes
 

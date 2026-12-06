@@ -86,10 +86,11 @@ class QuizService(private val config: ServerConfig) : Service() {
         return QuizAvailability(status, active, maxActive)
     }
 
-    fun estimateQuiz(questionTypes: List<QuizQuestionType>, clipSeconds: Int): QuizEstimate {
+    suspend fun estimateQuiz(questionTypes: List<QuizQuestionType>, clipSeconds: Int): QuizEstimate {
         require(clipSeconds in CLIP_SECONDS) { "clipSeconds must be one of $CLIP_SECONDS" }
         val types = QuizQuestionGenerator.ORDER.filter { it in questionTypes }
         if (types.isEmpty()) return QuizEstimate(0, 0)
+        val variantCount = settings.get(QuizSettings.VARIANTS_PER_QUESTION)
         val text = "x".repeat(QuizBundle.ESTIMATE_TEXT_LENGTH)
         val clipBytes = clipSeconds * Transcoder.CLIP_KBPS * 1000L / 8 + Transcoder.CLIP_CONTAINER_BYTES
         val clips = mutableListOf<QuizManifestAsset>()
@@ -97,16 +98,24 @@ class QuizService(private val config: ServerConfig) : Service() {
         val questions = types.flatMap { type ->
             val shape = QuizQuestionGenerator.shape(type)
             List(shape.maxQuestions) {
-                val clip = if (shape.clip) QuizManifestAsset("clip${clips.size}", 0, clipBytes, QuizBundle.MIME_CLIP).also(clips::add) else null
-                val options = List(shape.options) {
-                    val cover = if (shape.covers) {
-                        QuizManifestAsset("cover${covers.size}", 0, QuizBundle.COVER_ESTIMATE_BYTES, QuizBundle.MIME_COVER).also(covers::add)
+                val variants = List(if (shape.variants) variantCount else 1) {
+                    val clip = if (shape.clip) {
+                        QuizManifestAsset("clip${clips.size}", 0, clipBytes, QuizBundle.MIME_CLIP).also(clips::add)
                     } else {
                         null
                     }
-                    QuizManifestOption(text, text, cover?.ref)
+                    val options = List(shape.options) {
+                        val cover = if (shape.covers) {
+                            QuizManifestAsset("cover${covers.size}", 0, QuizBundle.COVER_ESTIMATE_BYTES, QuizBundle.MIME_COVER)
+                                .also(covers::add)
+                        } else {
+                            null
+                        }
+                        QuizManifestOption(text, text, cover?.ref)
+                    }
+                    QuizManifestVariant(clip?.ref, options, shape.options - 1)
                 }
-                QuizManifestQuestion(type, text, clip?.ref, options, shape.options - 1)
+                QuizManifestQuestion(type, text, variants)
             }
         }
         val bytes = QuizBundle.encryptedSize(
@@ -143,12 +152,13 @@ class QuizService(private val config: ServerConfig) : Service() {
                 zone = zone,
                 playableSongs = songFiles.keys,
                 songArtists = songArtists(songFiles.keys),
-            )
+            ),
+            settings.get(QuizSettings.VARIANTS_PER_QUESTION),
         )
         if (drafts.size < QuizQuestionGenerator.MIN_QUESTIONS) throw IllegalStateException(NOT_ENOUGH_LISTENING)
 
         val clipMs = request.clipSeconds * 1000L
-        val clipSongs = drafts.mapNotNull { it.clipSongId }.distinct()
+        val clipSongs = drafts.flatMap { it.variants }.mapNotNull { it.clipSongId }.distinct()
         send(QuizBuildProgress(QuizBuildStep.CUTTING_CLIPS, 0, clipSongs.size))
         val clips = LinkedHashMap<UUID, QuizAsset>()
         clipSongs.forEachIndexed { index, songId ->
@@ -157,9 +167,14 @@ class QuizService(private val config: ServerConfig) : Service() {
             }
             send(QuizBuildProgress(QuizBuildStep.CUTTING_CLIPS, index + 1, clipSongs.size))
         }
-        val questions = drafts.filter { !it.clipRequired || it.clipSongId in clips }
+        val questions = drafts.mapNotNull { question ->
+            question.copy(variants = question.variants.filter { !it.clipRequired || it.clipSongId in clips })
+                .takeIf { it.variants.isNotEmpty() }
+        }
         if (questions.size < QuizQuestionGenerator.MIN_QUESTIONS) throw IllegalStateException(NOT_ENOUGH_LISTENING)
-        val covers = loadCovers(questions.flatMap { question -> question.options.mapNotNull { it.coverId } }.distinct())
+        val covers = loadCovers(
+            questions.flatMap { it.variants }.flatMap { variant -> variant.options.mapNotNull { it.coverId } }.distinct()
+        )
 
         send(QuizBuildProgress(QuizBuildStep.ENCRYPTING))
         val createdAt = System.currentTimeMillis()
@@ -168,18 +183,26 @@ class QuizService(private val config: ServerConfig) : Service() {
             QuizManifestQuestion(
                 type = question.type,
                 prompt = question.prompt,
-                clip = question.clipSongId?.let { clips[it]?.ref },
-                options = question.options.map { option ->
-                    QuizManifestOption(option.title, option.artist, option.coverId?.let { covers[it]?.ref })
+                variants = question.variants.map { variant ->
+                    QuizManifestVariant(
+                        clip = variant.clipSongId?.let { clips[it]?.ref },
+                        options = variant.options.map { option ->
+                            QuizManifestOption(option.title, option.artist, option.coverId?.let { covers[it]?.ref })
+                        },
+                        correct = variant.correct,
+                    )
                 },
-                correct = question.correct,
             )
         }
         val plaintext = QuizBundle.plaintext(
             title, displayName, expiresAt, request.clipSeconds, manifestQuestions, clips.values + covers.values
         )
         val stored = questions.map { question ->
-            StoredQuizQuestion(question.type, question.prompt, question.options.map(::optionLabel), question.correct)
+            StoredQuizQuestion(
+                question.type,
+                question.prompt,
+                question.variants.map { StoredQuizVariant(it.options.map(::optionLabel), it.correct) },
+            )
         }
         val quizId = QuizCrypto.newId()
         val key = QuizCrypto.randomBytes(QuizCrypto.KEY_BYTES)
@@ -256,7 +279,9 @@ class QuizService(private val config: ServerConfig) : Service() {
         return QuizDetails(
             summary = summary(row, lines, nowMs),
             period = AppJson.decodeFromString(StatsPeriod.serializer(), row.period),
-            questions = storedQuestions(row).map { QuizQuestion(it.type, it.prompt, it.options, it.correct) },
+            questions = storedQuestions(row).map { question ->
+                QuizQuestion(question.type, question.prompt, question.variants.map { QuizQuestionVariant(it.options, it.correct) })
+            },
             results = results,
         )
     }
@@ -329,7 +354,10 @@ class QuizService(private val config: ServerConfig) : Service() {
         val valid = name.length in 1..MAX_PLAYER_NAME &&
             request.answers.size == quiz.questions.size &&
             request.answers.withIndex().all { (index, answer) ->
-                answer.option in -1 until quiz.questions[index].options.size && answer.ms in 0..clipMs
+                val variants = quiz.questions[index].variants
+                answer.variant in variants.indices &&
+                    answer.option in -1 until variants[answer.variant].options.size &&
+                    answer.ms in 0..clipMs
             }
         if (!valid) return QuizSubmitOutcome.Malformed
 
@@ -341,13 +369,13 @@ class QuizService(private val config: ServerConfig) : Service() {
             val totalMs = request.answers.sumOf { it.ms.toLong() }
             if (nowMs - session.startedAtMs + TIMING_TOLERANCE_MS < totalMs) return@withLock QuizSubmitOutcome.TooFast
 
+            val rights = request.answers.mapIndexed { index, answer ->
+                answer.option >= 0 && answer.option == quiz.questions[index].variants[answer.variant].correct
+            }
             val answers = request.answers.mapIndexed { index, answer ->
-                val right = answer.option >= 0 && answer.option == quiz.questions[index].correct
-                QuizAnswer(answer.option, answer.ms.toLong(), QuizBundle.points(right, answer.ms, quiz.clipSeconds))
+                QuizAnswer(answer.variant, answer.option, answer.ms.toLong(), QuizBundle.points(rights[index], answer.ms, quiz.clipSeconds))
             }
-            val rightCount = request.answers.withIndex().count { (index, answer) ->
-                answer.option >= 0 && answer.option == quiz.questions[index].correct
-            }
+            val rightCount = rights.count { it }
             val score = answers.sumOf { it.points }
             dbQuery {
                 QuizResultTable.insert {

@@ -16,15 +16,17 @@ import kotlin.time.TimeSource
 data class StoredQuizQuestion(
     val type: QuizQuestionType,
     val prompt: String,
-    val options: List<String>,
-    val correct: Int,
+    val variants: List<StoredQuizVariant>,
 )
+
+@Serializable
+data class StoredQuizVariant(val options: List<String>, val correct: Int)
 
 @Serializable
 data class QuizResultRequest(val name: String, val answers: List<QuizResultAnswer>)
 
 @Serializable
-data class QuizResultAnswer(val option: Int, val ms: Int)
+data class QuizResultAnswer(val variant: Int, val option: Int, val ms: Int)
 
 @Serializable
 data class QuizResultResponse(val score: Int, val rightCount: Int, val points: List<Int>)

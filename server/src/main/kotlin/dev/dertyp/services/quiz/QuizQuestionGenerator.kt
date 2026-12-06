@@ -16,16 +16,20 @@ import kotlin.math.roundToLong
 
 data class QuizDraftOption(val title: String, val artist: String?, val coverId: UUID?)
 
-data class QuizDraftQuestion(
-    val type: QuizQuestionType,
-    val prompt: String,
+data class QuizDraftVariant(
     val clipSongId: UUID?,
     val clipRequired: Boolean,
     val options: List<QuizDraftOption>,
     val correct: Int,
 )
 
-class QuizTypeShape(val maxQuestions: Int, val options: Int, val clip: Boolean, val covers: Boolean)
+data class QuizDraftQuestion(
+    val type: QuizQuestionType,
+    val prompt: String,
+    val variants: List<QuizDraftVariant>,
+)
+
+class QuizTypeShape(val maxQuestions: Int, val options: Int, val clip: Boolean, val covers: Boolean, val variants: Boolean)
 
 class QuizQuestionInput(
     val stats: ListeningStats,
@@ -68,29 +72,33 @@ object QuizQuestionGenerator {
     private val minuteMultipliers = listOf(0.5, 0.75, 1.25, 1.5)
 
     fun shape(type: QuizQuestionType): QuizTypeShape = when (type) {
-        QuizQuestionType.TOP_ARTIST -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true)
-        QuizQuestionType.SONG_OF_PERIOD -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = true)
-        QuizQuestionType.NAME_THAT_SONG -> QuizTypeShape(NAME_THAT_SONG_COUNT, OPTION_COUNT, clip = true, covers = true)
-        QuizQuestionType.PLAYED_MORE -> QuizTypeShape(PLAYED_MORE_COUNT, PLAYED_MORE_OPTION_COUNT, clip = false, covers = true)
-        QuizQuestionType.LISTEN_TIME_OF_DAY -> QuizTypeShape(1, DayPart.entries.size, clip = false, covers = false)
-        QuizQuestionType.BIGGEST_DISCOVERY -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true)
-        QuizQuestionType.MINUTES_LISTENED -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = false)
+        QuizQuestionType.TOP_ARTIST -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true, variants = true)
+        QuizQuestionType.SONG_OF_PERIOD -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = true, variants = false)
+        QuizQuestionType.NAME_THAT_SONG ->
+            QuizTypeShape(NAME_THAT_SONG_COUNT, OPTION_COUNT, clip = true, covers = true, variants = true)
+        QuizQuestionType.PLAYED_MORE ->
+            QuizTypeShape(PLAYED_MORE_COUNT, PLAYED_MORE_OPTION_COUNT, clip = false, covers = true, variants = true)
+        QuizQuestionType.LISTEN_TIME_OF_DAY ->
+            QuizTypeShape(1, DayPart.entries.size, clip = false, covers = false, variants = false)
+        QuizQuestionType.BIGGEST_DISCOVERY -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true, variants = true)
+        QuizQuestionType.MINUTES_LISTENED -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = false, variants = false)
     }
 
-    fun generate(input: QuizQuestionInput): List<QuizDraftQuestion> {
+    fun generate(input: QuizQuestionInput, variantCount: Int): List<QuizDraftQuestion> {
+        require(variantCount >= 1) { "variantCount must be at least 1" }
         val usedClips = mutableSetOf<UUID>()
         val label = periodLabel(input.period, input.zone)
         var topArtist: TopArtistEntry? = null
         return ORDER.filter { it in input.types }.flatMap { type ->
             when (type) {
                 QuizQuestionType.TOP_ARTIST -> listOfNotNull(
-                    topArtistQuestion(input, label, usedClips)?.also { topArtist = input.stats.topArtists.first() }
+                    topArtistQuestion(input, label, variantCount, usedClips)?.also { topArtist = input.stats.topArtists.first() }
                 )
                 QuizQuestionType.SONG_OF_PERIOD -> listOfNotNull(songOfPeriodQuestion(input, label))
-                QuizQuestionType.NAME_THAT_SONG -> nameThatSongQuestions(input, usedClips)
-                QuizQuestionType.PLAYED_MORE -> playedMoreQuestions(input)
+                QuizQuestionType.NAME_THAT_SONG -> nameThatSongQuestions(input, variantCount, usedClips)
+                QuizQuestionType.PLAYED_MORE -> playedMoreQuestions(input, variantCount)
                 QuizQuestionType.LISTEN_TIME_OF_DAY -> listOfNotNull(timeOfDayQuestion(input))
-                QuizQuestionType.BIGGEST_DISCOVERY -> listOfNotNull(discoveryQuestion(input, label, topArtist, usedClips))
+                QuizQuestionType.BIGGEST_DISCOVERY -> listOfNotNull(discoveryQuestion(input, label, topArtist, variantCount, usedClips))
                 QuizQuestionType.MINUTES_LISTENED -> listOfNotNull(minutesQuestion(input))
             }
         }
@@ -113,42 +121,58 @@ object QuizQuestionGenerator {
         StatsPeriod.AllTime -> "in total"
     }
 
-    private fun topArtistQuestion(input: QuizQuestionInput, label: String, usedClips: MutableSet<UUID>): QuizDraftQuestion? {
+    private fun topArtistQuestion(
+        input: QuizQuestionInput,
+        label: String,
+        variantCount: Int,
+        usedClips: MutableSet<UUID>,
+    ): QuizDraftQuestion? {
         val artists = input.stats.topArtists
         val correct = artists.firstOrNull() ?: return null
-        val distractors = distractors(artists.drop(1), correct, ::artistOption) ?: return null
-        val clip = artistClip(input, correct)?.also(usedClips::add)
-        return question(QuizQuestionType.TOP_ARTIST, "Who was my most played artist of $label?", clip, false, artistOption(correct), distractors)
+        val pool = artists.drop(1)
+        val variants = artistVariants(input, correct, variantCount, usedClips) { distractors(pool, correct, ::artistOption) }
+            .ifEmpty { return null }
+        return QuizDraftQuestion(QuizQuestionType.TOP_ARTIST, "Who was my most played artist of $label?", variants)
     }
 
     private fun songOfPeriodQuestion(input: QuizQuestionInput, label: String): QuizDraftQuestion? {
         val songs = input.stats.topSongs
         val correct = songs.firstOrNull() ?: return null
         val distractors = distractors(songs.drop(1), correct, ::songOption) ?: return null
-        return question(QuizQuestionType.SONG_OF_PERIOD, "What was my song of $label?", null, false, songOption(correct), distractors)
+        return QuizDraftQuestion(
+            QuizQuestionType.SONG_OF_PERIOD,
+            "What was my song of $label?",
+            listOf(variant(null, false, songOption(correct), distractors)),
+        )
     }
 
-    private fun nameThatSongQuestions(input: QuizQuestionInput, usedClips: MutableSet<UUID>): List<QuizDraftQuestion> {
+    private fun nameThatSongQuestions(
+        input: QuizQuestionInput,
+        variantCount: Int,
+        usedClips: MutableSet<UUID>,
+    ): List<QuizDraftQuestion> {
         val songs = input.stats.topSongs
         val candidates = songs.take(NAME_THAT_SONG_POOL)
             .filter { it.songId != null && it.songId in input.playableSongs && it.songId !in usedClips }
+            .distinctBy { it.songId }
             .shuffled()
-        return candidates.asSequence().mapNotNull { correct ->
+        val variants = candidates.asSequence().mapNotNull { correct ->
             val others = songs.filter { it !== correct }.shuffled()
             val distractors = distinctOptions(others.map(::songOption), songOption(correct)).take(OPTION_COUNT - 1)
             if (distractors.size < OPTION_COUNT - 1) return@mapNotNull null
             val songId = correct.songId ?: return@mapNotNull null
-            usedClips.add(songId)
-            question(QuizQuestionType.NAME_THAT_SONG, "Which song is this?", songId, true, songOption(correct), distractors)
-        }.take(NAME_THAT_SONG_COUNT).toList()
+            variant(songId, true, songOption(correct), distractors)
+        }.take(NAME_THAT_SONG_COUNT * variantCount).toList()
+        variants.mapNotNullTo(usedClips) { it.clipSongId }
+        return spread(variants, NAME_THAT_SONG_COUNT).map { QuizDraftQuestion(QuizQuestionType.NAME_THAT_SONG, "Which song is this?", it) }
     }
 
-    private fun playedMoreQuestions(input: QuizQuestionInput): List<QuizDraftQuestion> {
+    private fun playedMoreQuestions(input: QuizQuestionInput, variantCount: Int): List<QuizDraftQuestion> {
         val pool = input.stats.topSongs.take(PLAYED_MORE_POOL).shuffled()
         val used = mutableSetOf<Int>()
-        val questions = mutableListOf<QuizDraftQuestion>()
+        val variants = mutableListOf<QuizDraftVariant>()
         for (i in pool.indices) {
-            if (questions.size >= PLAYED_MORE_COUNT) break
+            if (variants.size >= PLAYED_MORE_COUNT * variantCount) break
             if (i in used) continue
             val first = pool[i]
             val partner = pool.indices.firstOrNull { j ->
@@ -160,9 +184,9 @@ object QuizQuestionGenerator {
             val second = pool[partner]
             val winner = if (first.listenCount > second.listenCount) first else second
             val loser = if (winner === first) second else first
-            questions += question(QuizQuestionType.PLAYED_MORE, "Which did I play more?", null, false, songOption(winner), listOf(songOption(loser)))
+            variants += variant(null, false, songOption(winner), listOf(songOption(loser)))
         }
-        return questions
+        return spread(variants, PLAYED_MORE_COUNT).map { QuizDraftQuestion(QuizQuestionType.PLAYED_MORE, "Which did I play more?", it) }
     }
 
     private fun timeOfDayQuestion(input: QuizQuestionInput): QuizDraftQuestion? {
@@ -173,10 +197,14 @@ object QuizQuestionGenerator {
         return QuizDraftQuestion(
             type = QuizQuestionType.LISTEN_TIME_OF_DAY,
             prompt = "When do I listen to music the most?",
-            clipSongId = null,
-            clipRequired = false,
-            options = DayPart.entries.map { QuizDraftOption(it.title, null, null) },
-            correct = best,
+            variants = listOf(
+                QuizDraftVariant(
+                    clipSongId = null,
+                    clipRequired = false,
+                    options = DayPart.entries.map { QuizDraftOption(it.title, null, null) },
+                    correct = best,
+                )
+            ),
         )
     }
 
@@ -184,15 +212,16 @@ object QuizQuestionGenerator {
         input: QuizQuestionInput,
         label: String,
         topArtist: TopArtistEntry?,
+        variantCount: Int,
         usedClips: MutableSet<UUID>,
     ): QuizDraftQuestion? {
         val discovered = input.stats.discoveries.artists
         val correct = discovered.firstOrNull() ?: return null
         if (topArtist != null && sameArtist(topArtist, correct)) return null
         val pool = discovered.drop(1) + input.stats.topArtists.filterNot { artist -> discovered.any { sameArtist(it, artist) } }
-        val distractors = distractors(pool, correct, ::artistOption) ?: return null
-        val clip = artistClip(input, correct)?.takeIf { it !in usedClips }?.also(usedClips::add)
-        return question(QuizQuestionType.BIGGEST_DISCOVERY, "Who was my biggest new find of $label?", clip, false, artistOption(correct), distractors)
+        val variants = artistVariants(input, correct, variantCount, usedClips) { distractors(pool, correct, ::artistOption) }
+            .ifEmpty { return null }
+        return QuizDraftQuestion(QuizQuestionType.BIGGEST_DISCOVERY, "Who was my biggest new find of $label?", variants)
     }
 
     private fun minutesQuestion(input: QuizQuestionInput): QuizDraftQuestion? {
@@ -201,23 +230,41 @@ object QuizQuestionGenerator {
         val label = periodLabel(input.period, input.zone)
         val wrong = minuteMultipliers.shuffled().take(OPTION_COUNT - 1).map { (minutes * it).roundToLong() }
         if ((wrong + minutes).toSet().size < OPTION_COUNT) return null
-        return question(
+        return QuizDraftQuestion(
             QuizQuestionType.MINUTES_LISTENED,
             "How many minutes of music did I listen to ${minutesPhrase(input.period, label)}?",
-            null,
-            false,
-            minutesOption(minutes),
-            wrong.map(::minutesOption),
+            listOf(variant(null, false, minutesOption(minutes), wrong.map(::minutesOption))),
         )
     }
 
     private fun minutesOption(minutes: Long) = QuizDraftOption(String.format(Locale.ENGLISH, "%,d minutes", minutes), null, null)
 
-    private fun artistClip(input: QuizQuestionInput, artist: TopArtistEntry): UUID? {
-        val artistId = artist.artistId ?: return null
+    private fun artistClips(input: QuizQuestionInput, artist: TopArtistEntry): List<UUID> {
+        val artistId = artist.artistId ?: return emptyList()
         return (input.stats.topSongs + input.stats.discoveries.songs)
             .mapNotNull { it.songId }
-            .firstOrNull { it in input.playableSongs && artistId in input.songArtists[it].orEmpty() }
+            .filter { it in input.playableSongs && artistId in input.songArtists[it].orEmpty() }
+            .distinct()
+    }
+
+    private fun artistVariants(
+        input: QuizQuestionInput,
+        artist: TopArtistEntry,
+        variantCount: Int,
+        usedClips: MutableSet<UUID>,
+        distractors: () -> List<QuizDraftOption>?,
+    ): List<QuizDraftVariant> {
+        val clips = artistClips(input, artist).filter { it !in usedClips }.take(variantCount).ifEmpty { listOf(null) }
+        return clips.mapNotNull { clip ->
+            val picked = distractors() ?: return@mapNotNull null
+            clip?.let(usedClips::add)
+            variant(clip, false, artistOption(artist), picked)
+        }
+    }
+
+    private fun spread(variants: List<QuizDraftVariant>, maxQuestions: Int): List<List<QuizDraftVariant>> {
+        val count = minOf(maxQuestions, variants.size)
+        return List(count) { question -> variants.indices.filter { it % count == question }.map(variants::get) }
     }
 
     private fun sameArtist(a: TopArtistEntry, b: TopArtistEntry): Boolean =
@@ -242,15 +289,13 @@ object QuizQuestionGenerator {
 
     private fun artistOption(artist: TopArtistEntry) = QuizDraftOption(artist.name, null, artist.imageId)
 
-    private fun question(
-        type: QuizQuestionType,
-        prompt: String,
+    private fun variant(
         clip: UUID?,
         clipRequired: Boolean,
         correct: QuizDraftOption,
         distractors: List<QuizDraftOption>,
-    ): QuizDraftQuestion {
+    ): QuizDraftVariant {
         val options = (distractors + correct).shuffled()
-        return QuizDraftQuestion(type, prompt, clip, clipRequired, options, options.indexOf(correct))
+        return QuizDraftVariant(clip, clipRequired, options, options.indexOf(correct))
     }
 }

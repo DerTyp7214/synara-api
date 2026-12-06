@@ -401,6 +401,20 @@
                                     "required": false,
                                     "enabled": true,
                                     "toolbar": []
+                                },
+                                {
+                                    "type": "numberField",
+                                    "key": "quiz.variantsPerQuestion",
+                                    "label": "Versions per question",
+                                    "value": 3.0,
+                                    "min": 1.0,
+                                    "max": 5.0,
+                                    "step": 1.0,
+                                    "helper": "How many versions of a question a quiz can contain. Each player gets one of them at random",
+                                    "error": null,
+                                    "required": false,
+                                    "enabled": true,
+                                    "toolbar": []
                                 }
                             ],
                             "title": "Friend quizzes",

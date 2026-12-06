@@ -32,6 +32,11 @@ data class QuizManifestAsset(val ref: String, val offset: Long, val length: Long
 data class QuizManifestQuestion(
     val type: QuizQuestionType,
     val prompt: String,
+    val variants: List<QuizManifestVariant>,
+)
+
+@Serializable
+data class QuizManifestVariant(
     val clip: String?,
     val options: List<QuizManifestOption>,
     val correct: Int,

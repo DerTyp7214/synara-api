@@ -48,6 +48,7 @@ class ServerSettingsContributionsTest {
 
     private val enabledKey = QuizSettings.ENABLED.key
     private val maxKey = QuizSettings.MAX_ACTIVE_PER_USER.key
+    private val variantsKey = QuizSettings.VARIANTS_PER_QUESTION.key
 
     @Test
     fun `the admin entry opens the page and both are admin only`(): Unit = runBlocking {
@@ -83,12 +84,18 @@ class ServerSettingsContributionsTest {
         val switch = section.children.filterIsInstance<UiComponent.Switch>().single()
         assertEquals(enabledKey, switch.key)
         assertTrue(switch.value)
-        val number = section.children.filterIsInstance<UiComponent.NumberField>().single()
-        assertEquals(maxKey, number.key)
+        val numbers = section.children.filterIsInstance<UiComponent.NumberField>()
+        assertEquals(listOf(maxKey, variantsKey), numbers.map { it.key })
+        val number = numbers.single { it.key == maxKey }
         assertEquals(25.0, number.value)
         assertEquals(1.0, number.min)
         assertEquals(50.0, number.max)
         assertEquals(1.0, number.step)
+        val variants = numbers.single { it.key == variantsKey }
+        assertEquals(3.0, variants.value)
+        assertEquals(1.0, variants.min)
+        assertEquals(5.0, variants.max)
+        assertEquals(1.0, variants.step)
     }
 
     @ParameterizedTest
@@ -98,13 +105,14 @@ class ServerSettingsContributionsTest {
 
         val result = page.invoke(
             scope(), form().submit.actionId,
-            mapOf(enabledKey to UiValue.of(false), maxKey to UiValue.of(3)),
+            mapOf(enabledKey to UiValue.of(false), maxKey to UiValue.of(3), variantsKey to UiValue.of(5)),
         )
 
         assertEquals(UiInvokeStatus.OK, result.status)
         assertTrue(result.refresh)
         assertFalse(service.get(QuizSettings.ENABLED))
         assertEquals(3, service.get(QuizSettings.MAX_ACTIVE_PER_USER))
+        assertEquals(5, service.get(QuizSettings.VARIANTS_PER_QUESTION))
     }
 
     @ParameterizedTest

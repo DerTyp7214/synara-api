@@ -5,6 +5,7 @@ import dev.dertyp.TestDatabase
 import dev.dertyp.audio.Transcoder
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.configureHTTP
+import dev.dertyp.data.QuizAnswer
 import dev.dertyp.data.QuizQuestionType
 import dev.dertyp.data.StatsPeriod
 import dev.dertyp.db.ImageTable
@@ -141,7 +142,11 @@ class QuizPublicRoutesTest {
     }
 
     private fun storedQuestions() = correct.mapIndexed { index, right ->
-        StoredQuizQuestion(QuizQuestionType.TOP_ARTIST, "Question $index", listOf("A", "B", "C", "D"), right)
+        StoredQuizQuestion(
+            QuizQuestionType.TOP_ARTIST,
+            "Question $index",
+            listOf(StoredQuizVariant(listOf("A", "B", "C", "D"), right), StoredQuizVariant(listOf("E", "F", "G"), (right + 1) % 3)),
+        )
     }
 
     private fun createQuiz(
@@ -156,7 +161,11 @@ class QuizPublicRoutesTest {
         if (writeBundle) {
             val manifest = questions.map { question ->
                 QuizManifestQuestion(
-                    question.type, question.prompt, null, question.options.map { QuizManifestOption(it, null, null) }, question.correct
+                    question.type,
+                    question.prompt,
+                    question.variants.map { variant ->
+                        QuizManifestVariant(null, variant.options.map { QuizManifestOption(it, null, null) }, variant.correct)
+                    },
                 )
             }
             QuizBundle.write(
@@ -193,8 +202,13 @@ class QuizPublicRoutesTest {
     private suspend fun HttpClient.session(fixture: Fixture): String =
         assertNotNull(bundle(fixture).headers[QuizPublicRoutes.SESSION_HEADER])
 
-    private fun resultBody(name: String, answers: List<Pair<Int, Int>>) =
-        """{"name":"$name","answers":[${answers.joinToString(",") { """{"option":${it.first},"ms":${it.second}}""" }}]}"""
+    private fun resultBody(name: String, answers: List<Pair<Int, Int>>, variants: List<Int?> = answers.map { 0 }): String {
+        val entries = answers.zip(variants).joinToString(",") { (answer, variant) ->
+            val played = variant?.let { "\"variant\":$it," }.orEmpty()
+            """{$played"option":${answer.first},"ms":${answer.second}}"""
+        }
+        return """{"name":"$name","answers":[$entries]}"""
+    }
 
     private fun goodAnswers() = listOf(1 to 1000, 0 to 500, -1 to 0, 0 to 400)
 
@@ -304,6 +318,27 @@ class QuizPublicRoutesTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `answers are scored against the variant that was played`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val fixture = createQuiz()
+
+        runRoutes {
+            val answers = listOf(2 to 1000, 2 to 500, 3 to 300, 1 to 100)
+            val response = postResult(fixture, session(fixture), resultBody("Sam", answers, listOf(1, 1, 0, 1)))
+            assertEquals(HttpStatusCode.OK, response.status)
+            val parsed = AppJson.decodeFromString(QuizResultResponse.serializer(), response.bodyAsText())
+
+            assertEquals(listOf(expectedPoints(1000), 0, expectedPoints(300), expectedPoints(100)), parsed.points)
+            assertEquals(3, parsed.rightCount)
+            val stored = AppJson.decodeFromString(ListSerializer(QuizAnswer.serializer()), resultRows().single()[QuizResultTable.answers])
+            assertEquals(listOf(1, 1, 0, 1), stored.map { it.variant })
+            assertEquals(answers.map { it.first }, stored.map { it.option })
+            assertEquals(parsed.points, stored.map { it.points })
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `sessions are single use and bound to their quiz`(dialect: DbDialect): Unit = runBlocking {
         setup(dialect)
         val first = createQuiz()
@@ -372,6 +407,29 @@ class QuizPublicRoutesTest {
                 assertEquals(HttpStatusCode.BadRequest, postResult(fixture, session, body).status, body)
             }
             assertEquals(0, resultRows().size)
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `missing or out of range variants are refused`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val fixture = createQuiz()
+
+        runRoutes {
+            val session = session(fixture)
+            val good = goodAnswers()
+            val invalid = listOf(
+                resultBody("Sam", good, listOf(2, 0, 0, 0)),
+                resultBody("Sam", good, listOf(-1, 0, 0, 0)),
+                resultBody("Sam", listOf(3 to 0) + good.drop(1), listOf(1, 0, 0, 0)),
+                resultBody("Sam", good, listOf(null, 0, 0, 0)),
+            )
+            invalid.forEach { body ->
+                assertEquals(HttpStatusCode.BadRequest, postResult(fixture, session, body).status, body)
+            }
+            assertEquals(0, resultRows().size)
+            assertEquals(HttpStatusCode.OK, postResult(fixture, session, resultBody("Sam", good, listOf(1, 0, 0, 1))).status)
         }
     }
 

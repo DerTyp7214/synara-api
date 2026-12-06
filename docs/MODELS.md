@@ -178,6 +178,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [QuizLink](#devdertypdataquizlink)
 - [QuizQuestion](#devdertypdataquizquestion)
 - [QuizQuestionType](#devdertypdataquizquestiontype)
+- [QuizQuestionVariant](#devdertypdataquizquestionvariant)
 - [QuizResult](#devdertypdataquizresult)
 - [QuizResultPreview](#devdertypdataquizresultpreview)
 - [QuizStatus](#devdertypdataquizstatus)
@@ -2110,7 +2111,8 @@ The answer of a friend to a single question.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `option` | `Int` | Index of the picked option, or -1 if the time ran out. |
+| `variant` | `Int` | Index of the question version the friend played. |
+| `option` | `Int` | Index of the picked option in that version, or -1 if the time ran out. |
 | `ms` | `Long` | Milliseconds the friend took to answer. |
 | `points` | `Int` | Points awarded for the answer. |
 
@@ -2192,8 +2194,7 @@ A question of a friend quiz as the creator sees it.
 | :--- | :--- | :--- |
 | `type` | [QuizQuestionType](#devdertypdataquizquestiontype) | The kind of question. |
 | `prompt` | `String` | The question text shown to the friends. |
-| `options` | `List`<`String`> | The answer options in the order the friends see them. |
-| `correctOption` | `Int` | Index of the correct option. |
+| `variants` | `List`<[QuizQuestionVariant](#devdertypdataquizquestionvariant)> | The versions of the question. Each friend gets one of them, picked at random when the quiz starts. |
 
 ### QuizQuestionType <a name="devdertypdataquizquestiontype"></a>
 The kinds of questions a friend quiz can ask about the listening of its creator.
@@ -2207,6 +2208,14 @@ The kinds of questions a friend quiz can ask about the listening of its creator.
 | `LISTEN_TIME_OF_DAY` | At which time of day most listening happened. |
 | `BIGGEST_DISCOVERY` | Which artist first heard in the period was listened to the most. |
 | `MINUTES_LISTENED` | Roughly how many minutes were listened in the period. |
+
+### QuizQuestionVariant <a name="devdertypdataquizquestionvariant"></a>
+One version of a friend quiz question with its own answer options.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `options` | `List`<`String`> | The answer options of this version. Friends may see them in a different order. |
+| `correctOption` | `Int` | Index of the correct option. |
 
 ### QuizResult <a name="devdertypdataquizresult"></a>
 A result a friend submitted after playing a quiz.

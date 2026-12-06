@@ -208,14 +208,24 @@ class QuizServiceTest {
             manifest.questions.map { it.type },
         )
         assertEquals("What was my song of 2025?", manifest.questions[1].prompt)
-        assertEquals("Song 1", manifest.questions[1].options[manifest.questions[1].correct].title)
-        assertEquals("Evening", manifest.questions[4].options[manifest.questions[4].correct].title)
-        assertEquals("120 minutes", manifest.questions[5].options[manifest.questions[5].correct].title)
-        assertTrue(manifest.questions.all { it.clip == null })
+        val singles = listOf(1, 4, 5).map { manifest.questions[it].variants.single() }
+        assertEquals("Song 1", singles[0].options[singles[0].correct].title)
+        assertEquals("Evening", singles[1].options[singles[1].correct].title)
+        assertEquals("120 minutes", singles[2].options[singles[2].correct].title)
+        assertEquals(1, manifest.questions[0].variants.size)
+        assertEquals(listOf(3, 3), manifest.questions.filter { it.type == QuizQuestionType.PLAYED_MORE }.map { it.variants.size })
+        assertTrue(manifest.questions.flatMap { it.variants }.all { it.clip == null })
 
         val details = assertNotNull(service.getQuiz(userId, link.quizId))
         assertEquals(StatsPeriod.Calendar(2025), details.period)
-        assertEquals(manifest.questions.map { it.correct }, details.questions.map { it.correctOption })
+        assertEquals(
+            manifest.questions.map { question -> question.variants.map { it.correct } },
+            details.questions.map { question -> question.variants.map { it.correctOption } },
+        )
+        assertEquals(
+            manifest.questions.map { question -> question.variants.map { it.options.size } },
+            details.questions.map { question -> question.variants.map { it.options.size } },
+        )
         assertEquals(QuizStatus.ACTIVE, details.summary.status)
         assertEquals(link, service.getQuizLink(userId, link.quizId))
         assertNull(service.getQuiz(UUID.randomUUID(), link.quizId))
@@ -298,10 +308,10 @@ class QuizServiceTest {
             assertContentEquals(File(directory.resolve("quizzes"), "${link.quizId}.bin").readBytes(), bytes)
 
             fun body(name: String, answers: List<Pair<Int, Int>>) =
-                """{"name":"$name","answers":[${answers.joinToString(",") { """{"option":${it.first},"ms":${it.second}}""" }}]}"""
+                """{"name":"$name","answers":[${answers.joinToString(",") { """{"variant":0,"option":${it.first},"ms":${it.second}}""" }}]}"""
 
-            val answers = questions.mapIndexed { index, question ->
-                if (index == 0) (question.correctOption + 1) % question.options.size to 1000 else question.correctOption to 0
+            val answers = questions.map { it.variants.first() }.mapIndexed { index, variant ->
+                if (index == 0) (variant.correctOption + 1) % variant.options.size to 1000 else variant.correctOption to 0
             }
             suspend fun post(sessionId: String?, text: String) = client.post(resultPath) {
                 header(HttpHeaders.Authorization, "Bearer $token")
@@ -530,6 +540,7 @@ class QuizServiceTest {
     @EnumSource(DbDialect::class)
     fun `the estimate gives the most questions and an upper bound of the bundle size`(dialect: DbDialect): Unit = runBlocking {
         setup(dialect)
+        settings.set(QuizSettings.VARIANTS_PER_QUESTION, 1)
         val all = service.estimateQuiz(QuizQuestionType.entries, 12)
         assertEquals(11, all.questionCount)
         assertEquals(all, service.estimateQuiz(QuizQuestionType.entries.reversed() + QuizQuestionType.entries, 12))
@@ -550,10 +561,18 @@ class QuizServiceTest {
         assertEquals(QuizEstimate(0, 0), service.estimateQuiz(emptyList(), 12))
         assertThrows<IllegalArgumentException> { service.estimateQuiz(QuizQuestionType.entries, 10) }
 
+        settings.set(QuizSettings.VARIANTS_PER_QUESTION, 3)
+        val varied = service.estimateQuiz(QuizQuestionType.entries, 12)
+        assertEquals(all.questionCount, varied.questionCount)
+        val variedLongerClips = service.estimateQuiz(QuizQuestionType.entries, 15).bytes - varied.bytes
+        assertTrue(variedLongerClips - clippedQuestions * 3 * 3 * clipBytesPerSecond in 0..300)
+        assertTrue(varied.bytes > clippedQuestions * 3 * 12 * clipBytesPerSecond)
+        assertEquals(small, service.estimateQuiz(textOnly, 8))
+
         val link = createQuiz()
         val built = service.listQuizzes(userId).single { it.id == link.quizId }
-        assertTrue(built.questionCount <= all.questionCount)
-        assertTrue(built.bundleSize in 1..all.bytes)
+        assertTrue(built.questionCount <= varied.questionCount)
+        assertTrue(built.bundleSize in 1..varied.bytes)
     }
 
     @Test
@@ -562,13 +581,23 @@ class QuizServiceTest {
             QuizManifestQuestion(
                 QuizQuestionType.NAME_THAT_SONG,
                 "Which song is this?",
-                "clip0",
-                listOf(QuizManifestOption("Song", "Artist", "cover0"), QuizManifestOption("Other", null, null)),
-                0,
+                listOf(
+                    QuizManifestVariant(
+                        "clip0",
+                        listOf(QuizManifestOption("Song", "Artist", "cover0"), QuizManifestOption("Other", null, null)),
+                        0,
+                    ),
+                    QuizManifestVariant(
+                        "clip1",
+                        listOf(QuizManifestOption("Third", "Artist", null), QuizManifestOption("Fourth", null, "cover0")),
+                        1,
+                    ),
+                ),
             )
         )
         val assets = listOf(
             QuizAsset("clip0", QuizBundle.MIME_CLIP, ByteArray(1234) { it.toByte() }),
+            QuizAsset("clip1", QuizBundle.MIME_CLIP, ByteArray(987) { 3 }),
             QuizAsset("cover0", QuizBundle.MIME_COVER, ByteArray(321) { 7 }),
         )
         val plaintext = QuizBundle.plaintext("Title", "Alex", 1_000_000L, 12, questions, assets)

@@ -179,5 +179,7 @@
   "serverSettings.quiz.enabled": "Allow friend quizzes",
   "serverSettings.quiz.enabled.helper": "Users can create quizzes from their listening and share them with friends",
   "serverSettings.quiz.maxActivePerUser": "Active quizzes per user",
-  "serverSettings.quiz.maxActivePerUser.helper": "How many quizzes a user can have running at the same time"
+  "serverSettings.quiz.maxActivePerUser.helper": "How many quizzes a user can have running at the same time",
+  "serverSettings.quiz.variantsPerQuestion": "Versions per question",
+  "serverSettings.quiz.variantsPerQuestion.helper": "How many versions of a question a quiz can contain. Each player gets one of them at random"
 }

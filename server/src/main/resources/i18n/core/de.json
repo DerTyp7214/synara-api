@@ -179,5 +179,7 @@
   "serverSettings.quiz.enabled": "Freundes-Quiz erlauben",
   "serverSettings.quiz.enabled.helper": "Benutzer können aus ihrem Hörverhalten Quizze erstellen und mit Freunden teilen",
   "serverSettings.quiz.maxActivePerUser": "Aktive Quizze pro Benutzer",
-  "serverSettings.quiz.maxActivePerUser.helper": "Wie viele Quizze ein Benutzer gleichzeitig laufen lassen kann"
+  "serverSettings.quiz.maxActivePerUser.helper": "Wie viele Quizze ein Benutzer gleichzeitig laufen lassen kann",
+  "serverSettings.quiz.variantsPerQuestion": "Versionen pro Frage",
+  "serverSettings.quiz.variantsPerQuestion.helper": "Wie viele Versionen einer Frage ein Quiz enthalten kann. Jeder Spieler bekommt zufällig eine davon"
 }
