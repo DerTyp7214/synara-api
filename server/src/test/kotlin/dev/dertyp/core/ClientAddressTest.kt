@@ -48,7 +48,7 @@ class ClientAddressTest {
 
         val wrongSecret = client.get("/address") {
             header(ForwardedClientAddress.ADDRESS_HEADER, FORWARDED)
-            header(ForwardedClientAddress.SECRET_HEADER, ForwardedClientAddress.secret.dropLast(1) + "0")
+            header(ForwardedClientAddress.SECRET_HEADER, ForwardedClientAddress.secret.dropLast(1) + if (ForwardedClientAddress.secret.last() == '0') "1" else "0")
         }
         assertEquals(peer, wrongSecret.bodyAsText())
 
