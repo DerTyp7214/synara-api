@@ -21,7 +21,7 @@ class ServerSettingsService(private val registry: ServerSettingsRegistry) {
     private val loadLock = Mutex()
     @Volatile
     private var loaded = false
-    private val updates = MutableSharedFlow<String>(
+    private val updates = MutableSharedFlow<Pair<String, String>>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
@@ -56,13 +56,13 @@ class ServerSettingsService(private val registry: ServerSettingsRegistry) {
             }
         }
         values[setting.key] = encoded
-        updates.emit(setting.key)
+        updates.emit(setting.key to encoded)
         return normalized
     }
 
     fun <T : Any> changes(setting: ServerSetting<T>): Flow<T> =
-        updates.onSubscription { emit(setting.key) }
-            .filter { it == setting.key }
-            .map { get(setting) }
+        updates.onSubscription { emit(setting.key to setting.encode(get(setting))) }
+            .filter { it.first == setting.key }
+            .map { setting.normalize(setting.decode(it.second) ?: setting.default) }
             .distinctUntilChanged()
 }
