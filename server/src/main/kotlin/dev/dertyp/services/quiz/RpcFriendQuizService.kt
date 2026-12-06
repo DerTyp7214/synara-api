@@ -4,7 +4,9 @@ import dev.dertyp.data.CreateQuizRequest
 import dev.dertyp.data.QuizAvailability
 import dev.dertyp.data.QuizBuildProgress
 import dev.dertyp.data.QuizDetails
+import dev.dertyp.data.QuizEstimate
 import dev.dertyp.data.QuizLink
+import dev.dertyp.data.QuizQuestionType
 import dev.dertyp.data.QuizSummary
 import dev.dertyp.data.User
 import dev.dertyp.services.IFriendQuizService
@@ -15,6 +17,9 @@ class RpcFriendQuizService(
     private val service: QuizService,
 ) : IFriendQuizService {
     override suspend fun quizAvailability(): QuizAvailability = service.availability(user.id)
+
+    override suspend fun estimateQuiz(questionTypes: List<QuizQuestionType>, clipSeconds: Int): QuizEstimate =
+        service.estimateQuiz(questionTypes, clipSeconds)
 
     override fun createQuiz(request: CreateQuizRequest): Flow<QuizBuildProgress> = service.createQuiz(user.id, request)
 

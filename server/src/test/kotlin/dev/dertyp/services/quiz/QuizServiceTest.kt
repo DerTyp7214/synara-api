@@ -48,6 +48,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -384,6 +385,7 @@ class QuizServiceTest {
                 this[QuizResultTable.rightCount] = 1
                 this[QuizResultTable.answers] = "[]"
                 this[QuizResultTable.seen] = entry.second
+                this[QuizResultTable.createdAt] = 1_000L + index
             }
         }
     }
@@ -486,5 +488,96 @@ class QuizServiceTest {
         assertEquals(0, assertNotNull(after[first.quizId]).unseenCount)
         assertEquals(3, assertNotNull(after[first.quizId]).playedCount)
         assertTrue(assertNotNull(service.getQuiz(userId, first.quizId)).results.all { it.seen })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `listing reports the top scorer, recent players, latest result and the bundle size`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        settings.set(QuizSettings.MAX_ACTIVE_PER_USER, 3)
+        val first = createQuiz()
+        val second = createQuiz()
+        addResults(first.quizId, listOf(10 to true, 80 to false, 40 to false, 80 to false))
+        val quizzes = directory.resolve("quizzes")
+
+        val listed = service.listQuizzes(userId).associateBy { it.id }
+        val played = assertNotNull(listed[first.quizId])
+        assertEquals("Player 1", played.topScorer)
+        assertEquals(listOf("Player 3", "Player 2", "Player 1"), played.recentPlayers)
+        assertEquals(QuizResultPreview("Player 3", 80, 1_003L), played.latestResult)
+        assertEquals(File(quizzes, "${first.quizId}.bin").length(), played.bundleSize)
+        assertEquals(played, assertNotNull(service.getQuiz(userId, first.quizId)).summary)
+
+        val unplayed = assertNotNull(listed[second.quizId])
+        assertNull(unplayed.topScorer)
+        assertTrue(unplayed.recentPlayers.isEmpty())
+        assertNull(unplayed.latestResult)
+        assertEquals(File(quizzes, "${second.quizId}.bin").length(), unplayed.bundleSize)
+
+        assertTrue(service.endQuiz(userId, first.quizId))
+        val ended = service.listQuizzes(userId).associateBy { it.id }
+        assertEquals(0, assertNotNull(ended[first.quizId]).bundleSize)
+        assertEquals("Player 1", assertNotNull(ended[first.quizId]).topScorer)
+        assertEquals(unplayed.bundleSize, assertNotNull(ended[second.quizId]).bundleSize)
+
+        val later = System.currentTimeMillis() + 31L * 24 * 3_600_000
+        assertEquals(unplayed.bundleSize, assertNotNull(service.getQuiz(userId, second.quizId, later)).summary.bundleSize)
+        assertEquals(1, service.removeExpiredBundles(later))
+        assertTrue(service.listQuizzes(userId, later).all { it.bundleSize == 0L })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `the estimate gives the most questions and an upper bound of the bundle size`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val all = service.estimateQuiz(QuizQuestionType.entries, 12)
+        assertEquals(11, all.questionCount)
+        assertEquals(all, service.estimateQuiz(QuizQuestionType.entries.reversed() + QuizQuestionType.entries, 12))
+        assertEquals(5, service.estimateQuiz(listOf(QuizQuestionType.SONG_OF_PERIOD, QuizQuestionType.NAME_THAT_SONG), 12).questionCount)
+
+        val clipBytesPerSecond = Transcoder.CLIP_KBPS * 1000L / 8
+        val clippedQuestions = 6
+        val longerClips = service.estimateQuiz(QuizQuestionType.entries, 15).bytes - all.bytes
+        assertTrue(longerClips - clippedQuestions * 3 * clipBytesPerSecond in 0..100)
+        assertTrue(all.bytes > clippedQuestions * 12 * clipBytesPerSecond)
+
+        val textOnly = listOf(QuizQuestionType.LISTEN_TIME_OF_DAY, QuizQuestionType.MINUTES_LISTENED)
+        val small = service.estimateQuiz(textOnly, 8)
+        assertEquals(2, small.questionCount)
+        assertTrue(small.bytes in 1..10_000)
+        assertEquals(small.bytes + 1, service.estimateQuiz(textOnly, 12).bytes)
+
+        assertEquals(QuizEstimate(0, 0), service.estimateQuiz(emptyList(), 12))
+        assertThrows<IllegalArgumentException> { service.estimateQuiz(QuizQuestionType.entries, 10) }
+
+        val link = createQuiz()
+        val built = service.listQuizzes(userId).single { it.id == link.quizId }
+        assertTrue(built.questionCount <= all.questionCount)
+        assertTrue(built.bundleSize in 1..all.bytes)
+    }
+
+    @Test
+    fun `the computed bundle size matches the written bundle`() {
+        val questions = listOf(
+            QuizManifestQuestion(
+                QuizQuestionType.NAME_THAT_SONG,
+                "Which song is this?",
+                "clip0",
+                listOf(QuizManifestOption("Song", "Artist", "cover0"), QuizManifestOption("Other", null, null)),
+                0,
+            )
+        )
+        val assets = listOf(
+            QuizAsset("clip0", QuizBundle.MIME_CLIP, ByteArray(1234) { it.toByte() }),
+            QuizAsset("cover0", QuizBundle.MIME_COVER, ByteArray(321) { 7 }),
+        )
+        val plaintext = QuizBundle.plaintext("Title", "Alex", 1_000_000L, 12, questions, assets)
+        val written = QuizBundle.write(directory, "c".repeat(32), plaintext, QuizCrypto.randomBytes(QuizCrypto.KEY_BYTES))
+
+        val computed = QuizBundle.encryptedSize(
+            "Title", "Alex", 1_000_000L, 12, questions,
+            assets.map { QuizManifestAsset(it.ref, 0, it.bytes.size.toLong(), it.mime) },
+        )
+        assertEquals(written, computed)
     }
 }

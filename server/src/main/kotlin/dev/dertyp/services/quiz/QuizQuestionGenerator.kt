@@ -25,6 +25,8 @@ data class QuizDraftQuestion(
     val correct: Int,
 )
 
+class QuizTypeShape(val maxQuestions: Int, val options: Int, val clip: Boolean, val covers: Boolean)
+
 class QuizQuestionInput(
     val stats: ListeningStats,
     val types: Set<QuizQuestionType>,
@@ -41,6 +43,7 @@ object QuizQuestionGenerator {
     const val NAME_THAT_SONG_POOL = 20
     const val PLAYED_MORE_COUNT = 2
     const val PLAYED_MORE_POOL = 30
+    const val PLAYED_MORE_OPTION_COUNT = 2
     const val DISTRACTOR_SKIP = 3
     const val DISTRACTOR_POOL = 30
     const val MIN_MINUTES = 20L
@@ -63,6 +66,16 @@ object QuizQuestionGenerator {
     }
 
     private val minuteMultipliers = listOf(0.5, 0.75, 1.25, 1.5)
+
+    fun shape(type: QuizQuestionType): QuizTypeShape = when (type) {
+        QuizQuestionType.TOP_ARTIST -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true)
+        QuizQuestionType.SONG_OF_PERIOD -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = true)
+        QuizQuestionType.NAME_THAT_SONG -> QuizTypeShape(NAME_THAT_SONG_COUNT, OPTION_COUNT, clip = true, covers = true)
+        QuizQuestionType.PLAYED_MORE -> QuizTypeShape(PLAYED_MORE_COUNT, PLAYED_MORE_OPTION_COUNT, clip = false, covers = true)
+        QuizQuestionType.LISTEN_TIME_OF_DAY -> QuizTypeShape(1, DayPart.entries.size, clip = false, covers = false)
+        QuizQuestionType.BIGGEST_DISCOVERY -> QuizTypeShape(1, OPTION_COUNT, clip = true, covers = true)
+        QuizQuestionType.MINUTES_LISTENED -> QuizTypeShape(1, OPTION_COUNT, clip = false, covers = false)
+    }
 
     fun generate(input: QuizQuestionInput): List<QuizDraftQuestion> {
         val usedClips = mutableSetOf<UUID>()

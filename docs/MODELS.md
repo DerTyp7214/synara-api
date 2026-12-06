@@ -174,10 +174,12 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [QuizBuildProgress](#devdertypdataquizbuildprogress)
 - [QuizBuildStep](#devdertypdataquizbuildstep)
 - [QuizDetails](#devdertypdataquizdetails)
+- [QuizEstimate](#devdertypdataquizestimate)
 - [QuizLink](#devdertypdataquizlink)
 - [QuizQuestion](#devdertypdataquizquestion)
 - [QuizQuestionType](#devdertypdataquizquestiontype)
 - [QuizResult](#devdertypdataquizresult)
+- [QuizResultPreview](#devdertypdataquizresultpreview)
 - [QuizStatus](#devdertypdataquizstatus)
 - [QuizSummary](#devdertypdataquizsummary)
 - [RadioChannel](#devdertypdataradiochannel)
@@ -2162,6 +2164,14 @@ A friend quiz of the user with its questions and the results of the friends who 
 | `questions` | `List`<[QuizQuestion](#devdertypdataquizquestion)> | The questions in the order they are asked. |
 | `results` | `List`<[QuizResult](#devdertypdataquizresult)> | The submitted results, newest first. |
 
+### QuizEstimate <a name="devdertypdataquizestimate"></a>
+The most questions and the largest download a friend quiz with the given settings can have. A built quiz can be smaller because kinds of questions without enough listening are left out.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `questionCount` | `Int` | The highest number of questions. |
+| `bytes` | `Long` | The largest size of the quiz download in bytes, including the audio clips and covers. |
+
 ### QuizLink <a name="devdertypdataquizlink"></a>
 The shareable link of a friend quiz together with the parts it encodes. Anyone with the link can play the quiz, so it should only be shared with friends.
 
@@ -2211,6 +2221,15 @@ A result a friend submitted after playing a quiz.
 | `seen` | `Boolean` | Whether the creator marked the result as seen. |
 | `answers` | `List`<[QuizAnswer](#devdertypdataquizanswer)> | The answers in question order. |
 
+### QuizResultPreview <a name="devdertypdataquizresultpreview"></a>
+A short view of a result a friend submitted.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `name` | `String` | The name the friend entered. |
+| `score` | `Int` | Total points. |
+| `playedAt` | `Long` | When the result was submitted (epoch milliseconds). |
+
 ### QuizStatus <a name="devdertypdataquizstatus"></a>
 Whether a friend quiz can still be played.
 
@@ -2237,6 +2256,10 @@ Overview of a friend quiz of the user.
 | `playedCount` | `Int` | Number of results friends submitted. |
 | `topScore` | `Int`? | The highest score among the results, or null if nobody played yet. |
 | `unseenCount` | `Int` | Number of results the creator has not marked as seen. |
+| `topScorer` | `String`? | The name of the friend with the highest score, or null if nobody played yet. On a tie the earliest result wins. |
+| `recentPlayers` | `List`<`String`> | The names of the friends of the last 3 results, newest first. |
+| `latestResult` | [QuizResultPreview](#devdertypdataquizresultpreview)? | The newest result, or null if nobody played yet. |
+| `bundleSize` | `Long` | Size of the stored quiz with its clips and covers in bytes, or 0 once it was deleted after the quiz ended or expired. |
 
 ### RadioChannel <a name="devdertypdataradiochannel"></a>
 An admin-curated radio station scoped to a configured set of songs, artists and albums.

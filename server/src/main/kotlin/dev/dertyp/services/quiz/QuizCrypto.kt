@@ -15,6 +15,7 @@ object QuizCrypto {
     const val ID_BYTES = 16
     const val NONCE_BYTES = 12
     const val TAG_BITS = 128
+    const val CIPHER_OVERHEAD_BYTES = NONCE_BYTES + TAG_BITS / 8
     const val SESSION_BYTES = 16
     const val ACCESS_TOKEN_BYTES = 32
     const val ACCESS_INFO = "synara-quiz-access"

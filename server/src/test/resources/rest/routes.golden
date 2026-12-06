@@ -117,6 +117,7 @@ GET /favSync/latestFavSync IFavSyncService.getLatestFavSync [q:service] JSON
 POST /favSync/insertFavSync IFavSyncService.insertFavSync [q:service b:syncedAt] JSON
 DELETE /friendQuiz/quiz/{quizId} IFriendQuizService.deleteQuiz [p:quizId] JSON
 GET /friendQuiz/availability IFriendQuizService.quizAvailability [] JSON
+GET /friendQuiz/estimate IFriendQuizService.estimateQuiz [q:questionTypes q:clipSeconds] JSON
 GET /friendQuiz/quiz/{quizId} IFriendQuizService.getQuiz [p:quizId] JSON
 GET /friendQuiz/quizLink/{quizId} IFriendQuizService.getQuizLink [p:quizId] JSON
 GET /friendQuiz/quizzes IFriendQuizService.listQuizzes [] JSON

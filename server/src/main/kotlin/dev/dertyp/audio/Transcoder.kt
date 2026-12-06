@@ -441,6 +441,7 @@ class Transcoder(private val storageService: StorageService) {
     companion object {
         private const val LOSSLESS_FLAC_FOLDER = "lossless_flac"
         const val CLIP_KBPS = 192
+        const val CLIP_CONTAINER_BYTES = 4096L
         const val CLIP_FADE_IN_MS = 300L
         const val CLIP_FADE_OUT_MS = 600L
         private val AAC_SAMPLE_RATES = setOf(16000, 22050, 24000, 32000, 44100, 48000)

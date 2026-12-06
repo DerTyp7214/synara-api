@@ -67,6 +67,7 @@ class QuizService(private val config: ServerConfig) : Service() {
         val endedAt: Long?,
         val questionCount: Int,
         val clipSeconds: Int,
+        val bundleSize: Long?,
         val keyBytes: ByteArray,
         val questions: String,
         val period: String,
@@ -83,6 +84,40 @@ class QuizService(private val config: ServerConfig) : Service() {
             else -> QuizAvailabilityStatus.AVAILABLE
         }
         return QuizAvailability(status, active, maxActive)
+    }
+
+    fun estimateQuiz(questionTypes: List<QuizQuestionType>, clipSeconds: Int): QuizEstimate {
+        require(clipSeconds in CLIP_SECONDS) { "clipSeconds must be one of $CLIP_SECONDS" }
+        val types = QuizQuestionGenerator.ORDER.filter { it in questionTypes }
+        if (types.isEmpty()) return QuizEstimate(0, 0)
+        val text = "x".repeat(QuizBundle.ESTIMATE_TEXT_LENGTH)
+        val clipBytes = clipSeconds * Transcoder.CLIP_KBPS * 1000L / 8 + Transcoder.CLIP_CONTAINER_BYTES
+        val clips = mutableListOf<QuizManifestAsset>()
+        val covers = mutableListOf<QuizManifestAsset>()
+        val questions = types.flatMap { type ->
+            val shape = QuizQuestionGenerator.shape(type)
+            List(shape.maxQuestions) {
+                val clip = if (shape.clip) QuizManifestAsset("clip${clips.size}", 0, clipBytes, QuizBundle.MIME_CLIP).also(clips::add) else null
+                val options = List(shape.options) {
+                    val cover = if (shape.covers) {
+                        QuizManifestAsset("cover${covers.size}", 0, QuizBundle.COVER_ESTIMATE_BYTES, QuizBundle.MIME_COVER).also(covers::add)
+                    } else {
+                        null
+                    }
+                    QuizManifestOption(text, text, cover?.ref)
+                }
+                QuizManifestQuestion(type, text, clip?.ref, options, shape.options - 1)
+            }
+        }
+        val bytes = QuizBundle.encryptedSize(
+            title = "x".repeat(MAX_TITLE),
+            displayName = "x".repeat(MAX_DISPLAY_NAME),
+            expiresAt = System.currentTimeMillis() + EXPIRY_DAYS.max().days.inWholeMilliseconds,
+            clipSeconds = clipSeconds,
+            questions = questions,
+            assets = clips + covers,
+        )
+        return QuizEstimate(questions.size, bytes)
     }
 
     fun createQuiz(userId: UUID, request: CreateQuizRequest): Flow<QuizBuildProgress> = channelFlow {
@@ -188,8 +223,8 @@ class QuizService(private val config: ServerConfig) : Service() {
                 .map(::quizRow)
         }
         if (rows.isEmpty()) return emptyList()
-        val counts = resultCounts(rows.map { it.id })
-        return rows.map { summary(it, counts[it.id], nowMs) }
+        val results = resultLines(rows.map { it.id })
+        return rows.map { summary(it, results[it.id].orEmpty(), nowMs) }
     }
 
     suspend fun getQuizLink(userId: UUID, hexId: String, nowMs: Long = System.currentTimeMillis()): QuizLink? {
@@ -217,13 +252,9 @@ class QuizService(private val config: ServerConfig) : Service() {
                     )
                 }
         }
-        val counts = ResultCounts(
-            played = results.size,
-            topScore = results.maxOfOrNull { it.score },
-            unseen = results.count { !it.seen },
-        )
+        val lines = results.map { ResultLine(it.name, it.score, it.playedAt, it.seen) }
         return QuizDetails(
-            summary = summary(row, counts, nowMs),
+            summary = summary(row, lines, nowMs),
             period = AppJson.decodeFromString(StatsPeriod.serializer(), row.period),
             questions = storedQuestions(row).map { QuizQuestion(it.type, it.prompt, it.options, it.correct) },
             results = results,
@@ -246,6 +277,7 @@ class QuizService(private val config: ServerConfig) : Service() {
             }
         }
         deleteBundle(row.id)
+        clearBundleSizes(listOf(row.id))
         return true
     }
 
@@ -338,7 +370,9 @@ class QuizService(private val config: ServerConfig) : Service() {
                 .where { (QuizTable.expiresAt lessEq nowMs) or QuizTable.endedAt.isNotNull() }
                 .map { it[QuizTable.id].value }
         }
-        return ids.count { deleteBundle(it) }
+        val removed = ids.count { deleteBundle(it) }
+        clearBundleSizes(ids)
+        return removed
     }
 
     suspend fun removeOrphanBundles(nowMs: Long = System.currentTimeMillis()): Int {
@@ -398,6 +432,7 @@ class QuizService(private val config: ServerConfig) : Service() {
         endedAt = row[QuizTable.endedAt],
         questionCount = row[QuizTable.questionCount],
         clipSeconds = row[QuizTable.clipSeconds],
+        bundleSize = row[QuizTable.bundleSize],
         keyBytes = row[QuizTable.keyBytes],
         questions = row[QuizTable.questions],
         period = row[QuizTable.period],
@@ -412,37 +447,53 @@ class QuizService(private val config: ServerConfig) : Service() {
         else -> QuizStatus.ACTIVE
     }
 
-    private data class ResultCounts(val played: Int, val topScore: Int?, val unseen: Int)
+    private class ResultLine(val name: String, val score: Int, val playedAt: Long, val seen: Boolean)
 
-    private suspend fun resultCounts(ids: List<UUID>): Map<UUID, ResultCounts> = dbQuery {
-        val count = QuizResultTable.id.count()
-        val top = QuizResultTable.score.max()
-        val totals = QuizResultTable.select(QuizResultTable.quiz, count, top)
+    private suspend fun resultLines(ids: List<UUID>): Map<UUID, List<ResultLine>> = dbQuery {
+        QuizResultTable.select(
+            QuizResultTable.quiz, QuizResultTable.name, QuizResultTable.score, QuizResultTable.createdAt, QuizResultTable.seen
+        )
             .where { QuizResultTable.quiz inList ids }
-            .groupBy(QuizResultTable.quiz)
-            .associate { it[QuizResultTable.quiz].value to (it[count].toInt() to it[top]) }
-        val unseen = QuizResultTable.select(QuizResultTable.quiz, count)
-            .where { QuizResultTable.quiz inList ids }
-            .andWhere { QuizResultTable.seen eq false }
-            .groupBy(QuizResultTable.quiz)
-            .associate { it[QuizResultTable.quiz].value to it[count].toInt() }
-        totals.mapValues { (id, total) -> ResultCounts(total.first, total.second, unseen[id] ?: 0) }
+            .orderBy(QuizResultTable.createdAt, SortOrder.DESC)
+            .groupBy(
+                { it[QuizResultTable.quiz].value },
+                {
+                    ResultLine(
+                        it[QuizResultTable.name], it[QuizResultTable.score], it[QuizResultTable.createdAt], it[QuizResultTable.seen]
+                    )
+                },
+            )
     }
 
-    private fun summary(row: QuizRow, counts: ResultCounts?, nowMs: Long) = QuizSummary(
-        id = QuizCrypto.idToHex(row.id),
-        title = row.title,
-        displayName = row.displayName,
-        createdAt = row.createdAt,
-        expiresAt = row.expiresAt,
-        endedAt = row.endedAt,
-        status = status(row, nowMs),
-        questionCount = row.questionCount,
-        clipSeconds = row.clipSeconds,
-        playedCount = counts?.played ?: 0,
-        topScore = counts?.topScore,
-        unseenCount = counts?.unseen ?: 0,
-    )
+    private fun summary(row: QuizRow, results: List<ResultLine>, nowMs: Long): QuizSummary {
+        val top = results.maxWithOrNull(compareBy<ResultLine> { it.score }.thenByDescending { it.playedAt })
+        return QuizSummary(
+            id = QuizCrypto.idToHex(row.id),
+            title = row.title,
+            displayName = row.displayName,
+            createdAt = row.createdAt,
+            expiresAt = row.expiresAt,
+            endedAt = row.endedAt,
+            status = status(row, nowMs),
+            questionCount = row.questionCount,
+            clipSeconds = row.clipSeconds,
+            playedCount = results.size,
+            topScore = top?.score,
+            unseenCount = results.count { !it.seen },
+            topScorer = top?.name,
+            recentPlayers = results.take(RECENT_PLAYERS).map { it.name },
+            latestResult = results.firstOrNull()?.let { QuizResultPreview(it.name, it.score, it.playedAt) },
+            bundleSize = row.bundleSize ?: 0,
+        )
+    }
+
+    private suspend fun clearBundleSizes(ids: List<UUID>) {
+        val removed = ids.filterNot { QuizBundle.file(directory, QuizCrypto.idToHex(it)).exists() }
+        if (removed.isEmpty()) return
+        dbQuery {
+            QuizTable.update({ (QuizTable.id inList removed) and QuizTable.bundleSize.isNotNull() }) { it[bundleSize] = null }
+        }
+    }
 
     private suspend fun songFiles(songIds: List<UUID>): Map<UUID, SongFile> {
         if (songIds.isEmpty()) return emptyMap()
@@ -516,6 +567,7 @@ class QuizService(private val config: ServerConfig) : Service() {
         const val MAX_RESULTS = 200L
         const val STATS_TOP_LIMIT = 50
         const val COVER_SIZE = 300
+        const val RECENT_PLAYERS = 3
         const val TIMING_TOLERANCE_MS = 2000L
         const val TEMP_EXTENSION = "tmp"
         val CLIP_SECONDS = setOf(8, 12, 15)
