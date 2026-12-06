@@ -16,7 +16,7 @@ The slot constants of `UiSlots` and the contributions shown in each, in render o
 |---|---|
 | `library` | `core.importer.entry` |
 | `settings` | `core.hue.entry`, `core.listenshare.entry`, `credentials.entry` |
-| `admin.dashboard` | `core.listenshare.admin.entry` |
+| `admin.dashboard` | `core.serversettings.admin.entry`, `core.listenshare.admin.entry` |
 | `home` | - |
 | `importer` | `gamdl.credentials` |
 | `album.detail` | - |
@@ -33,6 +33,8 @@ The slot constants of `UiSlots` and the contributions shown in each, in render o
 | `core.importer` | `PAGE` | - | `IMPORT` | Importer | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
 | `core.importer.queue` | `PAGE` | - | `IMPORT` | Queue | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
 | `core.importer.settings` | `PAGE` | - | `IMPORT` | Importer settings | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
+| `core.serversettings.admin` | `PAGE` | - | admin | Server settings | [ServerSettingsContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ServerSettingsContributions.kt) |
+| `core.serversettings.admin.entry` | `SLOT` | `admin.dashboard` | admin | Server settings | [ServerSettingsContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ServerSettingsContributions.kt) |
 | `core.cover.collection` | `SLOT` | `collection.detail` | everyone | Cover | [CoverContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/CoverContributions.kt) |
 | `core.cover.playlist` | `SLOT` | `playlist.detail` | everyone | Cover | [CoverContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/CoverContributions.kt) |
 | `core.importer.card` | `HOME_CARD` | - | `IMPORT` | Importer | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |

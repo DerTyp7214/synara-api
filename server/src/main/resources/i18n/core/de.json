@@ -166,5 +166,18 @@
   "listenShare.admin.userA": "Erster Benutzer",
   "listenShare.admin.userB": "Zweiter Benutzer",
   "listenShare.admin.userPlaceholder": "Nach einem Benutzer suchen",
-  "listenShare.admin.link": "Verbinden"
+  "listenShare.admin.link": "Verbinden",
+  "serverSettings.title": "Servereinstellungen",
+  "serverSettings.description": "Einstellungen, die für den ganzen Server gelten",
+  "serverSettings.empty": "Keine Servereinstellungen",
+  "serverSettings.empty.description": "Bisher hat keine Funktion eine Servereinstellung registriert.",
+  "serverSettings.save": "Speichern",
+  "serverSettings.saved": "Servereinstellungen gespeichert.",
+  "serverSettings.error.invalid": "Ungültiger Wert",
+  "serverSettings.error.range": "Gib eine ganze Zahl von {min} bis {max} ein",
+  "serverSettings.group.quiz": "Freundes-Quiz",
+  "serverSettings.quiz.enabled": "Freundes-Quiz erlauben",
+  "serverSettings.quiz.enabled.helper": "Benutzer können aus ihrem Hörverhalten Quizze erstellen und mit Freunden teilen",
+  "serverSettings.quiz.maxActivePerUser": "Aktive Quizze pro Benutzer",
+  "serverSettings.quiz.maxActivePerUser.helper": "Wie viele Quizze ein Benutzer gleichzeitig laufen lassen kann"
 }

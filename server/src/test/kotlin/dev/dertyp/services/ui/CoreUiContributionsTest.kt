@@ -1,6 +1,8 @@
 package dev.dertyp.services.ui
 
 import dev.dertyp.plugins.UiContribution
+import dev.dertyp.services.settings.QuizSettings
+import dev.dertyp.services.settings.ServerSettingsRegistry
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
@@ -30,6 +32,8 @@ class CoreUiContributionsTest {
             localCredentials = mockk(relaxed = true),
             serverConfig = mockk(relaxed = true),
             pluginManager = mockk(relaxed = true),
+            serverSettingsRegistry = ServerSettingsRegistry(QuizSettings.all),
+            serverSettingsService = mockk(relaxed = true),
         )
 
         contributions.register()

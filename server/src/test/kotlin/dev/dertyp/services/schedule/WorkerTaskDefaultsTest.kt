@@ -195,16 +195,24 @@ class WorkerTaskDefaultsTest {
         TriggerDefinition.AfterTask(TaskKeys.DELETE_UNREFERENCED_ARTISTS)
     )
 
+    private val quizExpiryDefault = TaskConfiguration(
+        TaskKeys.QUIZ_EXPIRY,
+        "Quiz Expiry",
+        true,
+        TriggerDefinition.Cron("15 * * * *")
+    )
+
     @Test
-    fun `generated defaults reproduce every legacy default and add the animated images task`() {
+    fun `generated defaults reproduce every legacy default and add the animated images and quiz expiry tasks`() {
         val generated = ScheduledTaskConfigurationService.DEFAULTS.associateBy { it.key }
 
-        assertEquals(legacyDefaults.size + 1, generated.size)
+        assertEquals(legacyDefaults.size + 2, generated.size)
         assertEquals(ScheduledTaskConfigurationService.DEFAULTS.size, generated.size)
         legacyDefaults.forEach { legacy ->
             assertEquals(legacy, generated[legacy.key], "Default for ${legacy.key}")
         }
         assertEquals(animatedImagesDefault, generated[TaskKeys.DELETE_UNREFERENCED_ANIMATED_IMAGES])
+        assertEquals(quizExpiryDefault, generated[TaskKeys.QUIZ_EXPIRY])
     }
 
     @Test

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS serversetting ("key" VARCHAR(255) PRIMARY KEY, "value" TEXT NOT NULL, "updatedAt" BIGINT NOT NULL);

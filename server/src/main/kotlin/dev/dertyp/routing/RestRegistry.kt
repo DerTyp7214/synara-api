@@ -19,6 +19,7 @@ import dev.dertyp.services.metadata.IMusicBrainzService
 import dev.dertyp.services.metadata.MetadataDispatcherService
 import dev.dertyp.services.metadata.RpcLinkResolverService
 import dev.dertyp.services.podcast.RpcPodcastService
+import dev.dertyp.services.quiz.RpcFriendQuizService
 import dev.dertyp.services.schedule.RpcScheduledTaskConfigurationService
 import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.subsonic.RpcSubsonicCredentialService
@@ -242,6 +243,10 @@ fun Route.registerAuthenticatedRestServices(koin: Koin) {
     registerIListeningStatsServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
         RpcListeningStatsService(user, koin.get()).withAuthorization<IListeningStatsService>(user)
+    }
+    registerIFriendQuizServiceRest(authenticated = true) {
+        val user = call.getUser() ?: throw IllegalArgumentException("No user found")
+        RpcFriendQuizService(user, koin.get()).withAuthorization<IFriendQuizService>(user)
     }
     registerIRecommendationServiceRest(authenticated = true) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")

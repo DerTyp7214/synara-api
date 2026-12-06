@@ -17,6 +17,7 @@
         {
             "id": "admin.dashboard",
             "contributions": [
+                "core.serversettings.admin.entry",
                 "core.listenshare.admin.entry"
             ]
         },
@@ -347,6 +348,117 @@
                     "spacing": "LARGE",
                     "align": "STRETCH",
                     "weights": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.serversettings.admin",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Server settings",
+            "description": "Settings that apply to the whole server",
+            "titleKey": "serverSettings.title",
+            "descriptionKey": "serverSettings.description",
+            "icon": "SETTINGS",
+            "order": 10,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": true,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.ServerSettingsAdminContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/ServerSettingsContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "form",
+                    "id": "serverSettings",
+                    "children": [
+                        {
+                            "type": "section",
+                            "children": [
+                                {
+                                    "type": "switch",
+                                    "key": "quiz.enabled",
+                                    "label": "Allow friend quizzes",
+                                    "value": true,
+                                    "helper": "Users can create quizzes from their listening and share them with friends",
+                                    "enabled": true
+                                },
+                                {
+                                    "type": "numberField",
+                                    "key": "quiz.maxActivePerUser",
+                                    "label": "Active quizzes per user",
+                                    "value": 10.0,
+                                    "min": 1.0,
+                                    "max": 50.0,
+                                    "step": 1.0,
+                                    "helper": "How many quizzes a user can have running at the same time",
+                                    "error": null,
+                                    "required": false,
+                                    "enabled": true,
+                                    "toolbar": []
+                                }
+                            ],
+                            "title": "Friend quizzes",
+                            "collapsible": false,
+                            "collapsed": false
+                        }
+                    ],
+                    "submit": {
+                        "contributionId": "core.serversettings.admin",
+                        "actionId": "save",
+                        "params": {},
+                        "formId": "serverSettings",
+                        "confirmText": null
+                    },
+                    "submitLabel": "Save",
+                    "cancelLabel": null,
+                    "actions": []
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.serversettings.admin.entry",
+            "kind": "SLOT",
+            "slot": "admin.dashboard",
+            "source": "server",
+            "title": "Server settings",
+            "description": "Settings that apply to the whole server",
+            "titleKey": "serverSettings.title",
+            "descriptionKey": "serverSettings.description",
+            "icon": "SETTINGS",
+            "order": 10,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": true,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.ServerSettingsAdminEntryContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/ServerSettingsContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "listItem",
+                    "title": "Server settings",
+                    "subtitle": "Settings that apply to the whole server",
+                    "icon": {
+                        "type": "named",
+                        "name": "SETTINGS"
+                    },
+                    "trailing": null,
+                    "action": {
+                        "type": "openPage",
+                        "pageId": "core.serversettings.admin",
+                        "params": {},
+                        "modal": false
+                    },
+                    "image": null
                 },
                 "toolbar": [],
                 "error": null

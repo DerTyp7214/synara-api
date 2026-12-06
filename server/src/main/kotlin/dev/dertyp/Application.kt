@@ -34,6 +34,9 @@ import dev.dertyp.services.release.releaseModule
 import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.schedule.ScheduledTaskConfigurationService
 import dev.dertyp.services.schedule.scheduleModule
+import dev.dertyp.services.quiz.QuizService
+import dev.dertyp.services.quiz.quizModule
+import dev.dertyp.services.settings.settingsModule
 import dev.dertyp.services.subsonic.subsonicModule
 import dev.dertyp.services.sync.syncModule
 import dev.dertyp.services.ui.CoreUiContributions
@@ -200,10 +203,12 @@ fun Application.module() {
     val logService = get<ScheduledTaskLogService>()
     val customMigrationService = get<CustomMigrationService>()
     val foreignKeyCheck = get<SqliteForeignKeyCheck>()
+    val quizService = get<QuizService>()
     ApplicationScope.scope.launch(Dispatchers.IO) {
         logService.cleanupRunningLogs()
         customMigrationService.runMigrations()
         foreignKeyCheck.run()
+        quizService.removeOrphanBundles()
     }
 
     val scheduleService = get<ScheduleService>()
@@ -273,6 +278,8 @@ fun mainModule(application: Application, environment: ApplicationEnvironment): M
         intakeModule,
         podcastModule,
         coverModule,
+        settingsModule,
+        quizModule,
         uiModule,
         scheduleModule,
         syncModule,

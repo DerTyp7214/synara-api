@@ -24,6 +24,8 @@ import dev.dertyp.services.metadata.IMusicBrainzService
 import dev.dertyp.services.metadata.MetadataDispatcherService
 import dev.dertyp.services.metadata.RpcLinkResolverService
 import dev.dertyp.services.podcast.RpcPodcastService
+import dev.dertyp.services.quiz.QuizService
+import dev.dertyp.services.quiz.RpcFriendQuizService
 import dev.dertyp.services.schedule.RpcScheduledTaskConfigurationService
 import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.schedule.ScheduledTaskConfigurationService
@@ -181,6 +183,7 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
     val listenBackupService = koin.get<ListenBackupService>()
     val scrobbleService = koin.get<ScrobbleService>()
     val listeningStatsService = koin.get<ListeningStatsService>()
+    val quizService = koin.get<QuizService>()
     val recommendationServingService = koin.get<RecommendationServingService>()
     val radioService = koin.get<RadioService>()
     val radioChannelService = koin.get<RadioChannelService>()
@@ -444,6 +447,12 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
             user,
             listeningStatsService
         ).withAuthorization<IListeningStatsService>(user).withLogging<IListeningStatsService>(call)
+    }
+    registrar.register(IFriendQuizService::class) {
+        RpcFriendQuizService(
+            user,
+            quizService
+        ).withAuthorization<IFriendQuizService>(user).withLogging<IFriendQuizService>(call)
     }
     registrar.register(IRecommendationService::class) {
         RpcRecommendationService(

@@ -23,6 +23,7 @@ Authentication, request and response bodies, `Range` requests, `HEAD`, Server-Se
 
 - every generated route from [REST_API.md](REST_API.md)
 - the hand-written `POST /authenticate`, `POST /refresh-token`, `POST /register`, `GET /userInfo`, `GET /sessions` and `DELETE /sessions/{sessionId}`
+- the public friend quiz routes `GET /quiz/{quizId}/bundle` and `POST /quiz/{quizId}/result` (see [Friend quiz routes](#friend-quiz-routes))
 - `OPTIONS` for those paths, which answers the CORS preflight
 
 Everything else answers `404` through the proxy: `/swagger`, `/api.json`, `/static`, the web UI, `/mcp`, the hand-written `/radio/**` stream routes and the Subsonic API at `/rest/**`. A path with a trailing slash is refused as it is on the server itself. A malformed request target answers `400`.
@@ -357,6 +358,19 @@ const size = Number(head.headers.get("content-length"));
 ```
 
 For actual playback the player element does the fetching and cannot carry the header — see [STREAMING_AND_PLAYBACK.md](STREAMING_AND_PLAYBACK.md).
+
+## Friend quiz routes
+
+Two hand-written routes serve friend quizzes (`IFriendQuizService`) to players without an account. They are meant to be called through the proxy by the quiz web page. `{quizId}` is the quiz id as 32 lowercase hexadecimal characters, and every request carries `Authorization: Bearer <token>`. The token is HKDF-SHA256 (RFC 5869) of the 32-byte quiz key with an empty salt, the info `synara-quiz-access` and 32 output bytes, encoded as base64url without padding.
+
+| Route | Answer |
+|---|---|
+| `GET /quiz/{quizId}/bundle` | `200` with the encrypted bundle (`application/octet-stream`, `Content-Length`) and the header `X-Quiz-Session`, a new play session that is valid for 30 minutes and one result. |
+| `POST /quiz/{quizId}/result` | Needs `X-Quiz-Session` and the JSON body `{"name": String, "answers": [{"option": Int, "ms": Int}]}` with one answer per question. `option` is `-1` when the time ran out. `200` answers `{"score": Int, "rightCount": Int, "points": [Int]}`. |
+
+An unknown, ended or expired quiz, a missing or wrong token and turned off friend quizzes all answer the same empty `404`. The result route also answers `413` for a body over 4096 bytes, `400` for a malformed result (the name trimmed to 1 to 24 characters, the wrong number of answers, an option out of range, `ms` outside 0 to the clip length), `409` when the play session is missing, expired, used or belongs to another quiz, `422` when the answers took longer than the session has lasted, and `410` once the quiz holds 200 results. Both routes answer `429` with `Retry-After` when one address sends too many requests.
+
+The bundle is a 12-byte nonce followed by the AES-256-GCM ciphertext and its 16-byte tag, without associated data, under the quiz key. The plaintext starts with the ASCII magic `SQZ1`, a big-endian 32-bit manifest length and the UTF-8 manifest JSON, followed by the assets. Asset offsets in the manifest count from the first byte after the manifest.
 
 ## Common mistakes
 

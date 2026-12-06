@@ -13,6 +13,8 @@ import dev.dertyp.services.credentials.remote.RemoteCredentialProvider
 import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.hue.HueService
 import dev.dertyp.services.jobs.JobService
+import dev.dertyp.services.settings.ServerSettingsRegistry
+import dev.dertyp.services.settings.ServerSettingsService
 import dev.dertyp.services.ui.credentialserver.CREDENTIAL_SERVER_UI_SOURCE
 import dev.dertyp.services.ui.credentialserver.CredentialServerUiContext
 
@@ -33,6 +35,8 @@ class CoreUiContributions(
     private val localCredentials: LocalCredentialStore,
     private val serverConfig: ServerConfig,
     private val pluginManager: PluginManager,
+    private val serverSettingsRegistry: ServerSettingsRegistry,
+    private val serverSettingsService: ServerSettingsService,
 ) {
     fun contributions(): List<UiContribution> = listOf(
         ImporterPageContribution(importerState, uiService),
@@ -48,6 +52,8 @@ class CoreUiContributions(
         ListenShareSettingsContribution(listenShareService),
         ListenShareAdminEntryContribution(),
         ListenShareAdminContribution(listenShareService, userService),
+        ServerSettingsAdminEntryContribution(),
+        ServerSettingsAdminContribution(serverSettingsRegistry, serverSettingsService),
     )
 
     private fun credentialContributions(): List<UiContribution> =

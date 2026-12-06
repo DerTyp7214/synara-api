@@ -76,6 +76,7 @@ class PodcastMaintenanceServiceTest : KoinTest {
             put("audio.custom", File(tempDir, "custom").absolutePath)
             put("data.images", File(tempDir, "images").absolutePath)
             put("data.animated-images", File(tempDir, "animated-images").absolutePath)
+            put("data.quizzes", File(tempDir, "quizzes").absolutePath)
             put("podcasts.library", File(tempDir, "library").absolutePath)
             put("podcasts.imports", importsDir.absolutePath)
         }

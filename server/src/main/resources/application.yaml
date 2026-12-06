@@ -62,6 +62,7 @@ podcasts:
 data:
   images: ${DATA_IMAGES_PATH:data/images}
   animated-images: ${DATA_ANIMATED_IMAGES_PATH:data/animated-images}
+  quizzes: ${DATA_QUIZZES_PATH:data/quizzes}
   cover-assets: ${DATA_COVER_ASSETS_PATH:data/cover-assets}
 covers:
   nsfwPacks: ${COVER_NSFW_PACKS_ENABLED:false}

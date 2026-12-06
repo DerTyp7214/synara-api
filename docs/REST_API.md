@@ -91,6 +91,7 @@ Nothing on this page is written by hand: every route below is derived from one f
 - [/discovery (IDiscoveryService)](#devdertypservicesidiscoveryservice)
 - [/entityChange (IEntityChangeService)](#devdertypservicesientitychangeservice)
 - [/favSync (IFavSyncService)](#devdertypservicesifavsyncservice)
+- [/friendQuiz (IFriendQuizService)](#devdertypservicesifriendquizservice)
 - [/handshake (IHandshakeService)](#devdertypservicesihandshakeservice)
 - [/hue (IHueService)](#devdertypservicesihueservice)
 - [/image (IImageService)](#devdertypservicesiimageservice)
@@ -418,6 +419,23 @@ RPC reference: [IFavSyncService](RPC_SERVICES.md#devdertypservicesifavsyncservic
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | POST | `/favSync/insertFavSync` <a name="devdertypservicesifavsyncservice-insertfavsync"></a> | `service` (query, `SyncServiceType`): The service type.<br>`syncedAt` (body, `PlatformDate`): The timestamp of synchronization. | JSON `Int` | JWT | Record a new successful synchronization timestamp. ([insertFavSync](RPC_SERVICES.md#devdertypservicesifavsyncservice)) |
 | GET | `/favSync/latestFavSync` <a name="devdertypservicesifavsyncservice-getlatestfavsync"></a> | `service` (query, `SyncServiceType`): The service type (e.g., TIDAL). | JSON [FavSync](MODELS.md#devdertypdatafavsync)? | JWT | Get the timestamp of the last successful synchronization for a specific service. ([getLatestFavSync](RPC_SERVICES.md#devdertypservicesifavsyncservice)) |
+
+### /friendQuiz — IFriendQuizService <a name="devdertypservicesifriendquizservice"></a>
+
+Friend quizzes built from the listening of the user. A quiz asks friends about the top artists, songs and listening habits of the user in a period and plays short clips of the songs. Friends open the quiz through a link in the browser without an account, and their results are stored for the user. Quizzes are private to the user who created them and stop being playable when they expire or are ended.
+
+RPC reference: [IFriendQuizService](RPC_SERVICES.md#devdertypservicesifriendquizservice)
+
+| Method | Path | Parameters | Response | Auth | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| GET | `/friendQuiz/availability` <a name="devdertypservicesifriendquizservice-quizavailability"></a> | - | JSON [QuizAvailability](MODELS.md#devdertypdataquizavailability) | JWT | Tell whether the user can create a new quiz right now, together with the number of active quizzes and the limit. ([quizAvailability](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| POST | `/friendQuiz/endQuiz/{quizId}` <a name="devdertypservicesifriendquizservice-endquiz"></a> | `quizId` (path, `String`): The id of the quiz as 32 lowercase hexadecimal characters. | JSON `Boolean` | JWT | End a quiz before it expires. Friends can no longer play it, while its questions and results stay readable. Returns false if the quiz does not exist or belongs to another user. ([endQuiz](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| POST | `/friendQuiz/markResultsSeen/{quizId}` <a name="devdertypservicesifriendquizservice-markresultsseen"></a> | `quizId` (path, `String`): The id of the quiz as 32 lowercase hexadecimal characters. | JSON `Boolean` | JWT | Mark every result of a quiz as seen. Returns false if the quiz does not exist or belongs to another user. ([markResultsSeen](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| POST | `/friendQuiz/quiz` <a name="devdertypservicesifriendquizservice-createquiz"></a> | `request` (body, [CreateQuizRequest](MODELS.md#devdertypdatacreatequizrequest)): The settings of the new quiz. | SSE [QuizBuildProgress](MODELS.md#devdertypdataquizbuildprogress) | JWT | Build a new quiz and report the progress of each step. The last update has the step SAVED and carries the link to share. If no quiz can be created, the call fails with an IllegalStateException whose message is the QuizAvailabilityStatus that blocks it, or NOT_ENOUGH_LISTENING when the period holds too little listening for at least 5 questions. Invalid settings fail with an IllegalArgumentException. ([createQuiz](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| DELETE | `/friendQuiz/quiz/{quizId}` <a name="devdertypservicesifriendquizservice-deletequiz"></a> | `quizId` (path, `String`): The id of the quiz as 32 lowercase hexadecimal characters. | JSON `Boolean` | JWT | Delete a quiz together with all its results. Returns false if the quiz does not exist or belongs to another user. ([deleteQuiz](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| GET | `/friendQuiz/quiz/{quizId}` <a name="devdertypservicesifriendquizservice-getquiz"></a> | `quizId` (path, `String`): The id of the quiz as 32 lowercase hexadecimal characters. | JSON [QuizDetails](MODELS.md#devdertypdataquizdetails)? | JWT | Read a quiz with its questions and the results of the friends who played it. Returns null if the quiz does not exist or belongs to another user. ([getQuiz](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| GET | `/friendQuiz/quizLink/{quizId}` <a name="devdertypservicesifriendquizservice-getquizlink"></a> | `quizId` (path, `String`): The id of the quiz as 32 lowercase hexadecimal characters. | JSON [QuizLink](MODELS.md#devdertypdataquizlink)? | JWT | Read the shareable link of a quiz. Returns null if the quiz does not exist, belongs to another user or can no longer be played. ([getQuizLink](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
+| GET | `/friendQuiz/quizzes` <a name="devdertypservicesifriendquizservice-listquizzes"></a> | - | JSON `List`&lt;[QuizSummary](MODELS.md#devdertypdataquizsummary)&gt; | JWT | Read every quiz of the user, newest first, including ended and expired ones. ([listQuizzes](RPC_SERVICES.md#devdertypservicesifriendquizservice)) |
 
 ### /handshake — IHandshakeService <a name="devdertypservicesihandshakeservice"></a>
 

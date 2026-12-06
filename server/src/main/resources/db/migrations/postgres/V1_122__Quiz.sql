@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS quiz (id uuid PRIMARY KEY, "user" uuid NOT NULL, title VARCHAR(100) NOT NULL, "displayName" VARCHAR(50) NOT NULL, "createdAt" BIGINT NOT NULL, "expiresAt" BIGINT NOT NULL, "endedAt" BIGINT NULL, "questionCount" INT NOT NULL, "clipSeconds" INT NOT NULL, "bundleSize" BIGINT NULL, "keyBytes" bytea NOT NULL, questions TEXT NOT NULL, period TEXT NOT NULL, CONSTRAINT fk_quiz_user__id FOREIGN KEY ("user") REFERENCES "user"(id) ON DELETE CASCADE ON UPDATE RESTRICT);
+CREATE INDEX quiz_user_createdat ON quiz ("user", "createdAt");
+CREATE INDEX quiz_expiresat ON quiz ("expiresAt");
+CREATE TABLE IF NOT EXISTS quiz_result (id uuid PRIMARY KEY, quiz uuid NOT NULL, "name" VARCHAR(24) NOT NULL, score INT NOT NULL, "rightCount" INT NOT NULL, answers TEXT NOT NULL, "createdAt" BIGINT NOT NULL, seen BOOLEAN DEFAULT FALSE NOT NULL, CONSTRAINT fk_quiz_result_quiz__id FOREIGN KEY (quiz) REFERENCES quiz(id) ON DELETE CASCADE ON UPDATE RESTRICT);
+CREATE INDEX quiz_result_quiz_createdat ON quiz_result (quiz, "createdAt");

@@ -24,6 +24,7 @@ Models: [MODELS.md](MODELS.md) · REST routes: [REST_API.md](REST_API.md) · Per
 - [IDiscoveryService](#devdertypservicesidiscoveryservice)
 - [IEntityChangeService](#devdertypservicesientitychangeservice)
 - [IFavSyncService](#devdertypservicesifavsyncservice)
+- [IFriendQuizService](#devdertypservicesifriendquizservice)
 - [IHandshakeService](#devdertypservicesihandshakeservice)
 - [IHueService](#devdertypservicesihueservice)
 - [IImageService](#devdertypservicesiimageservice)
@@ -296,6 +297,20 @@ Tracks the history of favorite synchronization tasks.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `getLatestFavSync` <a name="devdertypservicesifavsyncservice-getlatestfavsync"></a> | `service` (`SyncServiceType`): The service type (e.g., TIDAL). | [FavSync](MODELS.md#devdertypdatafavsync)? | - |  | Get the timestamp of the last successful synchronization for a specific service. |
 | `insertFavSync` <a name="devdertypservicesifavsyncservice-insertfavsync"></a> | `service` (`SyncServiceType`): The service type.<br>`syncedAt` (`PlatformDate`): The timestamp of synchronization. | `Int` | - |  | Record a new successful synchronization timestamp. |
+
+### IFriendQuizService <a name="devdertypservicesifriendquizservice"></a>
+Friend quizzes built from the listening of the user. A quiz asks friends about the top artists, songs and listening habits of the user in a period and plays short clips of the songs. Friends open the quiz through a link in the browser without an account, and their results are stored for the user. Quizzes are private to the user who created them and stop being playable when they expire or are ended.
+
+| Function | Parameters | Returns | Permissions | Errors | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `quizAvailability` <a name="devdertypservicesifriendquizservice-quizavailability"></a> | - | [QuizAvailability](MODELS.md#devdertypdataquizavailability) | - |  | Tell whether the user can create a new quiz right now, together with the number of active quizzes and the limit. |
+| `createQuiz` <a name="devdertypservicesifriendquizservice-createquiz"></a> | `request` ([CreateQuizRequest](MODELS.md#devdertypdatacreatequizrequest)): The settings of the new quiz. | `Flow`<[QuizBuildProgress](MODELS.md#devdertypdataquizbuildprogress)> | - | IllegalStateException, IllegalArgumentException | Build a new quiz and report the progress of each step. The last update has the step SAVED and carries the link to share. If no quiz can be created, the call fails with an IllegalStateException whose message is the QuizAvailabilityStatus that blocks it, or NOT_ENOUGH_LISTENING when the period holds too little listening for at least 5 questions. Invalid settings fail with an IllegalArgumentException. |
+| `listQuizzes` <a name="devdertypservicesifriendquizservice-listquizzes"></a> | - | `List`<[QuizSummary](MODELS.md#devdertypdataquizsummary)> | - |  | Read every quiz of the user, newest first, including ended and expired ones. |
+| `getQuizLink` <a name="devdertypservicesifriendquizservice-getquizlink"></a> | `quizId` (`String`): The id of the quiz as 32 lowercase hexadecimal characters. | [QuizLink](MODELS.md#devdertypdataquizlink)? | - |  | Read the shareable link of a quiz. Returns null if the quiz does not exist, belongs to another user or can no longer be played. |
+| `getQuiz` <a name="devdertypservicesifriendquizservice-getquiz"></a> | `quizId` (`String`): The id of the quiz as 32 lowercase hexadecimal characters. | [QuizDetails](MODELS.md#devdertypdataquizdetails)? | - |  | Read a quiz with its questions and the results of the friends who played it. Returns null if the quiz does not exist or belongs to another user. |
+| `markResultsSeen` <a name="devdertypservicesifriendquizservice-markresultsseen"></a> | `quizId` (`String`): The id of the quiz as 32 lowercase hexadecimal characters. | `Boolean` | - |  | Mark every result of a quiz as seen. Returns false if the quiz does not exist or belongs to another user. |
+| `endQuiz` <a name="devdertypservicesifriendquizservice-endquiz"></a> | `quizId` (`String`): The id of the quiz as 32 lowercase hexadecimal characters. | `Boolean` | - |  | End a quiz before it expires. Friends can no longer play it, while its questions and results stay readable. Returns false if the quiz does not exist or belongs to another user. |
+| `deleteQuiz` <a name="devdertypservicesifriendquizservice-deletequiz"></a> | `quizId` (`String`): The id of the quiz as 32 lowercase hexadecimal characters. | `Boolean` | - |  | Delete a quiz together with all its results. Returns false if the quiz does not exist or belongs to another user. |
 
 ### IHandshakeService <a name="devdertypservicesihandshakeservice"></a>
 Service for server reachability and handshake testing.

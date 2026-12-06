@@ -8,9 +8,11 @@ import dev.dertyp.data.ApiVersion
 import dev.dertyp.ui.UiSchemaVersion
 import dev.dertyp.plugins.RedisCacheProvider
 import dev.dertyp.plugins.redisCache
+import dev.dertyp.routing.QuizPublicRoutes
 import dev.dertyp.services.JwtService
 import dev.dertyp.services.RedisSearchService
 import dev.dertyp.services.ServiceLifecycle
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.plugins.cors.routing.*
 import org.koin.ktor.ext.getKoin
@@ -22,6 +24,9 @@ fun Application.configureHTTP() {
         anyHeader(true)
         allowHeader(ApiVersion.HEADER)
         allowHeader(UiSchemaVersion.HEADER)
+        allowHeader(QuizPublicRoutes.SESSION_HEADER)
+        exposeHeader(QuizPublicRoutes.SESSION_HEADER)
+        exposeHeader(HttpHeaders.RetryAfter)
         anyMethod()
         anyHost()
     }

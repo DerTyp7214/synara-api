@@ -186,6 +186,10 @@ tasks.register("generateEnvDocs") {
                 "desc" to "Path for cached animated covers.",
                 "cat" to "Storage & Paths"
             ),
+            "DATA_QUIZZES_PATH" to mapOf(
+                "desc" to "Path for the encrypted bundles of friend quizzes.",
+                "cat" to "Storage & Paths"
+            ),
             "DATA_COVER_ASSETS_PATH" to mapOf(
                 "desc" to "Path containing cover asset packs (one directory with pack.json per pack).",
                 "cat" to "Storage & Paths"

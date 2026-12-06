@@ -1,10 +1,13 @@
 package dev.dertyp.services
 
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.routing.QuizPublicRoutes
+import dev.dertyp.routing.quizPublicRoutes
 import dev.dertyp.routing.rest.GeneratedRestRoutes
 import dev.dertyp.routing.rest.RestGoldenSupport
 import dev.dertyp.routing.rest.RestResponseKind
 import dev.dertyp.routing.rest.RestRouteInfo
+import dev.dertyp.services.quiz.QuizService
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.ktor.client.request.request
 import io.ktor.http.HttpMethod
@@ -16,11 +19,13 @@ import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class ReverseProxyRouteAllowlistTest {
     private val parameter = Regex("""\{[^}]*}""")
@@ -80,7 +85,11 @@ class ReverseProxyRouteAllowlistTest {
     @Test
     fun `manifest templates only use literal and plain parameter segments`() {
         val plainParameter = Regex("""\{[A-Za-z0-9_]+}""")
-        val other = (GeneratedRestRoutes.manifest.map { it.canonicalPath } + JwtService.HTTP_ROUTES.map { it.second })
+        val other = (
+            GeneratedRestRoutes.manifest.map { it.canonicalPath } +
+                JwtService.HTTP_ROUTES.map { it.second } +
+                QuizPublicRoutes.HTTP_ROUTES.map { it.second }
+            )
             .filter { path ->
                 path.split('/').any { ('{' in it || '}' in it || '*' in it) && !plainParameter.matches(it) }
             }
@@ -107,7 +116,11 @@ class ReverseProxyRouteAllowlistTest {
 
     @Test
     fun `OPTIONS is allowed on listed paths only`() {
-        val refused = (GeneratedRestRoutes.manifest.map { it.canonicalPath } + JwtService.HTTP_ROUTES.map { it.second })
+        val refused = (
+            GeneratedRestRoutes.manifest.map { it.canonicalPath } +
+                JwtService.HTTP_ROUTES.map { it.second } +
+                QuizPublicRoutes.HTTP_ROUTES.map { it.second }
+            )
             .filterNot { ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Options, sample(it)) }
         assertEquals(emptyList(), refused)
 
@@ -160,6 +173,71 @@ class ReverseProxyRouteAllowlistTest {
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/userInfo"))
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Delete, "/sessions"))
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/sessions/abc"))
+    }
+
+    @Test
+    fun `the quiz routes are allowed under their methods only`() {
+        val quizId = "00112233445566778899aabbccddeeff"
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/bundle"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/quiz/$quizId/result"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Options, "/quiz/$quizId/bundle"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Options, "/quiz/$quizId/result"))
+
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/quiz/$quizId/bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Head, "/quiz/$quizId/bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Delete, "/quiz/$quizId/bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/result"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Put, "/quiz/$quizId/result"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/bundle/extra"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/bundle/"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/../bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/a/b/bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/other"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/Quiz/$quizId/bundle"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Options, "/quiz/$quizId/other"))
+    }
+
+    @Test
+    fun `the quiz route allowlist agrees with the routing of the server`() {
+        val quizService = mockk<QuizService>()
+        every { quizService.throttle(any(), any()) } returns 1.seconds
+        testApplication {
+            environment { config = MapApplicationConfig() }
+            application {
+                install(OpenApi)
+                routing { quizPublicRoutes(quizService) }
+                assertEquals(
+                    QuizPublicRoutes.HTTP_ROUTES.map { (method, path) -> method.value to path }.toSet(),
+                    RestGoldenSupport.collectLeaves(plugin(RoutingRoot)),
+                )
+            }
+            startApplication()
+            val unrouted = setOf(HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed)
+            val quizId = "00112233445566778899aabbccddeeff"
+            val probes = listOf(
+                HttpMethod.Get to "/quiz/$quizId/bundle",
+                HttpMethod.Get to "/quiz/$quizId/bundle/",
+                HttpMethod.Post to "/quiz/$quizId/bundle",
+                HttpMethod.Head to "/quiz/$quizId/bundle",
+                HttpMethod.Post to "/quiz/$quizId/result",
+                HttpMethod.Post to "/quiz/$quizId/result/",
+                HttpMethod.Get to "/quiz/$quizId/result",
+                HttpMethod.Get to "/quiz/a%2Fb/bundle",
+                HttpMethod.Get to "/quiz/a/b/bundle",
+                HttpMethod.Get to "/quiz/$quizId",
+                HttpMethod.Get to "/Quiz/$quizId/bundle",
+            )
+            probes.forEach { (probeMethod, path) ->
+                val status = client.request(path) { method = probeMethod }.status
+                assertEquals(
+                    status !in unrouted,
+                    ReverseProxyRouteAllowlist.isAllowed(probeMethod, path),
+                    "${probeMethod.value} $path answered $status"
+                )
+            }
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.dertyp.services
 
+import dev.dertyp.routing.QuizPublicRoutes
 import dev.dertyp.routing.rest.GeneratedRestRoutes
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLDecodeException
@@ -11,7 +12,8 @@ object ReverseProxyRouteAllowlist {
     private val templatesByMethod: Map<String, Map<Int, List<List<String?>>>> by lazy {
         val generated = GeneratedRestRoutes.manifest.map { it.method to it.canonicalPath }
         val handWritten = JwtService.HTTP_ROUTES.map { (method, path) -> method.value to path }
-        (generated + handWritten)
+        val quiz = QuizPublicRoutes.HTTP_ROUTES.map { (method, path) -> method.value to path }
+        (generated + handWritten + quiz)
             .groupBy({ it.first }, { templateOf(it.second) })
             .mapValues { (_, templates) -> templates.filterNotNull().distinct().groupBy { it.size } }
     }

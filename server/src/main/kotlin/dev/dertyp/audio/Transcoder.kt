@@ -22,6 +22,7 @@ import org.bytedeco.javacv.FrameGrabber
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.FloatBuffer
 import java.nio.file.Files
 import java.nio.file.Paths
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -214,6 +215,87 @@ class Transcoder(private val storageService: StorageService) {
         }
     }
 
+    suspend fun transcodeClip(
+        source: File,
+        startMs: Long,
+        durationMs: Long,
+        targetKbps: Int = CLIP_KBPS,
+    ): ByteArray = withContext(Dispatchers.IO) {
+        if (!source.isFile) throw FileNotFoundException("Input file not found: ${source.absolutePath}")
+        if (!source.canRead()) throw IOException("Input file is not readable: ${source.absolutePath}")
+        require(durationMs > 0) { "Clip duration must be positive" }
+
+        avutil.av_log_set_level(avutil.AV_LOG_ERROR)
+
+        val workDir = Files.createTempDirectory("quiz_clip_").toFile().apply { deleteOnExitRecursive() }
+        val workFile = workDir.resolve("clip.m4a")
+        val grabber = FFmpegFrameGrabber(source.absolutePath)
+        grabber.sampleMode = FrameGrabber.SampleMode.FLOAT
+        try {
+            grabber.start()
+            val channels = grabber.audioChannels
+            if (channels <= 0) {
+                throw IllegalStateException("Invalid audio channels: $channels for file ${source.absolutePath}")
+            }
+            val inputRate = grabber.sampleRate
+            if (startMs > 0) grabber.setTimestamp(startMs * 1000)
+
+            val recorder = FFmpegFrameRecorder(workFile.absolutePath, minOf(channels, 2))
+            try {
+                recorder.imageWidth = 0
+                recorder.imageHeight = 0
+                recorder.videoCodec = avcodec.AV_CODEC_ID_NONE
+                recorder.audioCodec = avcodec.AV_CODEC_ID_AAC
+                recorder.format = "mp4"
+                recorder.sampleFormat = avutil.AV_SAMPLE_FMT_FLTP
+                recorder.sampleRate = aacSampleRate(inputRate)
+                recorder.audioBitrate = targetKbps * 1000
+                recorder.frameRate = 1.0
+                recorder.setOption("movflags", "+faststart")
+                recorder.start()
+
+                val total = durationMs * inputRate / 1000
+                val fadeIn = CLIP_FADE_IN_MS * inputRate / 1000
+                val fadeOut = CLIP_FADE_OUT_MS * inputRate / 1000
+                var written = 0L
+                while (written < total) {
+                    val frame = grabber.grabSamples() ?: break
+                    val buffers = frame.samples?.map {
+                        it as? FloatBuffer ?: throw IllegalStateException("Unexpected sample buffer ${it::class.simpleName}")
+                    } ?: continue
+                    if (buffers.isEmpty()) continue
+                    val stride = if (buffers.size > 1) 1 else maxOf(frame.audioChannels, 1)
+                    val available = (buffers[0].limit() - buffers[0].position()) / stride
+                    val take = minOf(available.toLong(), total - written).toInt()
+                    if (take <= 0) continue
+                    for (i in 0 until take) {
+                        val gain = fadeGain(written + i, total, fadeIn, fadeOut)
+                        if (gain >= 1f) continue
+                        buffers.forEach { buffer ->
+                            val base = buffer.position() + i * stride
+                            for (c in 0 until stride) buffer.put(base + c, buffer.get(base + c) * gain)
+                        }
+                    }
+                    buffers.forEach { it.limit(it.position() + take * stride) }
+                    recorder.record(frame)
+                    written += take
+                }
+                recorder.stop()
+            } finally {
+                recorder.release()
+            }
+            workFile.readBytes()
+        } finally {
+            try {
+                grabber.stop()
+            } catch (_: Throwable) {
+            }
+            grabber.release()
+            workFile.delete()
+            workDir.delete()
+        }
+    }
+
     suspend fun convertLossless(input: File, output: File, target: LosslessFormat): Unit = withContext(Dispatchers.IO) {
         if (!input.exists()) throw FileNotFoundException("Input file not found: ${input.absolutePath}")
         if (input.isDirectory) throw IOException("Input file is a directory: ${input.absolutePath}")
@@ -358,6 +440,22 @@ class Transcoder(private val storageService: StorageService) {
 
     companion object {
         private const val LOSSLESS_FLAC_FOLDER = "lossless_flac"
+        const val CLIP_KBPS = 192
+        const val CLIP_FADE_IN_MS = 300L
+        const val CLIP_FADE_OUT_MS = 600L
+        private val AAC_SAMPLE_RATES = setOf(16000, 22050, 24000, 32000, 44100, 48000)
+
+        internal fun aacSampleRate(rate: Int): Int = when {
+            rate in AAC_SAMPLE_RATES -> rate
+            rate % 44100 == 0 -> 44100
+            else -> 48000
+        }
+
+        internal fun fadeGain(index: Long, total: Long, fadeIn: Long, fadeOut: Long): Float {
+            val gainIn = if (fadeIn > 0) index.toFloat() / fadeIn else 1f
+            val gainOut = if (fadeOut > 0) (total - index).toFloat() / fadeOut else 1f
+            return minOf(1f, gainIn, gainOut).coerceAtLeast(0f)
+        }
 
         internal fun closestSampleRate(rate: Int): Int {
             val supported = listOf(8000, 12000, 16000, 24000, 48000)

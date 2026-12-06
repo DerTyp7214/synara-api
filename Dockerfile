@@ -113,6 +113,7 @@ ENV AUDIO_CUSTOM_PATH="/data/Synara/custom"
 ENV PODCASTS_LIBRARY_PATH="/data/Synara/podcasts/library"
 ENV PODCASTS_IMPORTS_PATH="/data/Synara/podcasts/imports"
 ENV DATA_IMAGES_PATH="/data/Tidal/Images"
+ENV DATA_QUIZZES_PATH="/data/Synara/Quizzes"
 ENV DATA_COVER_ASSETS_PATH="/app/cover-assets"
 ENV ACOUSTID_API_KEY="Y2A24vXli6"
 

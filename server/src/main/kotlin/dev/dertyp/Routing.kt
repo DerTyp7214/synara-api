@@ -12,6 +12,7 @@ import dev.dertyp.serializers.AppCbor
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.HandshakeService
 import dev.dertyp.services.JwtService
+import dev.dertyp.services.quiz.QuizService
 import dev.dertyp.services.sync.syncCallbackRoute
 import dev.hayden.KHealth
 import io.github.smiley4.ktoropenapi.OpenApi
@@ -159,6 +160,8 @@ fun Application.configureRouting() {
         }
 
         jwtService.authenticate(this)
+
+        quizPublicRoutes(get<QuizService>())
 
         radioRouting()
 

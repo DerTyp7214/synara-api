@@ -59,6 +59,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [CoverStyle](#devdertypdatacoverstyle)
 - [CoverTarget](#devdertypdatacovertarget)
 - [CoverTargetType](#devdertypdatacovertargettype)
+- [CreateQuizRequest](#devdertypdatacreatequizrequest)
 - [CustomMetadata](#devdertypdatacustommetadata)
 - [DayStats](#devdertypdatadaystats)
 - [Discoveries](#devdertypdatadiscoveries)
@@ -167,6 +168,18 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [QueueWriteResult](#devdertypdataqueuewriteresult)
 - [dev.dertyp.data.QueueWriteResult.Conflict](#devdertypdataqueuewriteresultconflict)
 - [dev.dertyp.data.QueueWriteResult.Ok](#devdertypdataqueuewriteresultok)
+- [QuizAnswer](#devdertypdataquizanswer)
+- [QuizAvailability](#devdertypdataquizavailability)
+- [QuizAvailabilityStatus](#devdertypdataquizavailabilitystatus)
+- [QuizBuildProgress](#devdertypdataquizbuildprogress)
+- [QuizBuildStep](#devdertypdataquizbuildstep)
+- [QuizDetails](#devdertypdataquizdetails)
+- [QuizLink](#devdertypdataquizlink)
+- [QuizQuestion](#devdertypdataquizquestion)
+- [QuizQuestionType](#devdertypdataquizquestiontype)
+- [QuizResult](#devdertypdataquizresult)
+- [QuizStatus](#devdertypdataquizstatus)
+- [QuizSummary](#devdertypdataquizsummary)
 - [RadioChannel](#devdertypdataradiochannel)
 - [RadioChannelItemType](#devdertypdataradiochannelitemtype)
 - [RadioChannelSearchResults](#devdertypdataradiochannelsearchresults)
@@ -937,6 +950,19 @@ The kind of entity a generated cover belongs to.
 | :--- | :--- |
 | `PLAYLIST` | A user playlist. |
 | `COLLECTION` | A media collection. |
+
+### CreateQuizRequest <a name="devdertypdatacreatequizrequest"></a>
+The settings of a new friend quiz.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `title` | `String` | Title shown to the friends who play the quiz, 1 to 100 characters. |
+| `displayName` | `String` | The name of the creator as the friends see it, 1 to 50 characters. |
+| `period` | [StatsPeriod](#devdertypdatastatsperiod) | The listening period the questions are about. |
+| `timezone` | `String` | IANA timezone for period boundaries and the time of day, e.g. Europe/Berlin. Invalid or blank falls back to UTC. |
+| `questionTypes` | `List`<[QuizQuestionType](#devdertypdataquizquestiontype)> | The kinds of questions to include. Kinds without enough listening in the period are left out. |
+| `clipSeconds` | `Int` | Length of each audio clip in seconds, one of 8, 12 or 15. It is also the time limit per question. |
+| `expiryDays` | `Int` | Number of days the quiz stays playable, one of 7, 30 or 90. |
 
 ### CustomMetadata <a name="devdertypdatacustommetadata"></a>
 Manually provided metadata for custom audio uploads.
@@ -2076,6 +2102,141 @@ The write was applied and the queue advanced to a new version.
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `info` | [QueueInfo](#devdertypdataqueueinfo) | The queue metadata after the write. |
+
+### QuizAnswer <a name="devdertypdataquizanswer"></a>
+The answer of a friend to a single question.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `option` | `Int` | Index of the picked option, or -1 if the time ran out. |
+| `ms` | `Long` | Milliseconds the friend took to answer. |
+| `points` | `Int` | Points awarded for the answer. |
+
+### QuizAvailability <a name="devdertypdataquizavailability"></a>
+Whether the user can create a friend quiz, together with the number of active quizzes and the limit.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `status` | [QuizAvailabilityStatus](#devdertypdataquizavailabilitystatus) | Whether a new quiz can be created, or the reason it cannot. |
+| `activeCount` | `Int` | Number of quizzes of the user that are neither ended nor expired. |
+| `maxActive` | `Int` | Maximum number of active quizzes a user may have at the same time. |
+
+### QuizAvailabilityStatus <a name="devdertypdataquizavailabilitystatus"></a>
+Whether the user can create a new friend quiz right now.
+
+| Value | Description |
+| :--- | :--- |
+| `AVAILABLE` | A new quiz can be created. |
+| `DISABLED` | An administrator turned friend quizzes off on this server. |
+| `NO_PROXY` | The server is not connected to a reverse proxy, so friends cannot reach a quiz. |
+| `PROXY_NOT_TLS` | The reverse proxy does not use TLS, so the quiz web page cannot reach it. |
+| `LIMIT_REACHED` | The user already has the maximum number of active quizzes. |
+
+### QuizBuildProgress <a name="devdertypdataquizbuildprogress"></a>
+Progress of building a friend quiz. The last update has the step SAVED and carries the link.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `step` | [QuizBuildStep](#devdertypdataquizbuildstep) | The step that is running. |
+| `current` | `Int` | Number of finished items within the step, e.g. cut clips. |
+| `total` | `Int` | Total number of items within the step, or 0 if the step has no countable items. |
+| `link` | [QuizLink](#devdertypdataquizlink)? | The link to share, set only when the step is SAVED. |
+
+### QuizBuildStep <a name="devdertypdataquizbuildstep"></a>
+The steps of building a friend quiz, in the order they run.
+
+| Value | Description |
+| :--- | :--- |
+| `PICKING_QUESTIONS` | Choosing the questions and their answer options. |
+| `CUTTING_CLIPS` | Cutting the audio clips. Progress counts the finished clips. |
+| `ENCRYPTING` | Encrypting the quiz. |
+| `SAVED` | The quiz is stored and the link is ready. |
+
+### QuizDetails <a name="devdertypdataquizdetails"></a>
+A friend quiz of the user with its questions and the results of the friends who played it.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `summary` | [QuizSummary](#devdertypdataquizsummary) | Overview of the quiz. |
+| `period` | [StatsPeriod](#devdertypdatastatsperiod) | The listening period the questions are about. |
+| `questions` | `List`<[QuizQuestion](#devdertypdataquizquestion)> | The questions in the order they are asked. |
+| `results` | `List`<[QuizResult](#devdertypdataquizresult)> | The submitted results, newest first. |
+
+### QuizLink <a name="devdertypdataquizlink"></a>
+The shareable link of a friend quiz together with the parts it encodes. Anyone with the link can play the quiz, so it should only be shared with friends.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `url` | `String` | The full link that opens the quiz web page. |
+| `proxyHost` | `String` | Host name of the reverse proxy the friends connect to. |
+| `proxyPort` | `Int` | Port of the reverse proxy. |
+| `tls` | `Boolean` | Whether the reverse proxy is reached over TLS. |
+| `instanceId` | `String` | The id of this server at the reverse proxy. |
+| `quizId` | `String` | The id of the quiz as 32 lowercase hexadecimal characters. |
+| `key` | `String` | The key that unlocks the quiz, as base64url without padding. |
+
+### QuizQuestion <a name="devdertypdataquizquestion"></a>
+A question of a friend quiz as the creator sees it.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `type` | [QuizQuestionType](#devdertypdataquizquestiontype) | The kind of question. |
+| `prompt` | `String` | The question text shown to the friends. |
+| `options` | `List`<`String`> | The answer options in the order the friends see them. |
+| `correctOption` | `Int` | Index of the correct option. |
+
+### QuizQuestionType <a name="devdertypdataquizquestiontype"></a>
+The kinds of questions a friend quiz can ask about the listening of its creator.
+
+| Value | Description |
+| :--- | :--- |
+| `TOP_ARTIST` | Which artist was listened to the most in the period. |
+| `SONG_OF_PERIOD` | Which song was listened to the most in the period. |
+| `NAME_THAT_SONG` | Name the song from a short audio clip. |
+| `PLAYED_MORE` | Which of two songs or artists was listened to more. |
+| `LISTEN_TIME_OF_DAY` | At which time of day most listening happened. |
+| `BIGGEST_DISCOVERY` | Which artist first heard in the period was listened to the most. |
+| `MINUTES_LISTENED` | Roughly how many minutes were listened in the period. |
+
+### QuizResult <a name="devdertypdataquizresult"></a>
+A result a friend submitted after playing a quiz.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `PlatformUUID` | The id of the result. |
+| `name` | `String` | The name the friend entered. |
+| `score` | `Int` | Total points. |
+| `rightCount` | `Int` | Number of correctly answered questions. |
+| `playedAt` | `Long` | When the result was submitted (epoch milliseconds). |
+| `seen` | `Boolean` | Whether the creator marked the result as seen. |
+| `answers` | `List`<[QuizAnswer](#devdertypdataquizanswer)> | The answers in question order. |
+
+### QuizStatus <a name="devdertypdataquizstatus"></a>
+Whether a friend quiz can still be played.
+
+| Value | Description |
+| :--- | :--- |
+| `ACTIVE` | Friends can play the quiz. |
+| `ENDED` | The creator ended the quiz before it expired. |
+| `EXPIRED` | The quiz passed its expiry date. |
+
+### QuizSummary <a name="devdertypdataquizsummary"></a>
+Overview of a friend quiz of the user.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `String` | The id of the quiz as 32 lowercase hexadecimal characters. |
+| `title` | `String` | Title shown to the friends. |
+| `displayName` | `String` | The name of the creator as the friends see it. |
+| `createdAt` | `Long` | When the quiz was created (epoch milliseconds). |
+| `expiresAt` | `Long` | When the quiz stops being playable (epoch milliseconds). |
+| `endedAt` | `Long`? | When the creator ended the quiz (epoch milliseconds), or null if it was not ended. |
+| `status` | [QuizStatus](#devdertypdataquizstatus) | Whether the quiz can still be played. |
+| `questionCount` | `Int` | Number of questions in the quiz. |
+| `clipSeconds` | `Int` | Length of each audio clip and time limit per question in seconds. |
+| `playedCount` | `Int` | Number of results friends submitted. |
+| `topScore` | `Int`? | The highest score among the results, or null if nobody played yet. |
+| `unseenCount` | `Int` | Number of results the creator has not marked as seen. |
 
 ### RadioChannel <a name="devdertypdataradiochannel"></a>
 An admin-curated radio station scoped to a configured set of songs, artists and albums.

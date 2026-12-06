@@ -14,6 +14,10 @@ import dev.dertyp.plugins.PluginManager
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.credentials.*
+import dev.dertyp.services.settings.QuizSettings
+import dev.dertyp.services.settings.ServerSetting
+import dev.dertyp.services.settings.ServerSettingsRegistry
+import dev.dertyp.services.settings.ServerSettingsService
 import dev.dertyp.services.ui.CoreUiContributions
 import dev.dertyp.services.ui.RegisteredContribution
 import dev.dertyp.services.ui.ServerUiRenderScope
@@ -304,6 +308,10 @@ private fun buildCatalogue(): Catalogue {
         },
         serverConfig = mockk(relaxed = true),
         pluginManager = mockk(relaxed = true),
+        serverSettingsRegistry = ServerSettingsRegistry(QuizSettings.all),
+        serverSettingsService = mockk<ServerSettingsService> {
+            coEvery { get(any<ServerSetting<Any>>()) } answers { firstArg<ServerSetting<Any>>().default }
+        },
     ).register()
 
     val plugins = builtInUiPlugins()

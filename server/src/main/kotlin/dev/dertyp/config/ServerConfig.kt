@@ -160,6 +160,7 @@ data class LibraryPathsConfig(
     val customAudio: String,
     val images: String,
     val animatedImages: String,
+    val quizzes: String,
     val podcastLibrary: String,
     val podcastImports: String,
     val secondaryTracks: List<String>,
@@ -172,6 +173,7 @@ fun ApplicationConfig.toLibraryPathsConfig(): LibraryPathsConfig = LibraryPathsC
     customAudio = property("audio.custom").getString(),
     images = property("data.images").getString(),
     animatedImages = property("data.animated-images").getString(),
+    quizzes = property("data.quizzes").getString(),
     podcastLibrary = property("podcasts.library").getString(),
     podcastImports = property("podcasts.imports").getString(),
     secondaryTracks = try {

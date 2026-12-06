@@ -166,5 +166,18 @@
   "listenShare.admin.userA": "First user",
   "listenShare.admin.userB": "Second user",
   "listenShare.admin.userPlaceholder": "Search for a user",
-  "listenShare.admin.link": "Link"
+  "listenShare.admin.link": "Link",
+  "serverSettings.title": "Server settings",
+  "serverSettings.description": "Settings that apply to the whole server",
+  "serverSettings.empty": "No server settings",
+  "serverSettings.empty.description": "No feature has registered a server setting yet.",
+  "serverSettings.save": "Save",
+  "serverSettings.saved": "Server settings saved.",
+  "serverSettings.error.invalid": "Invalid value",
+  "serverSettings.error.range": "Enter a whole number from {min} to {max}",
+  "serverSettings.group.quiz": "Friend quizzes",
+  "serverSettings.quiz.enabled": "Allow friend quizzes",
+  "serverSettings.quiz.enabled.helper": "Users can create quizzes from their listening and share them with friends",
+  "serverSettings.quiz.maxActivePerUser": "Active quizzes per user",
+  "serverSettings.quiz.maxActivePerUser.helper": "How many quizzes a user can have running at the same time"
 }

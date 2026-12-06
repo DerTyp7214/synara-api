@@ -115,6 +115,14 @@ GET /entityChange/byPlaylist/{playlistId} IEntityChangeService.byPlaylist [p:pla
 GET /entityChange/window IEntityChangeService.getWindow [] JSON
 GET /favSync/latestFavSync IFavSyncService.getLatestFavSync [q:service] JSON
 POST /favSync/insertFavSync IFavSyncService.insertFavSync [q:service b:syncedAt] JSON
+DELETE /friendQuiz/quiz/{quizId} IFriendQuizService.deleteQuiz [p:quizId] JSON
+GET /friendQuiz/availability IFriendQuizService.quizAvailability [] JSON
+GET /friendQuiz/quiz/{quizId} IFriendQuizService.getQuiz [p:quizId] JSON
+GET /friendQuiz/quizLink/{quizId} IFriendQuizService.getQuizLink [p:quizId] JSON
+GET /friendQuiz/quizzes IFriendQuizService.listQuizzes [] JSON
+POST /friendQuiz/endQuiz/{quizId} IFriendQuizService.endQuiz [p:quizId] JSON
+POST /friendQuiz/markResultsSeen/{quizId} IFriendQuizService.markResultsSeen [p:quizId] JSON
+POST /friendQuiz/quiz IFriendQuizService.createQuiz [b:request] SSE
 GET /handshake/handshake IHandshakeService.handshake [] JSON PUBLIC
 DELETE /hue/bridge/{bridgeId} IHueService.removeBridge [p:bridgeId] JSON
 DELETE /hue/link/{bridgeId} IHueService.removeLink [p:bridgeId] JSON
