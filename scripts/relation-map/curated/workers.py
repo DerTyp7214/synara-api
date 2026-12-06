@@ -90,6 +90,11 @@ CURATED = {
         "does": "Purges deleted client settings older than 30 days, trims the setting history to 20 entries and deletes devices not seen for 180 days.",
         "targets": [("database", "Client settings", "JDBC", "purges expired tombstones, old history entries and stale devices", S + "services/ClientSettingsService.kt:330", None)],
     },
+    "quiz-expiry": {
+        "group": "maintenance",
+        "does": "Deletes the encrypted bundle files of expired or ended friend quizzes and orphaned bundle files older than an hour, keeping the quiz rows and results.",
+        "targets": [("database", "Friend quizzes", "JDBC", "reads expired and ended quizzes to find their bundle files", S + "services/quiz/QuizService.kt:335", None)],
+    },
     "entity-change-cleanup-worker": {
         "group": "maintenance",
         "does": "Removes entity change rows older than ENTITY_CHANGE_RETENTION_DAYS (30).",

@@ -60,13 +60,13 @@ CLASS_GROUPS = [
     ("system", "System"),
     ("core", "Core"),
 ]
-KOIN_GROUPS = {"intake": "import", "config": "core", "mcp": "entry", "lyricsproviders": "library"}
+KOIN_GROUPS = {"intake": "import", "config": "core", "mcp": "entry", "lyricsproviders": "library", "quiz": "listening", "settings": "system"}
 PACKAGE_GROUPS = [
     ("services.schedule", "schedule"), ("services.credentials", "credentials"), ("services.ui", "ui"), ("services.metadata", "metadata"),
     ("services.import", "import"), ("services.intake", "import"), ("services.jobs", "import"), ("services.gamdl", "import"),
     ("services.youtube", "import"), ("services.soundcloud", "import"), ("services.podcast", "podcast"), ("services.cover", "cover"),
     ("services.sync", "sync"), ("services.hue", "hue"), ("services.subsonic", "subsonic"), ("services.release", "release"),
-    ("services.recommendation", "listening"), ("services.audio", "audio"), ("audio", "audio"), ("routing", "entry"), ("mcp", "entry"),
+    ("services.recommendation", "listening"), ("services.quiz", "listening"), ("services.settings", "system"), ("services.audio", "audio"), ("audio", "audio"), ("routing", "entry"), ("mcp", "entry"),
     ("core", "core"), ("config", "core"), ("plugins", "core"), ("utils", "core"), ("db", "core"), ("serializers", "core"), ("docs", "core"),
 ]
 CLASS_OVERRIDES = {"PluginHooks": "system", "ApiClient": "core", "Indexer": "library"}
