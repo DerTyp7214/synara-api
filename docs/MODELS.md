@@ -60,6 +60,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [CoverTarget](#devdertypdatacovertarget)
 - [CoverTargetType](#devdertypdatacovertargettype)
 - [CustomMetadata](#devdertypdatacustommetadata)
+- [DayStats](#devdertypdatadaystats)
 - [Discoveries](#devdertypdatadiscoveries)
 - [EntityChange](#devdertypdataentitychange)
 - [EntityChangeAspect](#devdertypdataentitychangeaspect)
@@ -113,6 +114,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [MediaCollection](#devdertypdatamediacollection)
 - [MergeArtists](#devdertypdatamergeartists)
 - [MirrorProgress](#devdertypdatamirrorprogress)
+- [MonthStats](#devdertypdatamonthstats)
 - [MoodSummary](#devdertypdatamoodsummary)
 - [MosaicGenerationResponse](#devdertypdatamosaicgenerationresponse)
 - [NowPlaying](#devdertypdatanowplaying)
@@ -201,6 +203,10 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [SongLyricsInfo](#devdertypdatasonglyricsinfo)
 - [SongTag](#devdertypdatasongtag)
 - [SplitArtist](#devdertypdatasplitartist)
+- [StatsPeriod](#devdertypdatastatsperiod)
+- [AllTime](#devdertypdatastatsperiodalltime)
+- [Calendar](#devdertypdatastatsperiodcalendar)
+- [Custom](#devdertypdatastatsperiodcustom)
 - [StatsRange](#devdertypdatastatsrange)
 - [SubsonicCredentialInfo](#devdertypdatasubsoniccredentialinfo)
 - [SyncBreakdown](#devdertypdatasyncbreakdown)
@@ -944,6 +950,15 @@ Manually provided metadata for custom audio uploads.
 | `genre` | `String`? | The musical genre. |
 | `coverData` | `ByteArray`? | The raw binary data of the cover image. |
 
+### DayStats <a name="devdertypdatadaystats"></a>
+Listening totals for one day in the requested timezone.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `date` | `String` | The local date in ISO format (yyyy-MM-dd). |
+| `listenCount` | `Long` | Deduplicated listen count on the day. |
+| `listenedMs` | `Long` | Total milliseconds listened on the day, including plays too short to count as a listen. |
+
 ### Discoveries <a name="devdertypdatadiscoveries"></a>
 Songs and artists listened to for the first time within the range.
 
@@ -951,6 +966,8 @@ Songs and artists listened to for the first time within the range.
 | :--- | :--- | :--- |
 | `songs` | `List`<[TopSongEntry](#devdertypdatatopsongentry)> | Songs first listened to within the range, ranked by the requested top order. |
 | `artists` | `List`<[TopArtistEntry](#devdertypdatatopartistentry)> | Artists first listened to within the range, ranked by the requested top order. |
+| `discoveredArtistCount` | `Int` | Total number of artists first listened to within the range, independent of the list limit. |
+| `discoveredSongCount` | `Int` | Total number of songs first listened to within the range, independent of the list limit. |
 
 ### EntityChange <a name="devdertypdataentitychange"></a>
 A recorded change of one part of one entity. An entry carries no data, it says that this part of this entity changed and has to be read again. Only the latest change per entity and part is kept, so several changes of the same part arrive as one entry. A deleted entity appears as a single entry with the aspect DATA and the kind DELETED.
@@ -1417,6 +1434,7 @@ Distribution of listens over the hours of the day and days of the week, in the r
 | :--- | :--- | :--- |
 | `hourOfDay` | `List`<`Long`> | Listen counts per hour of day. 24 entries, index 0 = 00:00-00:59. |
 | `dayOfWeek` | `List`<`Long`> | Listen counts per day of week. 7 entries, index 0 = Monday. |
+| `weekHourGrid` | `List`<`List`<`Long`>> | Listen counts per day of week and hour of day. 7 lists of 24 entries, the outer index 0 = Monday, the inner index 0 = 00:00-00:59. |
 
 ### ListenGroupSource <a name="devdertypdatalistengroupsource"></a>
 The kind of listens in a linked listen group. LOCAL groups hold plays on this server. LISTENBRAINZ groups hold listens imported from ListenBrainz.
@@ -1455,13 +1473,13 @@ Listening statistics for a time range over the user's unified listen history, de
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `range` | [StatsRange](#devdertypdatastatsrange) | The requested time range. |
+| `range` | [StatsRange](#devdertypdatastatsrange)? | The requested time range, or null when the statistics were requested for an explicit period. |
 | `timezone` | `String` | The timezone used for range boundaries. |
-| `rangeStart` | `Long` | Start of the range (epoch milliseconds, inclusive). 0 for ALL_TIME. |
-| `rangeEnd` | `Long` | End of the range (epoch milliseconds, exclusive). Now for open-ended ranges, the period end for LAST_WEEK, LAST_MONTH and LAST_YEAR. |
+| `rangeStart` | `Long` | Start of the range (epoch milliseconds, inclusive). 0 for ALL_TIME and the AllTime period. |
+| `rangeEnd` | `Long` | End of the range (epoch milliseconds, exclusive). Now for open-ended ranges and the AllTime period, the period end for LAST_WEEK, LAST_MONTH, LAST_YEAR and the Calendar and Custom periods. |
 | `listenCount` | `Long` | Deduplicated listen count in the range. A play only counts when at least half of the song or at least 3 minutes were played. Plays without a known played duration always count. |
 | `listenedMs` | `Long` | Total milliseconds listened in the range, including plays too short to count as a listen. Plays without a known played duration count the whole song duration. |
-| `comparison` | [RangeComparison](#devdertypdatarangecomparison)? | Comparison against the previous equivalent range, or null for ALL_TIME. |
+| `comparison` | [RangeComparison](#devdertypdatarangecomparison)? | Comparison against the previous equivalent range, or null for ALL_TIME and the AllTime period. The previous range of a Calendar period is the previous month or year, the previous range of a Custom period is a window of the same length directly before it. |
 | `uniqueSongs` | `Int` | Distinct songs listened to in the range. |
 | `uniqueArtists` | `Int` | Distinct artists listened to in the range. |
 | `uniqueAlbums` | `Int` | Distinct albums listened to in the range. |
@@ -1471,6 +1489,9 @@ Listening statistics for a time range over the user's unified listen history, de
 | `listenClock` | [ListenClock](#devdertypdatalistenclock) | Hour-of-day and day-of-week listen distribution for the range. |
 | `streaks` | [ListeningStreaks](#devdertypdatalisteningstreaks) | Daily listening streaks. The current and longest streaks cover the full history, the longest streak in range covers only runs that include a day of the requested range. |
 | `discoveries` | [Discoveries](#devdertypdatadiscoveries) | Songs and artists first listened to within the range. |
+| `period` | [StatsPeriod](#devdertypdatastatsperiod)? | The requested period, or null when the statistics were requested for a named range. |
+| `months` | `List`<[MonthStats](#devdertypdatamonthstats)>? | Totals for each month of the year. 12 entries, only set for a calendar year period. |
+| `days` | `List`<[DayStats](#devdertypdatadaystats)>? | Totals for each local day of the range including days without listens, in chronological order. Set for ranges of at most 366 days, null for longer ranges and the full history. |
 
 ### ListeningStreaks <a name="devdertypdatalisteningstreaks"></a>
 Daily listening streaks in the requested timezone. The current and longest streaks cover the full listen history, the longest streak in range covers only runs that include a day of the requested range.
@@ -1525,6 +1546,16 @@ Real-time progress information for an active server mirroring task.
 | `eta` | `String`? | Estimated time of completion for the task. |
 | `statusMessage` | `String`? | Human-readable status or log message. |
 | `syncBreakdown` | [SyncBreakdown](#devdertypdatasyncbreakdown)? | Breakdown of imported and existing items. |
+
+### MonthStats <a name="devdertypdatamonthstats"></a>
+Listening totals for one month of a calendar year.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `month` | `Int` | The month from 1 (January) to 12 (December). |
+| `listenCount` | `Long` | Deduplicated listen count in the month. |
+| `listenedMs` | `Long` | Total milliseconds listened in the month, including plays too short to count as a listen. |
+| `topArtist` | [TopArtistEntry](#devdertypdatatopartistentry)? | The most listened artist of the month, ranked by the requested top order, or null if the month has no listens. |
 
 ### MoodSummary <a name="devdertypdatamoodsummary"></a>
 A mood cluster label with the number of songs assigned to it.
@@ -2505,6 +2536,34 @@ Configuration for splitting an artist record into multiple artists.
 | `artistId` | `PlatformUUID` | The original artist ID to split. |
 | `newArtists` | `Map`<`String`, `PlatformUUID`?> | Map of names to their new artist IDs. |
 
+### StatsPeriod <a name="devdertypdatastatsperiod"></a>
+An explicit time period for listening statistics. Calendar periods follow the requested timezone.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+
+### AllTime <a name="devdertypdatastatsperiodalltime"></a>
+The full listen history up to now.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+
+### Calendar <a name="devdertypdatastatsperiodcalendar"></a>
+A calendar year, or a single month of it when month is set.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `year` | `Int` | The year, e.g. 2026. |
+| `month` | `Int`? | The month from 1 (January) to 12 (December), or null for the whole year. |
+
+### Custom <a name="devdertypdatastatsperiodcustom"></a>
+A custom window between two points in time. It may span at most 20 years.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `start` | `Long` | Start of the window (epoch milliseconds, inclusive). |
+| `end` | `Long` | End of the window (epoch milliseconds, exclusive). Must be after start. |
+
 ### StatsRange <a name="devdertypdatastatsrange"></a>
 A time range for listening statistics. DAY, WEEK, MONTH and YEAR run from the period start to now. LAST_WEEK, LAST_MONTH and LAST_YEAR cover the previous completed period.
 
@@ -2664,6 +2723,8 @@ An album ranked by listen count or time listened. Fallback entries for listens n
 | `coverId` | `PlatformUUID`? | The album's cover image, or null if none. |
 | `listenCount` | `Long` | Deduplicated listen count in the range. |
 | `listenedMs` | `Long` | Total milliseconds listened to this album in the range, including plays too short to count as a listen. |
+| `artistName` | `String`? | The album artist name, or null if unknown. |
+| `artistId` | `PlatformUUID`? | The primary library artist of the album, or null for albums not matched to the library. |
 
 ### TopArtistEntry <a name="devdertypdatatopartistentry"></a>
 An artist ranked by listen count or time listened. Fallback entries for listens not matched to a library artist carry a null artistId.
@@ -2675,6 +2736,7 @@ An artist ranked by listen count or time listened. Fallback entries for listens 
 | `imageId` | `PlatformUUID`? | The artist's image, or null if none. |
 | `listenCount` | `Long` | Deduplicated listen count in the range. |
 | `listenedMs` | `Long` | Total milliseconds listened to this artist in the range, including plays too short to count as a listen. |
+| `firstListenedAt` | `Long`? | Time of the first counted listen of this artist (epoch milliseconds). Set in discovery lists, null elsewhere. |
 
 ### TopOrder <a name="devdertypdatatoporder"></a>
 How top lists are ranked. LISTEN_COUNT ranks by deduplicated listen count. LISTENED_MS ranks by total milliseconds listened, which also surfaces entries whose plays were too short to count as listens.
@@ -2698,6 +2760,7 @@ A song ranked by listen count or time listened. Fallback entries for listens not
 | `recordingMbid` | `PlatformUUID`? | The MusicBrainz recording MBID of an unmatched entry, or null. |
 | `recordingMsid` | `PlatformUUID`? | A representative ListenBrainz recording MSID of an unmatched entry, or null. When recordingMbid and recordingMsid are both null the entry cannot be linked. |
 | `listenedMs` | `Long` | Total milliseconds listened to this song in the range, including plays too short to count as a listen. |
+| `firstListenedAt` | `Long`? | Time of the first counted listen of this song (epoch milliseconds). Set in discovery lists, null elsewhere. |
 
 ### TranscodedVersion <a name="devdertypdatatranscodedversion"></a>
 Represents a transcoded version of a song.

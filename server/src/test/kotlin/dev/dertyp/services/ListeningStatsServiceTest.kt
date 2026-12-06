@@ -6,6 +6,7 @@ import dev.dertyp.core.ChangeNotifier
 import dev.dertyp.data.LinkUnmatchedTrackRequest
 import dev.dertyp.data.LinkedListenGroupKey
 import dev.dertyp.data.ListenGroupSource
+import dev.dertyp.data.StatsPeriod
 import dev.dertyp.data.StatsRange
 import dev.dertyp.data.TopOrder
 import dev.dertyp.db.*
@@ -21,12 +22,15 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.test.KoinTest
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.*
@@ -55,6 +59,7 @@ class ListeningStatsServiceTest : KoinTest {
             ImageTable,
             AlbumTable,
             ArtistTable,
+            AlbumArtistTable,
             ArtistAliasTable,
             SongTable, SongVariantTable,
             SongArtistTable,
@@ -130,6 +135,17 @@ class ListeningStatsServiceTest : KoinTest {
         topLimit: Int = 10,
         topOrder: TopOrder = TopOrder.LISTEN_COUNT,
     ) = service.stats(userId, range, timezone, topLimit, topOrder, nowMs)
+
+    private suspend fun periodStats(
+        userId: UUID,
+        period: StatsPeriod,
+        timezone: String = "UTC",
+        topLimit: Int = 10,
+        topOrder: TopOrder = TopOrder.LISTEN_COUNT,
+    ) = service.statsForPeriod(userId, period, timezone, topLimit, topOrder, nowMs)
+
+    private fun berlin(year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0): Long =
+        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli()
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
@@ -1187,5 +1203,279 @@ class ListeningStatsServiceTest : KoinTest {
         }
 
         assertEquals(2L, stats(user).listenCount)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a calendar month in a DST zone uses local month boundaries and compares against the previous month`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val album = insertAlbum()
+            insertListen(berlin(2025, 2, 28, 23, 30), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 3, 1, 0, 30), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 3, 30, 12), userId = u, songId = insertSong(album), playedMs = 1_000)
+            insertListen(berlin(2025, 3, 31, 23, 30), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 4, 1, 0, 30), userId = u, songId = insertSong(album))
+            u
+        }
+
+        val result = periodStats(user, StatsPeriod.Calendar(2025, 3), timezone = "Europe/Berlin")
+
+        assertNull(result.range)
+        assertEquals(StatsPeriod.Calendar(2025, 3), result.period)
+        assertEquals("Europe/Berlin", result.timezone)
+        assertEquals(berlin(2025, 3, 1, 0), result.rangeStart)
+        assertEquals(berlin(2025, 4, 1, 0), result.rangeEnd)
+        assertEquals(epochMs(2025, 2, 28, 23), result.rangeStart)
+        assertEquals(epochMs(2025, 3, 31, 22), result.rangeEnd)
+        assertEquals(2L, result.listenCount)
+        assertEquals(1L, result.comparison!!.previousCount)
+        assertEquals(berlin(2025, 2, 1, 0), result.comparison!!.previousStart)
+        assertEquals(result.rangeStart, result.comparison!!.previousEnd)
+        assertNull(result.months)
+
+        val days = result.days!!
+        assertEquals(31, days.size)
+        assertEquals("2025-03-01", days.first().date)
+        assertEquals("2025-03-31", days.last().date)
+        assertEquals(1L, days.first().listenCount)
+        assertEquals(1L, days.last().listenCount)
+        assertEquals(0L, days[29].listenCount)
+        assertEquals(1_000L, days[29].listenedMs)
+        assertEquals(0L, days[14].listenCount)
+        assertEquals(0L, days[14].listenedMs)
+        assertEquals(result.listenCount, days.sumOf { it.listenCount })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a calendar year has twelve months with their own top artist`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (user, artists) = transaction(database) {
+            val u = insertUser()
+            val album = insertAlbum()
+            val artistA = insertArtist("Artist A")
+            val artistB = insertArtist("Artist B")
+            val songA = insertSong(album, title = "A")
+            val songB = insertSong(album, title = "B")
+            linkSongArtist(songA, artistA)
+            linkSongArtist(songB, artistB)
+            insertListen(berlin(2024, 1, 1, 0, 30), userId = u, songId = songA)
+            insertListen(berlin(2024, 1, 10), userId = u, songId = songA)
+            insertListen(berlin(2024, 1, 11), userId = u, songId = songB)
+            insertListen(berlin(2024, 5, 1), userId = u, songId = songB)
+            insertListen(berlin(2024, 5, 2), userId = u, songId = songB)
+            insertListen(berlin(2024, 5, 3), userId = u, songId = songA)
+            insertListen(berlin(2024, 12, 31, 23, 30), userId = u, songId = songA)
+            insertListen(berlin(2025, 1, 1, 0, 30), userId = u, songId = songB)
+            insertListen(berlin(2023, 12, 31, 23, 30), userId = u, songId = songB)
+            u to (artistA to artistB)
+        }
+        val (artistA, artistB) = artists
+
+        val result = periodStats(user, StatsPeriod.Calendar(2024), timezone = "Europe/Berlin")
+
+        assertEquals(7L, result.listenCount)
+        assertEquals(1L, result.comparison!!.previousCount)
+        assertEquals(berlin(2023, 1, 1, 0), result.comparison!!.previousStart)
+        val months = result.months!!
+        assertEquals((1..12).toList(), months.map { it.month })
+        assertEquals(3L, months[0].listenCount)
+        assertEquals(artistA, months[0].topArtist!!.artistId)
+        assertEquals(2L, months[0].topArtist!!.listenCount)
+        assertEquals(artistB, months[4].topArtist!!.artistId)
+        assertEquals(2L, months[4].topArtist!!.listenCount)
+        assertNull(months[1].topArtist)
+        assertEquals(0L, months[1].listenCount)
+        assertEquals(1L, months[11].listenCount)
+        assertEquals(result.listenCount, months.sumOf { it.listenCount })
+        assertEquals(366, result.days!!.size)
+        assertEquals("2024-01-01", result.days!!.first().date)
+        assertEquals("2024-12-31", result.days!!.last().date)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a custom window compares against a window of the same length before it`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val album = insertAlbum()
+            insertListen(epochMs(2025, 5, 2, 12), userId = u, songId = insertSong(album))
+            insertListen(epochMs(2025, 5, 12, 12), userId = u, songId = insertSong(album))
+            insertListen(epochMs(2025, 5, 15, 12), userId = u, songId = insertSong(album))
+            insertListen(epochMs(2025, 5, 20, 23), userId = u, songId = insertSong(album))
+            insertListen(epochMs(2025, 5, 21, 0), userId = u, songId = insertSong(album))
+            u
+        }
+        val start = epochMs(2025, 5, 11)
+        val end = epochMs(2025, 5, 21)
+
+        val result = periodStats(user, StatsPeriod.Custom(start, end))
+
+        assertEquals(start, result.rangeStart)
+        assertEquals(end, result.rangeEnd)
+        assertEquals(3L, result.listenCount)
+        assertEquals(epochMs(2025, 5, 1), result.comparison!!.previousStart)
+        assertEquals(start, result.comparison!!.previousEnd)
+        assertEquals(1L, result.comparison!!.previousCount)
+        assertEquals(200.0, result.comparison!!.percentChange)
+        assertEquals(10, result.days!!.size)
+        assertEquals("2025-05-11", result.days!!.first().date)
+        assertEquals("2025-05-20", result.days!!.last().date)
+        assertNull(result.months)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `the all time period has no comparison and no daily totals`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            insertListen(epochMs(2020, 1, 1, 12), userId = u, songId = insertSong(insertAlbum()))
+            u
+        }
+
+        val result = periodStats(user, StatsPeriod.AllTime)
+
+        assertEquals(StatsPeriod.AllTime, result.period)
+        assertEquals(0L, result.rangeStart)
+        assertEquals(nowMs, result.rangeEnd)
+        assertEquals(1L, result.listenCount)
+        assertNull(result.comparison)
+        assertNull(result.days)
+        assertNull(result.months)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `named ranges keep their range and get daily totals`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            insertListen(at(0, hour = 9), userId = u, songId = insertSong(insertAlbum()))
+            u
+        }
+
+        val month = stats(user, range = StatsRange.MONTH)
+        val allTime = stats(user)
+
+        assertEquals(StatsRange.MONTH, month.range)
+        assertNull(month.period)
+        assertEquals(15, month.days!!.size)
+        assertEquals(1L, month.days!!.last().listenCount)
+        assertNull(allTime.days)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `invalid periods are rejected`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) { insertUser() }
+
+        assertThrows<IllegalArgumentException> { periodStats(user, StatsPeriod.Calendar(2025, 13)) }
+        assertThrows<IllegalArgumentException> { periodStats(user, StatsPeriod.Calendar(2025, 0)) }
+        assertThrows<IllegalArgumentException> { periodStats(user, StatsPeriod.Custom(1_000, 1_000)) }
+        assertThrows<IllegalArgumentException> { periodStats(user, StatsPeriod.Custom(2_000, 1_000)) }
+        assertThrows<IllegalArgumentException> {
+            periodStats(user, StatsPeriod.Custom(epochMs(2000, 1, 1), epochMs(2025, 1, 1)))
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `discovery totals are not capped by the top limit and carry the first listen`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (user, firstListen) = transaction(database) {
+            val u = insertUser()
+            val album = insertAlbum()
+            val old = insertSong(album, title = "Old")
+            linkSongArtist(old, insertArtist("Old Artist"))
+            insertListen(epochMs(2024, 12, 1, 12), userId = u, songId = old)
+            insertListen(epochMs(2025, 3, 1, 12), userId = u, songId = old)
+            val first = epochMs(2025, 3, 2, 12)
+            repeat(5) { i ->
+                val song = insertSong(album, title = "New $i")
+                linkSongArtist(song, insertArtist("New Artist $i"))
+                insertListen(first + i * 3_600_000L, userId = u, songId = song)
+            }
+            u to first
+        }
+
+        val result = periodStats(user, StatsPeriod.Calendar(2025, 3), topLimit = 2)
+
+        assertEquals(2, result.discoveries.songs.size)
+        assertEquals(2, result.discoveries.artists.size)
+        assertEquals(5, result.discoveries.discoveredSongCount)
+        assertEquals(5, result.discoveries.discoveredArtistCount)
+        assertTrue(result.discoveries.songs.all { it.firstListenedAt != null && it.firstListenedAt!! >= firstListen })
+        assertTrue(result.discoveries.artists.all { it.firstListenedAt != null && it.firstListenedAt!! >= firstListen })
+        assertTrue(result.topSongs.all { it.firstListenedAt == null })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `top albums carry their artist`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val (user, ids) = transaction(database) {
+            val u = insertUser()
+            val lb = insertLbUser()
+            linkListenBrainzUser(u, lb)
+            val album = insertAlbum("Library Album")
+            val first = insertArtist("First")
+            val second = insertArtist("Second")
+            AlbumArtistTable.insert {
+                it[albumId] = album
+                it[artistId] = first
+                it[position] = 0
+                it[joinPhrase] = " & "
+            }
+            AlbumArtistTable.insert {
+                it[albumId] = album
+                it[artistId] = second
+                it[position] = 1
+            }
+            val song = insertSong(album)
+            insertListen(at(1), userId = u, songId = song)
+            insertListen(at(2), userId = u, songId = song)
+            insertListen(at(3), lbUserId = lb, trackName = "Loose", artistName = "Loose Artist", releaseName = "Loose Album")
+            u to (album to first)
+        }
+        val (album, first) = ids
+
+        val result = stats(user)
+
+        val matched = result.topAlbums.first { it.albumId == album }
+        assertEquals("First & Second", matched.artistName)
+        assertEquals(first, matched.artistId)
+        val unmatched = result.topAlbums.first { it.albumId == null }
+        assertEquals("Loose Album", unmatched.name)
+        assertEquals("Loose Artist", unmatched.artistName)
+        assertNull(unmatched.artistId)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `the week hour grid buckets counted listens by local weekday and hour`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) {
+            val u = insertUser()
+            val album = insertAlbum()
+            insertListen(berlin(2025, 6, 11, 14, 10), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 6, 11, 14, 40), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 6, 9, 0, 5), userId = u, songId = insertSong(album))
+            insertListen(berlin(2025, 6, 8, 23, 0), userId = u, songId = insertSong(album, durationMs = 200_000), playedMs = 1_000)
+            u
+        }
+
+        val grid = periodStats(user, StatsPeriod.Calendar(2025, 6), timezone = "Europe/Berlin").listenClock.weekHourGrid
+
+        assertEquals(7, grid.size)
+        assertTrue(grid.all { it.size == 24 })
+        assertEquals(2L, grid[2][14])
+        assertEquals(1L, grid[0][0])
+        assertEquals(0L, grid[6][23])
+        assertEquals(3L, grid.sumOf { it.sum() })
     }
 }

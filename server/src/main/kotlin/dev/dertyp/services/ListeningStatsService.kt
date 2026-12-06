@@ -15,6 +15,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 class ListeningStatsService : Service() {
@@ -105,9 +106,27 @@ class ListeningStatsService : Service() {
         topLimit: Int,
         topOrder: TopOrder = TopOrder.LISTEN_COUNT,
         nowMs: Long = System.currentTimeMillis(),
+    ): ListeningStats = report(userId, rangeWindow(range, timezone, nowMs), topLimit, topOrder).copy(range = range)
+
+    suspend fun statsForPeriod(
+        userId: PlatformUUID,
+        period: StatsPeriod,
+        timezone: String,
+        topLimit: Int,
+        topOrder: TopOrder = TopOrder.LISTEN_COUNT,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ListeningStats = report(userId, periodWindow(period, timezone, nowMs), topLimit, topOrder).copy(period = period)
+
+    private suspend fun report(
+        userId: PlatformUUID,
+        window: RangeWindow,
+        topLimit: Int,
+        topOrder: TopOrder,
     ): ListeningStats {
-        val (zone, rangeStart, rangeEnd, previousStart, today) = rangeWindow(range, timezone, nowMs)
-        val pass = dbQuery { runPass(userId, rangeStart, rangeEnd, previousStart, zone) }
+        val (zone, rangeStart, rangeEnd, previousStart, today) = window
+        val pass = dbQuery {
+            runPass(userId, rangeStart, rangeEnd, previousStart, zone, trackMonths = window.calendarYear != null)
+        }
 
         val inRangeSongIds =
             (pass.songCounts.keys + pass.songPlayed.keys).filterIsInstance<SongKey.Matched>().map { it.songId }
@@ -129,25 +148,30 @@ class ListeningStatsService : Service() {
             (key as? AlbumKey.Mbid)?.let { m -> library.albumIdByReleaseMbid[m.mbid]?.let { AlbumKey.Matched(it) } }
                 ?: key
 
-        val artistCounts = LinkedHashMap<ArtistKey, Long>()
-        pass.unmatchedArtistCounts.forEach { (key, count) -> artistCounts.merge(canonArtist(key), count, Long::plus) }
-        val albumCounts = LinkedHashMap<AlbumKey, Long>()
-        pass.unmatchedAlbumCounts.forEach { (key, count) -> albumCounts.merge(canonAlbum(key), count, Long::plus) }
-        for ((key, count) in pass.songCounts) {
-            if (key !is SongKey.Matched) continue
-            library.songArtists[key.songId]?.forEach { artistCounts.merge(ArtistKey.Matched(it), count, Long::plus) }
-            library.songMeta[key.songId]?.let { albumCounts.merge(AlbumKey.Matched(it.albumId), count, Long::plus) }
+        fun artistTotals(unmatched: Map<ArtistKey, Long>, songs: Map<SongKey, Long>): LinkedHashMap<ArtistKey, Long> {
+            val totals = LinkedHashMap<ArtistKey, Long>()
+            unmatched.forEach { (key, value) -> totals.merge(canonArtist(key), value, Long::plus) }
+            for ((key, value) in songs) {
+                if (key !is SongKey.Matched) continue
+                library.songArtists[key.songId]?.forEach { totals.merge(ArtistKey.Matched(it), value, Long::plus) }
+            }
+            return totals
         }
 
-        val artistPlayed = LinkedHashMap<ArtistKey, Long>()
-        pass.unmatchedArtistPlayed.forEach { (key, ms) -> artistPlayed.merge(canonArtist(key), ms, Long::plus) }
-        val albumPlayed = LinkedHashMap<AlbumKey, Long>()
-        pass.unmatchedAlbumPlayed.forEach { (key, ms) -> albumPlayed.merge(canonAlbum(key), ms, Long::plus) }
-        for ((key, ms) in pass.songPlayed) {
-            if (key !is SongKey.Matched) continue
-            library.songArtists[key.songId]?.forEach { artistPlayed.merge(ArtistKey.Matched(it), ms, Long::plus) }
-            library.songMeta[key.songId]?.let { albumPlayed.merge(AlbumKey.Matched(it.albumId), ms, Long::plus) }
+        fun albumTotals(unmatched: Map<AlbumKey, Long>, songs: Map<SongKey, Long>): LinkedHashMap<AlbumKey, Long> {
+            val totals = LinkedHashMap<AlbumKey, Long>()
+            unmatched.forEach { (key, value) -> totals.merge(canonAlbum(key), value, Long::plus) }
+            for ((key, value) in songs) {
+                if (key !is SongKey.Matched) continue
+                library.songMeta[key.songId]?.let { totals.merge(AlbumKey.Matched(it.albumId), value, Long::plus) }
+            }
+            return totals
         }
+
+        val artistCounts = artistTotals(pass.unmatchedArtistCounts, pass.songCounts)
+        val albumCounts = albumTotals(pass.unmatchedAlbumCounts, pass.songCounts)
+        val artistPlayed = artistTotals(pass.unmatchedArtistPlayed, pass.songPlayed)
+        val albumPlayed = albumTotals(pass.unmatchedAlbumPlayed, pass.songPlayed)
 
         val artistFirstSeen = HashMap<ArtistKey, Long>()
         pass.unmatchedArtistFirstSeen.forEach { (key, firstSeen) ->
@@ -167,6 +191,9 @@ class ListeningStatsService : Service() {
                 )
             }
         }
+
+        val albumArtistDisplay = HashMap<AlbumKey, String>()
+        pass.albumArtistDisplay.forEach { (key, name) -> albumArtistDisplay.putIfAbsent(canonAlbum(key), name) }
 
         fun songEntry(key: SongKey, count: Long): TopSongEntry = when (key) {
             is SongKey.Matched -> {
@@ -204,23 +231,24 @@ class ListeningStatsService : Service() {
             }
         }
 
-        fun artistEntry(key: ArtistKey, count: Long): TopArtistEntry = when (key) {
-            is ArtistKey.Matched -> TopArtistEntry(
-                artistId = key.artistId,
-                name = library.artistNames[key.artistId] ?: "",
-                imageId = library.artistImages[key.artistId],
-                listenCount = count,
-                listenedMs = artistPlayed[key] ?: 0L,
-            )
+        fun artistEntry(key: ArtistKey, count: Long, played: Map<ArtistKey, Long> = artistPlayed): TopArtistEntry =
+            when (key) {
+                is ArtistKey.Matched -> TopArtistEntry(
+                    artistId = key.artistId,
+                    name = library.artistNames[key.artistId] ?: "",
+                    imageId = library.artistImages[key.artistId],
+                    listenCount = count,
+                    listenedMs = played[key] ?: 0L,
+                )
 
-            else -> TopArtistEntry(
-                artistId = null,
-                name = pass.artistDisplay[key] ?: "",
-                imageId = null,
-                listenCount = count,
-                listenedMs = artistPlayed[key] ?: 0L,
-            )
-        }
+                else -> TopArtistEntry(
+                    artistId = null,
+                    name = pass.artistDisplay[key] ?: "",
+                    imageId = null,
+                    listenCount = count,
+                    listenedMs = played[key] ?: 0L,
+                )
+            }
 
         fun albumEntry(key: AlbumKey, count: Long): TopAlbumEntry = when (key) {
             is AlbumKey.Matched -> TopAlbumEntry(
@@ -229,6 +257,8 @@ class ListeningStatsService : Service() {
                 coverId = library.albumCovers[key.albumId],
                 listenCount = count,
                 listenedMs = albumPlayed[key] ?: 0L,
+                artistName = library.albumArtistNames[key.albumId] ?: albumArtistDisplay[key],
+                artistId = library.albumArtistIds[key.albumId],
             )
 
             else -> TopAlbumEntry(
@@ -237,6 +267,7 @@ class ListeningStatsService : Service() {
                 coverId = (key as? AlbumKey.Mbid)?.let { library.coverByReleaseMbid[it.mbid] },
                 listenCount = count,
                 listenedMs = albumPlayed[key] ?: 0L,
+                artistName = albumArtistDisplay[key],
             )
         }
 
@@ -253,10 +284,48 @@ class ListeningStatsService : Service() {
                 .map { it.key to (counts[it.key] ?: 0L) }
         }
 
-        val discoverySongs =
-            top(pass.songCounts, pass.songPlayed) { key -> pass.songFirstSeen[key]?.let { it >= rangeStart } == true }
-        val discoveryArtists =
-            top(artistCounts, artistPlayed) { key -> artistFirstSeen[key]?.let { it >= rangeStart } == true }
+        val discoveredSongKeys = pass.songFirstSeen.filterValues { it in rangeStart..<rangeEnd }.keys
+        val discoveredArtistKeys = artistFirstSeen.filterValues { it in rangeStart..<rangeEnd }.keys
+        val discoverySongs = top(pass.songCounts, pass.songPlayed) { it in discoveredSongKeys }
+        val discoveryArtists = top(artistCounts, artistPlayed) { it in discoveredArtistKeys }
+
+        val months = window.calendarYear?.let { year ->
+            (1..12).map { month ->
+                val monthArtistCounts = artistTotals(
+                    pass.monthUnmatchedArtistCounts[month].orEmpty(),
+                    pass.monthSongCounts[month].orEmpty(),
+                )
+                val monthArtistPlayed = artistTotals(
+                    pass.monthUnmatchedArtistPlayed[month].orEmpty(),
+                    pass.monthSongPlayed[month].orEmpty(),
+                )
+                val monthDays = pass.dayCounts.keys.union(pass.dayPlayed.keys).filter { day ->
+                    LocalDate.ofEpochDay(day).let { it.year == year && it.monthValue == month }
+                }
+                MonthStats(
+                    month = month,
+                    listenCount = monthDays.sumOf { pass.dayCounts[it] ?: 0L },
+                    listenedMs = monthDays.sumOf { pass.dayPlayed[it] ?: 0L },
+                    topArtist = top(monthArtistCounts, monthArtistPlayed).firstOrNull()
+                        ?.let { (key, count) -> artistEntry(key, count, monthArtistPlayed) },
+                )
+            }
+        }
+
+        val firstDay = Instant.ofEpochMilli(rangeStart).atZone(zone).toLocalDate()
+        val lastDay = Instant.ofEpochMilli(rangeEnd - 1).atZone(zone).toLocalDate()
+        val dayCount = ChronoUnit.DAYS.between(firstDay, lastDay) + 1
+        val days = if (window.dailyBreakdown && dayCount <= MAX_DAY_ENTRIES) {
+            (0 until dayCount).map { offset ->
+                val date = firstDay.plusDays(offset)
+                val epochDay = date.toEpochDay()
+                DayStats(
+                    date = date.toString(),
+                    listenCount = pass.dayCounts[epochDay] ?: 0L,
+                    listenedMs = pass.dayPlayed[epochDay] ?: 0L,
+                )
+            }
+        } else null
 
         val comparison = previousStart?.let {
             RangeComparison(
@@ -271,7 +340,7 @@ class ListeningStatsService : Service() {
         }
 
         return ListeningStats(
-            range = range,
+            range = null,
             timezone = zone.id,
             rangeStart = rangeStart,
             rangeEnd = rangeEnd,
@@ -287,12 +356,21 @@ class ListeningStatsService : Service() {
             listenClock = ListenClock(
                 hourOfDay = pass.hourBuckets.toList(),
                 dayOfWeek = pass.dayBuckets.toList(),
+                weekHourGrid = pass.weekHourBuckets.map { it.toList() },
             ),
             streaks = streaks(pass.daysWithListens, pass.daysWithListensInRange, today.toEpochDay()),
             discoveries = Discoveries(
-                songs = discoverySongs.map { (key, count) -> songEntry(key, count) },
-                artists = discoveryArtists.map { (key, count) -> artistEntry(key, count) },
+                songs = discoverySongs.map { (key, count) ->
+                    songEntry(key, count).copy(firstListenedAt = pass.songFirstSeen[key])
+                },
+                artists = discoveryArtists.map { (key, count) ->
+                    artistEntry(key, count).copy(firstListenedAt = artistFirstSeen[key])
+                },
+                discoveredArtistCount = discoveredArtistKeys.size,
+                discoveredSongCount = discoveredSongKeys.size,
             ),
+            months = months,
+            days = days,
         )
     }
 
@@ -303,6 +381,7 @@ class ListeningStatsService : Service() {
         previousStart: Long?,
         zone: ZoneId,
         songFilter: Op<Boolean>? = null,
+        trackMonths: Boolean = false,
     ): PassResult {
         val owner = listenOwnerPredicate(userId, ListenScope.SHARED)
 
@@ -348,18 +427,27 @@ class ListeningStatsService : Service() {
             }
             if (ts !in rangeStart..<rangeEnd) return
 
-            if (qualified) result.daysWithListensInRange.add(zdt.toLocalDate().toEpochDay())
+            val epochDay = zdt.toLocalDate().toEpochDay()
+            if (qualified) result.daysWithListensInRange.add(epochDay)
 
             result.listenedMs += playedMs
+            result.dayPlayed.merge(epochDay, playedMs, Long::plus)
             if (qualified) {
                 result.listenCount++
                 result.hourBuckets[zdt.hour]++
                 result.dayBuckets[zdt.dayOfWeek.value - 1]++
+                result.weekHourBuckets[zdt.dayOfWeek.value - 1][zdt.hour]++
+                result.dayCounts.merge(epochDay, 1L, Long::plus)
             }
 
             if (songKey != null) {
                 if (qualified) result.songCounts.merge(songKey, 1L, Long::plus)
                 result.songPlayed.merge(songKey, playedMs, Long::plus)
+                if (trackMonths && songId != null) {
+                    if (qualified) result.monthSongCounts.getOrPut(zdt.monthValue) { HashMap() }
+                        .merge(songKey, 1L, Long::plus)
+                    result.monthSongPlayed.getOrPut(zdt.monthValue) { HashMap() }.merge(songKey, playedMs, Long::plus)
+                }
                 if (songId == null) {
                     row[ListenTable.recordingMsid]?.let { result.songMsid.putIfAbsent(songKey, it) }
                     result.songDisplay.putIfAbsent(
@@ -379,12 +467,19 @@ class ListeningStatsService : Service() {
                     if (qualified) result.unmatchedArtistCounts.merge(artistKey, 1L, Long::plus)
                     result.unmatchedArtistPlayed.merge(artistKey, playedMs, Long::plus)
                     if (artistName != null) result.artistDisplay.putIfAbsent(artistKey, artistName)
+                    if (trackMonths) {
+                        if (qualified) result.monthUnmatchedArtistCounts.getOrPut(zdt.monthValue) { HashMap() }
+                            .merge(artistKey, 1L, Long::plus)
+                        result.monthUnmatchedArtistPlayed.getOrPut(zdt.monthValue) { HashMap() }
+                            .merge(artistKey, playedMs, Long::plus)
+                    }
                 }
                 val albumKey = albumKeyOf(row[ListenTable.releaseMbid], releaseName)
                 if (albumKey != null) {
                     if (qualified) result.unmatchedAlbumCounts.merge(albumKey, 1L, Long::plus)
                     result.unmatchedAlbumPlayed.merge(albumKey, playedMs, Long::plus)
                     if (releaseName != null) result.albumDisplay.putIfAbsent(albumKey, releaseName)
+                    if (artistName != null) result.albumArtistDisplay.putIfAbsent(albumKey, artistName)
                 }
             }
         }
@@ -542,8 +637,21 @@ class ListeningStatsService : Service() {
                 ?.let { library.creditNames[songId] = it }
         }
 
-        val artistIds =
-            (inRangeSongIds.flatMap { library.songArtists[it].orEmpty() } + library.artistIdByMbid.values).distinct()
+        val albumIds = (library.songMeta.values.map { it.albumId } + library.albumIdByReleaseMbid.values).distinct()
+        val albumArtists = HashMap<PlatformUUID, MutableList<Pair<PlatformUUID, String?>>>()
+        albumIds.chunked(CHUNK_SIZE).forEach { chunk ->
+            AlbumArtistTable
+                .select(AlbumArtistTable.albumId, AlbumArtistTable.artistId, AlbumArtistTable.joinPhrase)
+                .where { AlbumArtistTable.albumId inList chunk }
+                .orderBy(AlbumArtistTable.position to SortOrder.ASC, AlbumArtistTable.artistId to SortOrder.ASC)
+                .forEach {
+                    albumArtists.getOrPut(it[AlbumArtistTable.albumId].value) { mutableListOf() }
+                        .add(it[AlbumArtistTable.artistId].value to it[AlbumArtistTable.joinPhrase])
+                }
+        }
+
+        val artistIds = (inRangeSongIds.flatMap { library.songArtists[it].orEmpty() } +
+            library.artistIdByMbid.values + albumArtists.values.flatten().map { it.first }).distinct()
         artistIds.chunked(CHUNK_SIZE).forEach { chunk ->
             ArtistTable
                 .select(ArtistTable.id, ArtistTable.name, ArtistTable.image)
@@ -555,7 +663,16 @@ class ListeningStatsService : Service() {
                 }
         }
 
-        val albumIds = (library.songMeta.values.map { it.albumId } + library.albumIdByReleaseMbid.values).distinct()
+        for ((albumId, credits) in albumArtists) {
+            library.albumArtistIds[albumId] = credits.first().first
+            val names = credits.mapNotNull { (artistId, joinPhrase) ->
+                library.artistNames[artistId]?.let { it to joinPhrase }
+            }
+            library.albumArtistNames[albumId] = names.mapIndexed { index, (name, joinPhrase) ->
+                if (index == names.lastIndex) name else name + (joinPhrase ?: ", ")
+            }.joinToString("").trim().ifBlank { null } ?: continue
+        }
+
         albumIds.chunked(CHUNK_SIZE).forEach { chunk ->
             AlbumTable
                 .select(AlbumTable.id, AlbumTable.name, AlbumTable.titleTags, AlbumTable.cover)
@@ -645,7 +762,7 @@ class ListeningStatsService : Service() {
     }
 
     private fun rangeWindow(range: StatsRange, timezone: String, nowMs: Long): RangeWindow {
-        val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneOffset.UTC }
+        val zone = zoneOf(timezone)
         val now = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone)
         val today = now.toLocalDate()
         val dayStart = today.atStartOfDay(zone)
@@ -668,8 +785,61 @@ class ListeningStatsService : Service() {
             rangeEnd = rangeEndZdt?.toInstant()?.toEpochMilli() ?: nowMs,
             previousStart = previousStartZdt?.toInstant()?.toEpochMilli(),
             today = today,
+            dailyBreakdown = range != StatsRange.ALL_TIME,
         )
     }
+
+    private fun periodWindow(period: StatsPeriod, timezone: String, nowMs: Long): RangeWindow {
+        val zone = zoneOf(timezone)
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        return when (period) {
+            is StatsPeriod.Calendar -> {
+                require(period.year in MIN_YEAR..MAX_YEAR) { "year must be in $MIN_YEAR..$MAX_YEAR" }
+                val month = period.month
+                require(month == null || month in 1..12) { "month must be in 1..12" }
+                val start = LocalDate.of(period.year, month ?: 1, 1)
+                val (end, previous) = if (month == null) {
+                    start.plusYears(1) to start.minusYears(1)
+                } else {
+                    start.plusMonths(1) to start.minusMonths(1)
+                }
+                RangeWindow(
+                    zone = zone,
+                    rangeStart = start.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    rangeEnd = end.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    previousStart = previous.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    today = today,
+                    dailyBreakdown = true,
+                    calendarYear = period.year.takeIf { month == null },
+                )
+            }
+
+            is StatsPeriod.Custom -> {
+                require(period.start >= 0) { "start must not be negative" }
+                require(period.start < period.end) { "end must be after start" }
+                require(period.end - period.start <= MAX_CUSTOM_WINDOW_MS) { "a custom window may span at most 20 years" }
+                RangeWindow(
+                    zone = zone,
+                    rangeStart = period.start,
+                    rangeEnd = period.end,
+                    previousStart = (period.start - (period.end - period.start)).coerceAtLeast(0L),
+                    today = today,
+                    dailyBreakdown = true,
+                )
+            }
+
+            StatsPeriod.AllTime -> RangeWindow(
+                zone = zone,
+                rangeStart = 0L,
+                rangeEnd = nowMs,
+                previousStart = null,
+                today = today,
+                dailyBreakdown = false,
+            )
+        }
+    }
+
+    private fun zoneOf(timezone: String): ZoneId = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneOffset.UTC }
 
     private data class RangeWindow(
         val zone: ZoneId,
@@ -677,6 +847,8 @@ class ListeningStatsService : Service() {
         val rangeEnd: Long,
         val previousStart: Long?,
         val today: LocalDate,
+        val dailyBreakdown: Boolean,
+        val calendarYear: Int? = null,
     )
 
     private data class UnmatchedDisplay(
@@ -695,6 +867,14 @@ class ListeningStatsService : Service() {
         var previousListenedMs = 0L
         val hourBuckets = LongArray(24)
         val dayBuckets = LongArray(7)
+        val weekHourBuckets = Array(7) { LongArray(24) }
+        val dayCounts = HashMap<Long, Long>()
+        val dayPlayed = HashMap<Long, Long>()
+        val monthSongCounts = HashMap<Int, HashMap<SongKey, Long>>()
+        val monthSongPlayed = HashMap<Int, HashMap<SongKey, Long>>()
+        val monthUnmatchedArtistCounts = HashMap<Int, HashMap<ArtistKey, Long>>()
+        val monthUnmatchedArtistPlayed = HashMap<Int, HashMap<ArtistKey, Long>>()
+        val albumArtistDisplay = HashMap<AlbumKey, String>()
         val songCounts = LinkedHashMap<SongKey, Long>()
         val songPlayed = HashMap<SongKey, Long>()
         val songFirstSeen = HashMap<SongKey, Long>()
@@ -719,6 +899,8 @@ class ListeningStatsService : Service() {
         val artistImages = HashMap<PlatformUUID, PlatformUUID?>()
         val albumNames = HashMap<PlatformUUID, String>()
         val albumCovers = HashMap<PlatformUUID, PlatformUUID?>()
+        val albumArtistIds = HashMap<PlatformUUID, PlatformUUID>()
+        val albumArtistNames = HashMap<PlatformUUID, String>()
         val artistIdByMbid = HashMap<PlatformUUID, PlatformUUID>()
         val albumIdByReleaseMbid = HashMap<PlatformUUID, PlatformUUID>()
         val coverByReleaseMbid = HashMap<PlatformUUID, PlatformUUID>()
@@ -726,6 +908,10 @@ class ListeningStatsService : Service() {
 
     private companion object {
         const val CHUNK_SIZE = 1000
+        const val MAX_DAY_ENTRIES = 367
+        const val MIN_YEAR = 1970
+        const val MAX_YEAR = 9999
+        const val MAX_CUSTOM_WINDOW_MS = 20L * 366 * 24 * 60 * 60 * 1000
     }
 }
 
@@ -742,6 +928,14 @@ class RpcListeningStatsService(
         topOrder: TopOrder
     ): ListeningStats =
         service.stats(user.id, range, timezone, topLimit.coerceIn(1, 100), topOrder)
+
+    override suspend fun getStatsForPeriod(
+        period: StatsPeriod,
+        timezone: String,
+        topLimit: Int,
+        topOrder: TopOrder
+    ): ListeningStats =
+        service.statsForPeriod(user.id, period, timezone, topLimit.coerceIn(1, 100), topOrder)
 
     override suspend fun getTopSongs(
         range: StatsRange,
