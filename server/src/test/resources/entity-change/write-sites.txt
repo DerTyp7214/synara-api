@@ -219,6 +219,8 @@ server/src/main/kotlin/dev/dertyp/services/SongService.kt | upsertSong | SongArt
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | upsertSong | SongMusicBrainzTable | upsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | upsertSong | SongTable | upsert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/SongService.kt | writeProviderUrl | SongProviderTable | upsert | 1 | RECORDED
+server/src/main/kotlin/dev/dertyp/services/SynaraIdService.kt | tag | SongTable | update | 1 | RECORDED
+server/src/main/kotlin/dev/dertyp/services/SynaraIdService.kt | tag | SongVariantTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/TimecodeTagService.kt | clearTags | TimecodeTagTable | deleteWhere | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/TimecodeTagService.kt | insertTag | TimecodeTagTable | insertAndGetId | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/TimecodeTagService.kt | removeTag | TimecodeTagTable | deleteWhere | 1 | RECORDED
