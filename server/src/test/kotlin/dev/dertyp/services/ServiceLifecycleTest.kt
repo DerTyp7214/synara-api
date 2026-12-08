@@ -49,6 +49,20 @@ class ServiceLifecycleTest {
     }
 
     @Test
+    fun `a service stopped before it used its scope launches nothing afterwards`() = runTest {
+        val service = ScopedService("a", mutableListOf())
+
+        service.stopService()
+        var ran = false
+        val job = service.launchInScope { ran = true }
+
+        withContext(Dispatchers.Default) { withTimeout(5_000) { job.join() } }
+        assertTrue(job.isCancelled)
+        assertFalse(ran)
+        assertFalse(service.scopeJob().isActive)
+    }
+
+    @Test
     fun `stopAll stops services in reverse registration order and continues after a failure`() = runTest {
         val stopped = Collections.synchronizedList(mutableListOf<String>())
         val first = ScopedService("first", stopped)
