@@ -300,6 +300,14 @@ CURATED = {
         "does": "Queues every song, album and artist for search indexing. It has no schedule and does nothing off PostgreSQL.",
         "targets": [("database", "Queue everything", "JDBC", "inserts all songs, albums and artists into search_index_queue", SCHEDULE + "SearchIndexRebuildWorker.kt:42", "PostgreSQL only")],
     },
+    "synara-id-backfill": {
+        "group": "audio",
+        "does": "Writes the song id as a SYNARA_ID tag into every song file and Atmos variant that lacks it or carries another id. It has no schedule and an interrupted run resumes.",
+        "targets": [
+            ("library-files", "SYNARA_ID tag", "filesystem", "reads the tag and writes it where it is missing or different", S + "services/SynaraIdService.kt:33", None),
+            ("database", "File size", "JDBC", "updates fileSize of the song or Atmos variant after a write", S + "services/SynaraIdService.kt:37", None),
+        ],
+    },
     "listenbrainz-sync": {
         "group": "sync",
         "does": "Pulls new listens for every linked ListenBrainz account.",
