@@ -2,6 +2,7 @@ package dev.dertyp.services
 
 import dev.dertyp.*
 import dev.dertyp.audio.AudioProbe
+import dev.dertyp.audio.SynaraIdTag
 import dev.dertyp.audio.isLossless
 import dev.dertyp.audio.LosslessFormat
 import dev.dertyp.audio.TranscodedSongRepository
@@ -1362,6 +1363,25 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             }.insertedCount > 0
         }
         entityEvents.updated(EntityType.SONG, inserted.map { it.first })
+    }
+
+    private fun readSynaraId(path: String): UUID? = try {
+        SynaraIdTag.read(File(path))
+    } catch (e: Exception) {
+        logger.warn("Reading ${SynaraIdTag.NAME} from $path failed: ${e.message}")
+        null
+    }
+
+    private fun tagSynaraId(path: String, songId: UUID, presentId: UUID?): Long? {
+        val file = File(path)
+        if (!file.isFile) return null
+        return try {
+            if (presentId != songId) SynaraIdTag.write(file, songId)
+            file.length()
+        } catch (e: Exception) {
+            logger.warn("Writing ${SynaraIdTag.NAME} to $path failed: ${e.message}")
+            null
+        }
     }
 
     fun mapVariant(row: ResultRow) = AudioInfo(
@@ -2760,7 +2780,14 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             val atmosSongs = existingSongMap.filter { (song, _) -> song.atmosPath != null }
             if (atmosSongs.isNotEmpty()) {
                 val variants = atmosSongs.map { (song, existing) -> Triple(existing.id, song.atmosPath!!, song.atmos) }
-                dbQuery { insertVariants(SongVariantKind.ATMOS, variants) }
+                val atmosSizes = variants
+                    .map { (songId, path, _) -> async(Dispatchers.IO) { tagSynaraId(path, songId, readSynaraId(path)) } }
+                    .awaitAll()
+                dbQuery {
+                    insertVariants(SongVariantKind.ATMOS, variants.zip(atmosSizes) { (songId, path, info), size ->
+                        Triple(songId, path, info?.copy(fileSize = size ?: info.fileSize))
+                    })
+                }
                 logBlock("Atmos variant updates")
             }
 
@@ -2797,6 +2824,32 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             }
             logBlock("Uniqueness filtering")
 
+            val presentIds = filteredSongs
+                .map { song -> async(Dispatchers.IO) { readSynaraId(song.path) } }
+                .awaitAll()
+            val takenIds = presentIds
+                .filterNotNull()
+                .distinct()
+                .chunked(maxBatchSize / 3)
+                .flatMap { ids ->
+                    dbQuery {
+                        SongTable.select(SongTable.id).where { SongTable.id inList ids }.map { it[SongTable.id].value }
+                    }
+                }
+                .toMutableSet()
+            val songIds = presentIds.map { presentId -> presentId?.takeIf { takenIds.add(it) } ?: UUID.randomUUID() }
+            val songSizes = filteredSongs.indices
+                .map { index -> async(Dispatchers.IO) { tagSynaraId(filteredSongs[index].path, songIds[index], presentIds[index]) } }
+                .awaitAll()
+            val atmosSizes = filteredSongs.indices
+                .map { index ->
+                    async(Dispatchers.IO) {
+                        filteredSongs[index].atmosPath?.let { tagSynaraId(it, songIds[index], readSynaraId(it)) }
+                    }
+                }
+                .awaitAll()
+            logBlock("Synara id tagging")
+
             val recordingIds = filteredSongs.mapNotNull { it.musicBrainzId }.distinct()
             val cachedRecordings = recordingIds
                 .chunked(maxBatchSize / 3)
@@ -2815,10 +2868,12 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             logBlock("MusicBrainz cache lookup")
 
             val insertedSongs: List<Pair<UUID, InsertableSong>> = dbQuery {
-                val inserted = SongTable.batchInsert(filteredSongs) { song ->
+                val inserted = SongTable.batchInsert(filteredSongs.indices.toList()) { index ->
+                    val song = filteredSongs[index]
                     val albumId = albumIdMap[song.album]
                     val imageId = song.coverHash?.let { imageIdMap[it] }
 
+                    this[SongTable.id] = songIds[index]
                     this[SongTable.title] = song.title
                     this[SongTable.titleTags] = encodeTitleTags(song.tags)
                     this[SongTable.albumId] = albumId!!
@@ -2835,7 +2890,7 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     this[SongTable.sampleRate] = song.audio.sampleRate
                     this[SongTable.bitsPerSample] = song.audio.bitsPerSample
                     this[SongTable.bitRate] = song.audio.bitRate
-                    this[SongTable.fileSize] = song.audio.fileSize
+                    this[SongTable.fileSize] = songSizes[index] ?: song.audio.fileSize
                     this[SongTable.channels] = song.audio.channels
                     this[SongTable.cover] = imageId
                     this[SongTable.isrc] = song.isrc
@@ -2843,8 +2898,10 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                 syncSongTitleTags(inserted.map { (songId, song) -> songId to song.tags })
                 entityEvents.created(EntityType.SONG, inserted.map { it.first })
 
-                val atmosVariants = inserted.mapNotNull { (songId, songData) ->
-                    songData.atmosPath?.let { Triple(songId, it, songData.atmos) }
+                val atmosVariants = inserted.mapIndexedNotNull { index, (songId, songData) ->
+                    songData.atmosPath?.let { path ->
+                        Triple(songId, path, songData.atmos?.let { it.copy(fileSize = atmosSizes[index] ?: it.fileSize) })
+                    }
                 }
                 if (atmosVariants.isNotEmpty()) insertVariants(SongVariantKind.ATMOS, atmosVariants)
 

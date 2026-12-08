@@ -10,6 +10,7 @@ val audioModule = module {
     singleOf(::AudioAnalysisService)
     singleOf(::FlacAnalysisService)
     singleOf(::PcmAnalysisService)
+    singleOf(::SynaraIdService)
     singleOf(::AudioStartAnalysisService)
     singleOf(::AtmosProcessor)
     singleOf(::Transcoder)

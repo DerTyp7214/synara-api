@@ -202,17 +202,25 @@ class WorkerTaskDefaultsTest {
         TriggerDefinition.Cron("15 * * * *")
     )
 
+    private val synaraIdBackfillDefault = TaskConfiguration(
+        TaskKeys.SYNARA_ID_BACKFILL,
+        "Synara ID Tag Backfill",
+        true,
+        TriggerDefinition.Manual
+    )
+
     @Test
-    fun `generated defaults reproduce every legacy default and add the animated images and quiz expiry tasks`() {
+    fun `generated defaults reproduce every legacy default and add the animated images, quiz expiry and synara id backfill tasks`() {
         val generated = ScheduledTaskConfigurationService.DEFAULTS.associateBy { it.key }
 
-        assertEquals(legacyDefaults.size + 2, generated.size)
+        assertEquals(legacyDefaults.size + 3, generated.size)
         assertEquals(ScheduledTaskConfigurationService.DEFAULTS.size, generated.size)
         legacyDefaults.forEach { legacy ->
             assertEquals(legacy, generated[legacy.key], "Default for ${legacy.key}")
         }
         assertEquals(animatedImagesDefault, generated[TaskKeys.DELETE_UNREFERENCED_ANIMATED_IMAGES])
         assertEquals(quizExpiryDefault, generated[TaskKeys.QUIZ_EXPIRY])
+        assertEquals(synaraIdBackfillDefault, generated[TaskKeys.SYNARA_ID_BACKFILL])
     }
 
     @Test
