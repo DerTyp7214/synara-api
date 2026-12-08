@@ -1,5 +1,6 @@
 package dev.dertyp.services
 
+import dev.dertyp.core.deleteWithEmptyParents
 import dev.dertyp.core.paging
 import dev.dertyp.core.sha256
 import dev.dertyp.data.AnimatedImage
@@ -165,8 +166,7 @@ class AnimatedImageService(
                 val idsToDelete = batch.map { it.first }
 
                 batch.forEach { (_, path) ->
-                    val filePath = Path(storageService.animatedImagesPath, path)
-                    if (filePath.exists()) filePath.deleteIfExists()
+                    Path(storageService.animatedImagesPath, path).deleteWithEmptyParents(Path(storageService.animatedImagesPath))
                 }
 
                 AnimatedImageTable.deleteWhere { AnimatedImageTable.id inList idsToDelete }

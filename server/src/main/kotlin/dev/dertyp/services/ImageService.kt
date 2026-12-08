@@ -4,6 +4,7 @@ import com.sksamuel.scrimage.ImmutableImage
 import dev.dertyp.ApiClient
 import dev.dertyp.core.HttpClientPriority
 import dev.dertyp.core.UnauthorizedException
+import dev.dertyp.core.deleteWithEmptyParents
 import dev.dertyp.core.isImage
 import dev.dertyp.core.isURL
 import dev.dertyp.core.paging
@@ -401,8 +402,7 @@ class ImageService(
 
             dbQuery {
                 batch.forEach { (_, path) ->
-                    val imagePath = Path(storageService.imagesPath, path)
-                    if (imagePath.exists()) imagePath.deleteIfExists()
+                    Path(storageService.imagesPath, path).deleteWithEmptyParents(Path(storageService.imagesPath))
                 }
 
                 ImageTable.deleteWhere { ImageTable.id inList batch.map { it.first } }

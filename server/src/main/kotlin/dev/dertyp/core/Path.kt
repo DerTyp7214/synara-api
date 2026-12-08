@@ -1,8 +1,10 @@
 package dev.dertyp.core
 
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.Path
 import kotlin.io.path.absolute
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.isSymbolicLink
 import kotlin.io.path.readSymbolicLink
 
@@ -16,6 +18,18 @@ fun Path.isInside(parentDirectoryPath: Path): Boolean {
     val absoluteParent = parentDirectoryPath.toAbsolutePath().normalize()
 
     return absoluteFile.startsWith(absoluteParent)
+}
+
+fun Path.deleteWithEmptyParents(root: Path) {
+    deleteIfExists()
+    val stop = root.toAbsolutePath().normalize()
+    var dir = toAbsolutePath().normalize().parent
+    while (dir != null && dir != stop && dir.startsWith(stop)) {
+        val empty = Files.newDirectoryStream(dir).use { !it.iterator().hasNext() }
+        if (!empty) break
+        dir.deleteIfExists()
+        dir = dir.parent
+    }
 }
 
 fun Path.getModifiedSince(
