@@ -49,4 +49,5 @@ The pages workflow regenerates the HTML pages on every push to master and publis
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module map, request flow, package layout, DI, workers, migrations, generators. |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Cloning, running, testing, the `common-rpc` submodule workflow, adding an RPC method, troubleshooting. |
+| [POSTGRES_UPGRADE.md](POSTGRES_UPGRADE.md) | Upgrading the PostgreSQL major version in Docker, compose and TrueNAS: dump/restore and `pg_upgrade --link`, rollback, version pinning. |
 | [DEPRECATIONS.md](DEPRECATIONS.md) | Checklist of what to remove or change when an API, UI schema or plugin API version bump reaches a target version. |

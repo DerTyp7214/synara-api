@@ -70,7 +70,7 @@ services:
       test:
         - CMD-SHELL
         - pg_isready -U postgres
-    image: postgres
+    image: postgres:19
     platform: linux/amd64
     ports:
       - '6432:5432'

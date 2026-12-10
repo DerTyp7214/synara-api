@@ -36,7 +36,7 @@ The full index is at [docs/README.md](docs/README.md); Swagger/OpenAPI documenta
 
 **Extend the server**: [Plugins](docs/PLUGINS.md) · [MCP](docs/MCP.md) · [Listen Backup](docs/LISTEN_BACKUP.md) · [Credential Server](docs/CREDENTIAL_SERVER.md)
 
-**Work on the server**: [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md)
+**Work on the server**: [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [PostgreSQL Upgrade](docs/POSTGRES_UPGRADE.md)
 
 ## Writing a client
 
