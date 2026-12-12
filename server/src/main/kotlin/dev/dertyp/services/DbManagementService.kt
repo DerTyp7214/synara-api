@@ -18,7 +18,11 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.core.dao.id.IdTable
+import org.jetbrains.exposed.v1.core.statements.BatchUpdateStatement
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.*
+import org.jetbrains.exposed.v1.jdbc.statements.BatchUpdateBlockingExecutable
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import java.io.*
@@ -91,15 +95,59 @@ class DbManagementService(
         tables.associateWith { table -> table.columns.filterNot { it.columnType is TsVectorColumnType } }
     }
 
-    private val parents: Map<Table, Set<Table>> by lazy {
+    private val references: Map<Table, List<ForeignKeyConstraint>> by lazy {
         val known = tables.toSet()
         tables.associateWith { table ->
-            table.foreignKeys.map { it.targetTable }.filter { it != table && it in known }.toSet()
+            table.foreignKeys.filter { it.targetTable != table && it.targetTable in known }
         }
     }
 
-    private val children: Map<Table, List<Table>> by lazy {
-        tables.associateWith { table -> tables.filter { table in parents.getValue(it) } }
+    private val restorePlan: Pair<List<Table>, Set<ForeignKeyConstraint>> by lazy { planRestore() }
+
+    private val restoreOrder: List<Table> get() = restorePlan.first
+
+    private val deferredKeys: Map<Table, List<ForeignKeyConstraint>> by lazy {
+        restorePlan.second.groupBy { it.fromTable }
+    }
+
+    private val parents: Map<Table, Set<Table>> by lazy {
+        tables.associateWith { table ->
+            references.getValue(table).filter { it !in restorePlan.second }.map { it.targetTable }.toSet()
+        }
+    }
+
+    private val referencing: Map<Table, List<Table>> by lazy {
+        tables.associateWith { table ->
+            tables.filter { other -> references.getValue(other).any { it.targetTable == table } }
+        }
+    }
+
+    private fun planRestore(): Pair<List<Table>, Set<ForeignKeyConstraint>> {
+        val pending = tables.toMutableList()
+        val order = mutableListOf<Table>()
+        val deferred = mutableSetOf<ForeignKeyConstraint>()
+        fun blocking(table: Table) = references.getValue(table).filter { it.targetTable in pending && it !in deferred }
+        fun reaches(from: Table, to: Table): Boolean {
+            val seen = mutableSetOf<Table>()
+            val stack = ArrayDeque(listOf(from))
+            while (stack.isNotEmpty()) {
+                val current = stack.removeLast()
+                if (current == to) return true
+                if (seen.add(current)) blocking(current).forEach { stack += it.targetTable }
+            }
+            return false
+        }
+        fun closesCycles(table: Table) = table is IdTable<*> && blocking(table).all { key ->
+            key.from.all { it.columnType.nullable } && reaches(key.targetTable, table)
+        }
+        while (pending.isNotEmpty()) {
+            val next = pending.firstOrNull { blocking(it).isEmpty() }
+                ?: pending.firstOrNull(::closesCycles)?.also { deferred += blocking(it) }
+                ?: pending.first()
+            pending -= next
+            order += next
+        }
+        return order to deferred
     }
 
     override suspend fun exportData(): ByteArray {
@@ -168,6 +216,7 @@ class DbManagementService(
                         }
                     }
                 }
+                restore.linkDeferred()
                 SongPathMerge.merge()
                 SongTable.indices.filter(uniquePath).forEach { index -> index.createStatement().forEach { transaction.exec(it) } }
                 entityChangeRecorder.restartTracking()
@@ -220,6 +269,7 @@ class DbManagementService(
     private inner class Restore {
         private val cleared = mutableSetOf<Table>()
         private val restored = mutableSetOf<Table>()
+        private val links = mutableMapOf<Table, MutableList<Map<String, DbValue>>>()
 
         fun isReady(table: Table) = parents.getValue(table).all { it in restored }
 
@@ -230,14 +280,39 @@ class DbManagementService(
             } else {
                 rows
             }
-            ordered.chunked(CHUNK_SIZE).forEach { insertChunk(table, it) }
+            unlinked(table, ordered).chunked(CHUNK_SIZE).forEach { insertChunk(table, it) }
             restored += table
+        }
+
+        fun linkDeferred() {
+            links.forEach { (table, rows) -> rows.chunked(CHUNK_SIZE).forEach { updateChunk(table, it) } }
+            links.clear()
+        }
+
+        private fun unlinked(table: Table, rows: Sequence<Map<String, DbValue>>): Sequence<Map<String, DbValue>> {
+            val deferred = deferredKeys[table]?.flatMap { it.from }?.map { it.name } ?: return rows
+            val idColumn = (table as IdTable<*>).id.name
+            return rows.map { row ->
+                val values = deferred.filter { row[it] != null && row[it] != DbValue.DbNull }
+                if (values.isEmpty()) return@map row
+                links.getOrPut(table) { mutableListOf() } += (values + idColumn).associateWith { row.getValue(it) }
+                row + values.associateWith { DbValue.DbNull }
+            }
         }
 
         private fun clear(table: Table) {
             if (!cleared.add(table)) return
-            children.getValue(table).forEach { clear(it) }
+            releaseDeferred(table)
+            referencing.getValue(table).filterNot { it in restored }.forEach { clear(it) }
             table.deleteAll()
+        }
+
+        private fun releaseDeferred(table: Table) {
+            val held = deferredKeys[table].orEmpty()
+                .filter { it.deleteRule != ReferenceOption.CASCADE && it.deleteRule != ReferenceOption.SET_NULL }
+                .flatMap { it.from }
+            if (held.isEmpty()) return
+            table.update { statement -> held.forEach { statement.assign(it, DbValue.DbNull) } }
         }
     }
 
@@ -288,7 +363,7 @@ class DbManagementService(
                     else -> deferred.put(table, spoolRows(dis))?.delete()
                 }
             }
-            tables.filter { it in deferred }.forEach { table ->
+            restoreOrder.filter { it in deferred }.forEach { table ->
                 DataInputStream(BufferedInputStream(FileInputStream(deferred.getValue(table)))).use { spooled ->
                     restore.restore(table, readRows(spooled))
                 }
@@ -313,7 +388,7 @@ class DbManagementService(
             val table = tables.find { it.tableName == tableName } ?: continue
             if (restore.isReady(table)) restoreTable(table, cborBytes) else deferred[table] = cborBytes
         }
-        tables.filter { it in deferred }.forEach { restoreTable(it, deferred.getValue(it)) }
+        restoreOrder.filter { it in deferred }.forEach { restoreTable(it, deferred.getValue(it)) }
     }
 
     private fun orderSelfReferences(table: Table, rows: List<Map<String, DbValue>>): List<Map<String, DbValue>> {
@@ -344,15 +419,29 @@ class DbManagementService(
         val restored = columns.getValue(table)
         table.batchInsert(rows) { rowMap ->
             restored.forEach { column ->
-                val dbValue = rowMap[column.name]
-                if (dbValue != null) {
-                    val value = convertFromDbValue(dbValue)
-                    @Suppress("UNCHECKED_CAST")
-                    this[column as Column<Any?>] = value?.let { column.columnType.valueFromDB(it) }
-                }
+                rowMap[column.name]?.let { assign(column, it) }
             }
         }
         TransactionManager.current().closeExecutedStatements()
+    }
+
+    private fun updateChunk(table: Table, rows: List<Map<String, DbValue>>) {
+        val idTable = table as IdTable<*>
+        val linked = deferredKeys.getValue(table).flatMap { it.from }
+        val statement = BatchUpdateStatement(idTable)
+        rows.forEach { row ->
+            val id = checkNotNull(convertFromDbValue(row.getValue(idTable.id.name)))
+            statement.addBatch(checkNotNull(idTable.id.columnType.valueFromDB(id)))
+            linked.forEach { column -> statement.assign(column, row[column.name] ?: DbValue.DbNull) }
+        }
+        BatchUpdateBlockingExecutable(statement).execute(TransactionManager.current())
+        TransactionManager.current().closeExecutedStatements()
+    }
+
+    private fun UpdateBuilder<*>.assign(column: Column<*>, dbValue: DbValue) {
+        val value = convertFromDbValue(dbValue)
+        @Suppress("UNCHECKED_CAST")
+        this[column as Column<Any?>] = value?.let { column.columnType.valueFromDB(it) }
     }
 
     private class ShieldedOutputStream(output: OutputStream) : FilterOutputStream(output) {

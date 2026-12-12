@@ -19,6 +19,8 @@ import dev.dertyp.db.EntityChangeScopeTable
 import dev.dertyp.db.EntityChangeTable
 import dev.dertyp.db.EntityChangeTrackingTable
 import dev.dertyp.db.ImageTable
+import dev.dertyp.db.LyricsCandidateStatus
+import dev.dertyp.db.LyricsCandidateTable
 import dev.dertyp.db.MigrationBase
 import dev.dertyp.db.ScheduledTaskLogTable
 import dev.dertyp.db.SearchIndexEntityType
@@ -31,6 +33,7 @@ import dev.dertyp.db.TsVectorColumnType
 import dev.dertyp.db.UserEntityChangeTable
 import dev.dertyp.db.UserSongTable
 import dev.dertyp.db.UserTable
+import dev.dertyp.services.models.LyricsMatch
 import io.ktor.server.config.MapApplicationConfig
 import io.mockk.every
 import io.mockk.mockk
@@ -53,6 +56,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.junit.jupiter.api.AfterEach
@@ -522,6 +526,87 @@ class DbManagementServiceTest : KoinTest {
 
             assertLibrary(imageId, albumId, songId, "backup")
         }
+
+    private fun linkPreferredLyrics(songId: UUID, candidateId: UUID) {
+        transaction(database) {
+            LyricsCandidateTable.insert {
+                it[id] = candidateId
+                it[LyricsCandidateTable.songId] = songId
+                it[provider] = "lrclib"
+                it[status] = LyricsCandidateStatus.FOUND
+                it[match] = LyricsMatch.VERIFIED
+                it[plain] = "line"
+                it[fetchedAt] = 1_000
+            }
+            SongTable.update({ SongTable.id eq songId }) {
+                it[preferredLyricsCandidate] = candidateId
+            }
+        }
+    }
+
+    private fun assertPreferredLyrics(songId: UUID, candidateId: UUID) {
+        transaction(database) {
+            val candidate = LyricsCandidateTable.selectAll().single()
+            assertEquals(candidateId, candidate[LyricsCandidateTable.id].value)
+            assertEquals(songId, candidate[LyricsCandidateTable.songId].value)
+            assertEquals("lrclib", candidate[LyricsCandidateTable.provider])
+            assertEquals("line", candidate[LyricsCandidateTable.plain])
+            assertEquals(candidateId, SongTable.selectAll().single()[SongTable.preferredLyricsCandidate]?.value)
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a song whose preferred lyrics candidate references it restores into a cleared database`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val imageId = UUID.randomUUID()
+        val albumId = UUID.randomUUID()
+        val songId = UUID.randomUUID()
+        val candidateId = UUID.randomUUID()
+        insertLibrary(imageId, albumId, songId, "backup")
+        linkPreferredLyrics(songId, candidateId)
+        val exportedData = service.exportData()
+        val tables = getDiscoveredTables(service).toTypedArray()
+        transaction(database) {
+            SchemaUtils.drop(*tables)
+            SchemaUtils.create(*tables)
+        }
+
+        service.importData(exportedData)
+
+        assertLibrary(imageId, albumId, songId, "backup")
+        assertPreferredLyrics(songId, candidateId)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a song whose preferred lyrics candidate references it restores over linked current rows`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val imageId = UUID.randomUUID()
+        val albumId = UUID.randomUUID()
+        val songId = UUID.randomUUID()
+        val candidateId = UUID.randomUUID()
+        insertLibrary(imageId, albumId, songId, "backup")
+        linkPreferredLyrics(songId, candidateId)
+        val exportedData = service.exportData()
+        transaction(database) {
+            SongTable.deleteAll()
+            AlbumTable.deleteAll()
+            ImageTable.deleteAll()
+        }
+        val currentSong = UUID.randomUUID()
+        insertLibrary(UUID.randomUUID(), UUID.randomUUID(), currentSong, "current")
+        linkPreferredLyrics(currentSong, UUID.randomUUID())
+
+        service.importData(exportedData)
+
+        assertLibrary(imageId, albumId, songId, "backup")
+        assertPreferredLyrics(songId, candidateId)
+    }
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
