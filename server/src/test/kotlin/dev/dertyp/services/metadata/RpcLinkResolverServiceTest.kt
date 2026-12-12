@@ -1,6 +1,7 @@
 package dev.dertyp.services.metadata
 
 import dev.dertyp.ApiClient
+import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.ApplicationScope
 import dev.dertyp.core.HttpClientQueueService
 import dev.dertyp.credentials.CredentialNames
@@ -16,6 +17,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.config.MapApplicationConfig
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
@@ -40,7 +42,12 @@ class RpcLinkResolverServiceTest {
     @BeforeEach
     fun setup() {
         credentialProvider = FakeCredentialProvider()
-        startKoin { modules(module { single<CredentialProvider> { credentialProvider } }) }
+        startKoin {
+            modules(module {
+                single<CredentialProvider> { credentialProvider }
+                single { ServerConfig(MapApplicationConfig()) }
+            })
+        }
         val engine = MockEngine { request ->
             paths += request.url.encodedPath
             val body = if (request.url.encodedPath == "/resolve") {

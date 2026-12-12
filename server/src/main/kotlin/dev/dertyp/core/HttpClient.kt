@@ -92,6 +92,11 @@ class HttpClientQueueService : Service() {
     private val hostLocks = ConcurrentHashMap<String, Mutex>()
     private val hostQueues = ConcurrentHashMap<String, PriorityBlockingQueue<QueuedRequest>>()
     private val hostLastRequest = ConcurrentHashMap<String, Instant>()
+    private val hostMinIntervals = ConcurrentHashMap<String, Duration>()
+
+    fun setMinInterval(host: String, interval: Duration) {
+        hostMinIntervals[host] = interval
+    }
 
     private data class RateLimitState(
         val limit: Int,
@@ -215,10 +220,9 @@ class HttpClientQueueService : Service() {
                 val last = hostLastRequest[host]
                 val now = Clock.System.now()
 
-                var delayTime = when {
+                var delayTime = hostMinIntervals[host] ?: when {
                     LYRICS_PROVIDER_HOSTS.any { host == it || host.endsWith(".$it") } -> 2.seconds
                     host.contains("musicbrainz.org") -> 1.seconds
-                    host.contains("linkresolver.synara.audio") -> 10.milliseconds
                     host.contains("theaudiodb.com") -> 500.milliseconds
                     host.contains("googleapis.com") || host.contains("youtube.com") -> 1.seconds
                     host.contains("listenbrainz.org") -> 10.milliseconds

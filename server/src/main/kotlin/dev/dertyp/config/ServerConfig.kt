@@ -318,10 +318,25 @@ fun ApplicationConfig.toLyricsProvidersConfig(): LyricsProvidersConfig = LyricsP
         ?: LyricsProvidersConfig.DEFAULT_PROVIDERS,
 )
 
-data class LinkResolverConfig(val apiKey: String)
+data class LinkResolverConfig(val apiKey: String, val url: String = DEFAULT_URL) {
+    val host: String? get() = hostOf(url)
+
+    companion object {
+        const val URL_PATH = "linkresolver.url"
+        const val DEFAULT_URL = "https://linkresolver.synara.audio"
+
+        fun normalizeUrl(raw: String?): String {
+            val url = raw?.trim()?.trimEnd('/')?.ifBlank { null } ?: return DEFAULT_URL
+            return if ("://" in url) url else "http://$url"
+        }
+
+        private fun hostOf(url: String): String? = runCatching { Url(url).host }.getOrNull()?.ifBlank { null }
+    }
+}
 
 fun ApplicationConfig.toLinkResolverConfig(): LinkResolverConfig = LinkResolverConfig(
     apiKey = tryGetString("linkresolver.apiKey") ?: "",
+    url = LinkResolverConfig.normalizeUrl(tryGetString(LinkResolverConfig.URL_PATH)),
 )
 
 data class YoutubeApiConfig(val apiKey: String?)

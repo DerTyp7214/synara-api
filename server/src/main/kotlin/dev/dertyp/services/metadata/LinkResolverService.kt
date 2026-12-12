@@ -1,7 +1,9 @@
 package dev.dertyp.services.metadata
 
 import dev.dertyp.ApiClient
+import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.HttpClientPriority
+import dev.dertyp.core.HttpClientQueueService
 import dev.dertyp.credentials.CredentialNames
 import dev.dertyp.credentials.ResolvedCredential
 import dev.dertyp.services.Service
@@ -18,11 +20,19 @@ import org.koin.core.component.inject
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 class LinkResolverService : Service() {
-    private val baseUrl = "https://linkresolver.synara.audio"
+    private val config by inject<ServerConfig>()
+    private val baseUrl get() = config.providers.linkResolver.url
     private val credentialProvider by inject<CredentialProvider>()
+
+    private val queue: HttpClientQueueService by lazy {
+        ApiClient.queueInstance.also { queue ->
+            config.providers.linkResolver.host?.let { queue.setMinInterval(it, REQUEST_SPACING) }
+        }
+    }
 
     val enabled: Boolean get() = credentialProvider.isAvailable(CredentialNames.LINKRESOLVER_API)
 
@@ -43,7 +53,7 @@ class LinkResolverService : Service() {
             try {
                 val apiKey = apiKey() ?: return
                 val response =
-                    ApiClient.queueInstance.enqueue("$baseUrl/supported", priority = HttpClientPriority.NORMAL) {
+                    queue.enqueue("$baseUrl/supported", priority = HttpClientPriority.NORMAL) {
                         header("X-API-Key", apiKey)
                     }
                 if (response.status.value in 200..299) {
@@ -126,7 +136,7 @@ class LinkResolverService : Service() {
 
         return try {
             val apiKey = apiKey() ?: return emptyList()
-            val response = ApiClient.queueInstance.enqueue("$baseUrl/resolve", priority = priority) {
+            val response = queue.enqueue("$baseUrl/resolve", priority = priority) {
                 header("X-API-Key", apiKey)
                 when {
                     url != null -> parameter("url", url)
@@ -166,6 +176,7 @@ class LinkResolverService : Service() {
 
     companion object {
         private val SUPPORTED_TTL: Duration = 24.hours
+        private val REQUEST_SPACING: Duration = 10.milliseconds
 
         private val DEFAULT_SUPPORTED_HOSTS = listOf(
             "open.spotify.com",

@@ -88,6 +88,7 @@ proxy:
   key: ${PROXY_KEY:}
 linkresolver:
   apiKey: ${LINKRESOLVER_API_KEY:}
+  url: ${LINKRESOLVER_URL:https://linkresolver.synara.audio}
 youtube:
   apiKey: ${YOUTUBE_API_KEY:}
 lyrics:

@@ -155,6 +155,16 @@ class HttpClientQueueServiceTest {
         assertRetryWaits(headersOf(HttpHeaders.RetryAfter, at), 1.seconds)
     }
 
+    @Test
+    fun `setMinInterval spaces requests to its host`(): Unit = runBlocking {
+        queueService.setMinInterval("paced.example.com", 1.seconds)
+
+        val started = TimeSource.Monotonic.markNow()
+        repeat(3) { queueService.enqueue("https://paced.example.com/$it") }
+
+        assertTrue(started.elapsedNow() >= 2.seconds)
+    }
+
     private suspend fun assertRetryWaits(limited: Headers, atLeast: Duration) {
         val calls = AtomicInteger()
         every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
