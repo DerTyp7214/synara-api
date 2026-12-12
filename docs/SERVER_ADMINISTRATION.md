@@ -1,0 +1,175 @@
+# Server Administration
+
+This page covers the parts of running a Synara server that are not about a single API call: backups and restores, setting a new server up from a backup or from another server, the mDNS announcement on the local network, and the external services the server talks to on its own. Every environment variable mentioned here is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). The image cache has its own page, [IMAGE_CACHE.md](IMAGE_CACHE.md).
+
+## Backups
+
+A system backup is a ZIP file with a dump of the whole database and an index of the cover images. It is written by `BackupService` (`services/BackupService.kt`).
+
+### When a backup runs
+
+The `Database Backup` task (key `database-backup`, `services/schedule/DatabaseBackupWorker.kt`) has the default schedule `0 2 * * *`: every day at 02:00. Cron triggers are evaluated in the JVM's default time zone (`ZoneId.systemDefault()` in `CronTrigger`, `plugin-api/src/main/kotlin/dev/dertyp/plugins/Triggers.kt`). The Docker images and compose files set no `TZ`, so in a container the time is that of the container's default zone.
+
+- **Run one now:** `IBackupService.createBackup()` starts the task in the background and returns `null` at once. `IScheduledTaskConfigurationService.triggerTask("database-backup")` does the same. Progress and the result (file name, size, number of images) appear in the task logs (`IScheduledTaskLogService`).
+- **Change the schedule or turn it off:** `IScheduledTaskConfigurationService.updateConfiguration` with a `TaskConfiguration` for `database-backup`. The trigger can be a cron expression (UNIX style), an interval, "after another task" or manual only, and `enabled = false` switches the task off. Defaults are written on startup only for tasks that have no configuration yet, so a changed schedule survives restarts.
+
+### Where backups go and what they contain
+
+Backups are written to `BACKUP_DIR`. Without it a standalone server uses `~/.config/backups`. The Docker images set `/backups`, which the compose files mount as a volume.
+
+A backup is named `backup-<yyyy-MM-dd_HH-mm-ss>.zip` in the server's local time, with `-2`, `-3` and so on appended when several are made within one second. It contains:
+
+| Entry | Content |
+|---|---|
+| `schema.version` | The schema version of the database, checked before a restore. |
+| `database.cbor.zst` | A dump of every table, including users, sessions, settings and the encrypted stored credentials. Derived search data is left out (see [ARCHITECTURE.md](ARCHITECTURE.md#migrations)). |
+| `files.tree.cbor.zst` | An inventory of the audio folders: file names, sizes, the audio MD5 of FLAC, WAV and AIFF files, and the song's MusicBrainz id. It lists the audio files. It does not contain them. |
+| `images.index.cbor.zst` | The path and content hash of every image file under `DATA_IMAGES_PATH`. |
+
+The image bytes are not inside the ZIP. Each image is copied once into `BACKUP_DIR/blobs/`, named after its hash, and every backup that lists it shares that copy. A backup is therefore only complete together with the `blobs` folder next to it.
+
+Audio files are not backed up. Keep your own copy of the music folders. Keep `CREDENTIALS_ENCRYPTION_KEY` (or the key file) with the backups as well, otherwise credentials stored through the admin settings cannot be read after a restore on another host.
+
+### Retention
+
+The server keeps the 10 newest backups. The limit is fixed in code (`maxBackups` in `BackupService`) and has no setting. After every backup and after every deletion through `IBackupService.deleteBackup`, the oldest `.zip` files in `BACKUP_DIR` beyond ten are deleted, ordered by modification time and then by the time stamp in the name. Image blobs that none of the remaining backups references are deleted with them. Every `.zip` file directly in `BACKUP_DIR` counts as a backup, so keep other archives elsewhere.
+
+### Restoring
+
+`IBackupService.listBackups()` lists the backups in `BACKUP_DIR`, and `IBackupService.loadBackup(fileName)` restores one of them. All backup calls are admin only.
+
+A restore first replaces the database in one transaction and then copies the images from `BACKUP_DIR/blobs` back into `DATA_IMAGES_PATH`, adding only image files that are missing. The rules for which backups are refused (too old, from a newer server) are in the [README](../README.md#updating-from-001) and in [ARCHITECTURE.md](ARCHITECTURE.md#migrations). A refused backup changes nothing.
+
+`loadBackup` runs inside the call and returns once the restore has finished (`BackupService.loadBackup`, `DbManagementService.importData`). The server keeps running: it does not exit, restart or reload anything afterwards. While the import runs, other database work waits for it on SQLite (see [ARCHITECTURE.md](ARCHITECTURE.md#migrations)). After it:
+
+- Every session and API key is the one stored in the backup, because those tables are restored too.
+- The change tracking starts again at the time of the restore (`EntityChangeRecorder.restartTracking`). `IEntityChangeService.getWindow` then reports that time as `availableSince`, so a client that keeps library data reads it again in full.
+- Responses cached through `@Cached` are not cleared and are served until their cache duration runs out.
+- Audio files are not touched. Songs whose files are missing on disk stay in the restored database with their old paths.
+
+### Setting up a new server from a backup
+
+`SETUP_FROM_BACKUP` is the path of a backup file on the server's file system, not a name inside `BACKUP_DIR`. It is checked on every startup (`Application.kt`) and only used when the database counts as empty: it has no songs and at most one user (the admin created from `CLIENT_ID` and `CLIENT_SECRET`).
+
+- **Success:** the backup is restored and the process exits with status 0. The compose files use `restart: unless-stopped`, which starts the server again. On that start the database is no longer empty and the variable is ignored.
+- **Refused backup:** the reason is logged and the process exits with status 1 without changing anything.
+- **File not found:** an error is logged and the server starts normally with its empty database.
+
+The images of the restored backup are read from `blobs/` under the new server's own `BACKUP_DIR`. To move a server, copy the whole backup directory (the ZIP and the `blobs` folder), mount it as `BACKUP_DIR` and point `SETUP_FROM_BACKUP` at the ZIP inside it. Copy the music folders to the same paths the old server used, because the restored songs keep their file paths.
+
+When both `SETUP_FROM_BACKUP` and `SETUP_FROM_MIRROR_URL` are set, only the backup is used.
+
+### Playlist backups per user
+
+Separate from the system backup, the `User Playlist Backup` task (key `user-playlist-backup`, also `0 2 * * *`) writes one JSON file per user with that user's playlists and their cover images to `BACKUP_DIR/user-playlists/` and keeps the 10 newest per user. Users list, restore and inspect their own files through `IUserPlaylistBackupService`.
+
+## Mirroring from another server
+
+Mirroring copies a library from one Synara server to another: songs with their audio files, albums, artists and their aliases, images, lyrics, playlists and, on request, users and likes. It is a one-off pull started by an admin on the receiving server. Nothing runs on a schedule and nothing is kept in sync afterwards. Running it again copies what is new and skips audio files that are already complete on disk.
+
+The receiving server connects to the source server over kRPC (`RemoteMirrorService`) and logs in with an admin account of the source server, because the source side (`IMirrorService`) is admin only. Only one mirror runs at a time.
+
+### The mirror page
+
+`GET /admin/mirror` on the receiving server serves the mirror page (`routing/Mirror.kt`, script `static/mirror.js`). The page signs in with an admin account of the receiving server and then calls the admin-only routes under `/admin/mirror/` on the same server. The page loads Tailwind from `cdn.jsdelivr.net`, so the browser needs internet access.
+
+1. **Source server:** host, port, whether to use HTTPS/WSS, and an admin username and password of the source server.
+2. **Connect & Preview** reads the source's song, album, artist and image counts, its users, playlists and user playlists.
+3. **Selection (optional):** pick playlists, user playlists and users whose liked songs to copy. With a selection, only those songs and the albums, artists and images they need are copied. Without one, the whole library is copied.
+4. **Quality:** `Source` copies the original files. The Opus options (510, 320, 256 or 128 kbit/s) let the source transcode, and the copies are stored as `.ogg`.
+5. **Import mode** and **Target Local User**, described below.
+6. **Start Synchronization.** Progress is streamed over Server-Sent Events from `/admin/mirror/progress`, which the page also opens again after a reload. **Stop** cancels the run.
+
+The same operations are available to admin clients as `IRemoteMirrorService` over RPC and REST.
+
+### Mirror and import mode
+
+- **Mirror mode** (the default) keeps the ids of the source server. Images, artists, albums, songs and playlists are written under their original ids, so a second run finds the rows of the first one again.
+- **Import mode** merges into an existing library. Everything gets new ids, and existing items are reused: images with the same content hash, artists with the same name, albums through the same lookup imports use (`AlbumService.getOrBulkCreateWithResult`), songs with the same title, album, track and disc number, explicit flag and tags, and playlists with the same name (for user playlists, only those of the target user), to which only the missing songs are added. Songs whose album could not be matched are skipped in this mode.
+
+**Target Local User** assigns the copied user playlists to a user of the receiving server. Liked songs are only copied when a target user and at least one source user under "liked songs" are selected, and they become likes of the target user.
+
+Audio files are stored under the receiving server's folders: a file from the source's custom-audio or tracks folders keeps its relative path below the matching local folder, anything else is stored as `<tracks>/<songId>.<ext>`.
+
+### Source servers behind the Synara proxy
+
+The source server can be one that is only reachable through the standalone [Synara proxy](ARCHITECTURE.md#reverse-proxy). Everything the mirror reads from the source goes over the kRPC websocket, which the proxy relays.
+
+On the mirror page, tick **Use Proxy**, enter the proxy's host and port as the source host and port, and pick the source server from the instance list. The list comes from the proxy's public `GET /instances`. The receiving server then connects to `ws(s)://<proxyHost>:<port>/<instanceId>`.
+
+The mirror page and its `/admin/mirror/` routes are served by the receiving server itself. They are hand-written routes, which the proxy's allowlist refuses with `404`, so open the page at the receiving server's own address, not through a proxy URL.
+
+### Setting up a new server by mirroring
+
+`SETUP_FROM_MIRROR_URL`, `SETUP_FROM_MIRROR_USERNAME` and `SETUP_FROM_MIRROR_PASSWORD` run a mirror at startup, under the same "empty database" condition as `SETUP_FROM_BACKUP` (no songs, at most one user). All three have to be set.
+
+The startup mirror runs in import mode, copies the whole library and also copies all user accounts of the source server with their password hashes, so the old logins keep working. It uses the source quality. When it has finished, successfully or not, the process exits with status 0 and is started again by the restart policy.
+
+Only the scheme, host and port of `SETUP_FROM_MIRROR_URL` are used. Without a scheme `http://` is assumed, and without a port the server uses `8080`, also for `https://` URLs. A path is ignored, so a source behind the Synara proxy cannot be used here. Use the mirror page for that.
+
+## Discovery on the local network (mDNS)
+
+On startup the server announces itself over mDNS (`plugins/JmDNSPlugin.kt`, installed in `Application.kt`):
+
+| Field | Value |
+|---|---|
+| Service type | `_synara-api._tcp.local.` |
+| Instance name | `synara-api` |
+| Port | the HTTP port (`PORT`, default `8080`) |
+| TXT properties | none |
+
+The announcement is bound to the address `InetAddress.getLocalHost()` resolves to on the server's host or container, with that host name. There is no setting to turn it off or to change the name. When the registration fails, the error is logged and the server starts normally. The same mDNS instance is used to look for Philips Hue bridges.
+
+In Docker, discovery only works when the server container uses host networking (`network_mode: host`). Multicast does not leave a Docker bridge network, so on a bridge network the announcement stays inside it, and the Hue bridge search over mDNS cannot see the LAN either. `docker-compose.yml`, `docker-compose-prod.yml` and `truenas-custom-app.yml` use `network_mode: host`. `docker-compose.server.yml` puts the server on the bridge network `proxy` with a published port, so it is not discoverable over mDNS.
+
+## External services
+
+### Link resolver
+
+The link resolver (`services/metadata/LinkResolverService.kt`) turns a link, an ISRC or a UPC into links to the same song or album on other streaming platforms. The key comes from `LINKRESOLVER_API_KEY`, the credential settings page, or a credential server (`linkresolver.api`). Without a key, all of the following is skipped.
+
+- **Provider links:** the `Provider Enrichment Worker` task (it runs after `Recent Release Worker`) resolves the ISRC of a song or the UPC of an album first and then the platform links it already has, and stores every link it finds with the song or album.
+- **Release tracking:** recent and upcoming releases of library artists, found through MusicBrainz and the Apple Music catalogue, get links on the other platforms.
+- **Import by code:** an import request that is an ISRC or a UPC is resolved to a link that one of the enabled importers can handle.
+- **Clients:** `ILinkResolverService.resolvePlatformLinks` (REST `GET /linkResolver/resolvePlatformLinks`) resolves links for a client without changing the library.
+
+Only links whose host the resolver supports are sent to it. The server reads that list from `GET /supported` on startup and again once its copy is older than 24 hours, and until then uses a built-in list (Spotify, Tidal, Apple Music, Deezer and Shazam).
+
+#### Address and self-hosting
+
+`LINKRESOLVER_URL` sets the address of the link resolver. It defaults to `https://linkresolver.synara.audio`, and an empty value uses that default as well. The link resolver can be self-hosted, so a server can point this at its own instance, for example `http://linkresolver.lan:8080`. A trailing slash is ignored, and without a scheme `http://` is assumed. The address may contain a path. With `https://example.com/linkresolver` the server calls `https://example.com/linkresolver/supported` and `https://example.com/linkresolver/resolve`. The address is read once on startup, so a change needs a restart. The key setting stays the same, and a self-hosted link resolver gets whatever key is set for it.
+
+A link resolver host has to answer two requests. Both are `GET` requests with the key in the `X-API-Key` header. The answers are JSON with `Content-Type: application/json`. Fields the server does not know are ignored.
+
+- **`GET <address>/supported`** returns the link hosts the resolver accepts, as `{"urlHosts": ["open.spotify.com", "*.music.apple.com"]}`. An entry is either an exact host or `*.` followed by a domain, which matches the domain itself and every subdomain. The server removes a leading `www.` from a link's host before it compares. The fields `isrc` and `upc` may be present but are not used. When the answer is not a 2xx status, cannot be read, or has an empty `urlHosts`, the server keeps the list it had.
+- **`GET <address>/resolve`** takes exactly one of the query parameters `url`, `isrc` or `upc` and returns `{"links": {"spotify": "https://open.spotify.com/track/…", "tidal": "https://tidal.com/track/…"}}`. The server uses the link values and ignores the names. Any status outside 2xx, an answer it cannot read, or an empty `links` object counts as no result.
+
+When the server has several of these for one song or album, it asks with the ISRC first, then with the UPC, and then with each supported link in turn, and stops at the first answer that has links. ISRC and UPC requests are sent whether or not the resolver announced them in `/supported`.
+
+Without a key the server sends no request to the link resolver, not even `/supported`, whatever `LINKRESOLVER_URL` says. A request that fails is logged and counts as no result. Requests to the link resolver's host are spaced at least 10 ms apart. The server also slows down when an answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset-In` (seconds). `updateRateLimit` in `core/HttpClient.kt` lists the other spellings it accepts. On a `429` it waits, for `Retry-After` when the answer has it, and tries again, up to three attempts in all.
+
+### TheAudioDB
+
+TheAudioDB (`services/metadata/TheAudioDBService.kt`, `https://www.theaudiodb.com/api/v1/json`) fills in metadata the library is missing:
+
+- **Artists:** biography, genres and styles, and an artist image, for artists without an image or without a biography.
+- **Albums:** genres and styles, and a cover for albums without one.
+- **Songs:** genres for songs that have none.
+
+Items with a MusicBrainz id are looked up by that id. Artists without one are searched by name. An item that was checked is checked again after 30 days at the earliest. The lookups run in the nightly task chain `MusicBrainz Worker` (00:00), `Genre Metadata Worker`, `Artist Image Worker` and `Fetch Metadata (TheAudioDB)`. TheAudioDB is also the first source the artist image task asks.
+
+There is no environment variable for the TheAudioDB key. A key stored on the credential settings page, or `theaudiodb.api` from a credential server, is used. Without one, a server without a credential server uses TheAudioDB's public key `123`.
+
+### Philips Hue
+
+Philips Hue support (`services/hue/`, `IHueService`) lets each user's lights follow that user's playback. Bridges, pairings and light settings belong to the user who created them. Another user pairs the same bridge separately.
+
+- **Pairing:** the server finds bridges over mDNS (`_hue._tcp.local.`) and through `https://discovery.meethue.com/`, and pairs with a bridge at a private LAN IPv4 address once its link button is pressed within 30 seconds. The server talks to the bridge directly, so it has to be able to reach the bridge on the local network.
+- **Trigger:** the lights react to the now-playing state a client reports with `IScrobbleService.nowPlaying` or `reportPlayback`. A user's lights only change while that user's client reports playback.
+- **Colours:** on every new song the colours come from the song's cover (its palette and primary colour, the album cover when the song has none), and the brightness from the link's intensity and the song's energy and loudness from audio analysis.
+- **Targets:** lights, rooms, zones and at most one entertainment area per bridge link. An entertainment area is streamed over the Hue Entertainment API at up to 25 frames per second.
+- **Motion:** `OFF` sets the colours once per song. `SLOW` rotates the palette with long crossfades. `TEMPO` and `BASS` rotate it once per bar of the song's tempo and let brightness follow the loudness or the bass energy.
+- **Transitions:** a fixed duration (400 ms by default) or one derived from the song's tempo, sent early by a latency offset (150 ms by default, up to 1000 ms).
+- **When playback stops:** 3 seconds after the now-playing state is cleared the lights are left as they are, turned off, or set to chosen Hue scenes, depending on the link's stop mode.
+
+`IHueService.status()` returns the time of the last command, the last error and the colours currently applied. The settings page is the `core.hue` contribution, open to every user ([SERVER_UI_CONTRIBUTIONS.md](SERVER_UI_CONTRIBUTIONS.md)).

@@ -57,8 +57,22 @@ The server replays every tunnelled request against its own HTTP port on 127.0.0.
 Before it replays a request, `ReverseProxyRouteAllowlist` checks the method and path against the routes the generated code registers (`GeneratedRestRoutes.manifest`) plus the hand-written auth routes (`JwtService.HTTP_ROUTES`):
 
 - `OPTIONS` is allowed for any of those paths.
-- Anything else, such as Swagger, `/api.json`, `/static`, the mirror, MCP, the radio stream routes and the Subsonic API, is answered with `404` and never reaches the router.
+- Anything else, such as Swagger, `/api.json`, `/static`, the mirror page and its `/admin/mirror/**` routes, MCP, the radio stream routes and the Subsonic API, is answered with `404` and never reaches the router.
 - A path with a trailing slash, a `?` or `#` inside the path, or a `.` or `..` segment after decoding is not allowed.
+
+The allowlist only applies to tunnelled HTTP. Mirroring itself works through the proxy: the server that copies a library reads everything from the source server over kRPC (`IMirrorService`, `IImageService`, see `services/RemoteMirrorService.kt`), and the proxy relays that websocket, so the source server can be one that is only reachable through the proxy. Only the mirror page (`routing/Mirror.kt`), which runs on the receiving server, has to be opened at that server's own address. See [Mirroring from another server](SERVER_ADMINISTRATION.md#mirroring-from-another-server).
+
+#### Proxy configuration
+
+The `:proxy` reads only `PORT` (default `8081`) and `PROXY_KEY`. The other `PROXY_*` variables configure the Synara server that dials out (`ProxyConfig` in `config/ServerConfig.kt`, used by `ReverseProxyService`):
+
+- The server connects to `ws(s)://<PROXY_HOSTNAME>:<PROXY_CONTROL_PORT>/proxy/server` with the query parameters `id` (`PROXY_ID`), `name` (`PROXY_NAME`, shown in the proxy's public `GET /instances` list), `key` (`PROXY_KEY`) and `http=1`. It only connects when both the host and the port are set.
+- The proxy serves the server tunnels, the kRPC websockets and the tunnelled HTTP of clients on that one port. `PROXY_CONTROL_PORT` is that port as seen from the outside, not a separate control interface.
+- The same host, port and TLS flag are handed to clients by `GET /serverStats/proxyInfo` together with the assigned instance id, and they are used for friend quiz links.
+
+**Instance id.** The proxy registers the server under the requested `id`. It refuses the reserved ids `proxy` and `instances`, and an id that another connected server already holds. An unset or blank `PROXY_ID` counts as no id. The server then requests a random id, the first 8 characters of a random UUID. `ReverseProxyService` is a singleton, so that id is picked once per server start and changes with every restart. Set `PROXY_ID` for an address that stays the same. The proxy treats a blank `id` parameter like a missing one and assigns its own random id, because a blank id could never be reached (`//rpc` routes as id `rpc`).
+
+**HTTPS.** The `:proxy` has no TLS support of its own. It listens with plain HTTP on `PORT` (`Dockerfile.proxy` exposes `8081`). To serve it over HTTPS, put a TLS-terminating reverse proxy in front of it that also forwards websocket upgrades, then set `PROXY_SSL=true` and `PROXY_CONTROL_PORT` to the public HTTPS port (for example `443`) on every server. The server then dials `wss://`, and clients receive `ssl = true` and that port from `proxyInfo`. Friend quizzes are only offered while `PROXY_SSL` is `true` (`QuizAvailabilityStatus.PROXY_NOT_TLS` otherwise).
 
 ### Wrapper chain
 
@@ -83,7 +97,7 @@ All five are Java dynamic proxies over the service interface; read `RpcRegistry.
 | `db/` | Exposed `Table` objects, one file per table, plus `CustomMigrationTable.kt`, `MigrationBase.kt` and `MigrationBaseCheck.kt` (the startup check of the schema state) and `BackupSchemaCheck.kt` (the same rule for backups). The schema itself is SQL in `server/src/main/resources/db/migrations/`, see [Migrations](#migrations). |
 | `migrations/custom/` | One-off data migrations (`@Migration("3.x")` classes extending `CustomMigration`), run by `services/CustomMigrationService.kt` after Flyway. The package is empty until the next data migration needs it. |
 | `mcp/` | The read-only Model Context Protocol server, see [MCP.md](MCP.md). |
-| `plugins/` | `PluginManager` (loads jars from `plugins/`), `JmDNSPlugin` (mDNS advertisement), `RedisCacheProvider`. |
+| `plugins/` | `PluginManager` (loads jars from `plugins/`), `JmDNSPlugin` (mDNS advertisement as `_synara-api._tcp.local.`, see [Discovery on the local network](SERVER_ADMINISTRATION.md#discovery-on-the-local-network-mdns)), `RedisCacheProvider`. |
 | `serializers/` | Custom Gson type adapters (`OffsetDateTime`, `LocalDate`, `Duration`, ISO-8859-1 `ByteArray`) for the Gson instance `RedisCacheProvider` uses to serialize cached RPC/REST responses into Redis. |
 | `utils/` | The wrapper chain, `CompatRule`s, and small helpers (`Barcodes`, `ColorUtils`, `HueColor`, `ImageUtils`, `UiComponentTree`, `UiSchemaCompat`). |
 | `audio/` | Audio processing (e.g. `AtmosProcessor`, `Transcoder`, `LosslessFormat`). |
@@ -167,7 +181,7 @@ An import replaces the database in one transaction: `DbManagementService.importD
 - **Pre-scan:** the dump is spooled to a temporary file and scanned completely before the transaction opens, so a truncated dump is rejected before anything is touched.
 - **One connection:** the import runs on one connection for its whole duration, which on SQLite is the only connection of the pool: nothing called inside it may open a transaction of its own outside the coroutine of the import, and other database users wait until it has finished.
 
-`BackupService.loadBackup` imports the database before it restores images, and it only adds image files that are missing.
+`BackupService.loadBackup` imports the database before it restores images, and it only adds image files that are missing. The image bytes are not part of the ZIP. They are kept once per hash in `BACKUP_DIR/blobs/` and shared by all backups, see [Backups](SERVER_ADMINISTRATION.md#backups).
 
 The database dump leaves out derived search data: the `search_vector` columns (every column of type `TsVectorColumnType`) and the work queue `search_index_queue`. An import ignores both in dumps that contain them. On PostgreSQL the insert triggers queue every restored song, album and artist in the transaction of the import, so the queue entries appear with its commit and vanish with a rollback, and `SearchIndexWorker` computes the vectors again.
 

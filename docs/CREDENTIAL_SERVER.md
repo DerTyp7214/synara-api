@@ -43,9 +43,9 @@ File credentials are never cached by consumers and are written with mode 0600.
 | `youtube.api`             | API key                  | YouTube Data API.                                |
 | `acoustid.api`            | API key                  | AcoustID fingerprint lookups.                    |
 | `podcastindex.api`        | API key and secret       | Podcast Index searches.                          |
-| `theaudiodb.api`          | API key                  | TheAudioDB lookups.                              |
-| `linkresolver.api`        | API key                  | Link resolver requests.                          |
-| `imagecache.token`        | API key                  | Image cache access.                              |
+| `theaudiodb.api`          | API key                  | TheAudioDB lookups of artist biographies, images and genres, album covers and genres, and song genres. See [TheAudioDB](SERVER_ADMINISTRATION.md#theaudiodb). |
+| `linkresolver.api`        | API key                  | Link resolver requests that find a song or album on other streaming platforms. See [Link resolver](SERVER_ADMINISTRATION.md#link-resolver). |
+| `imagecache.token`        | API key                  | Bearer token for uploads to the image cache, which gives covers a public URL for Discord Rich Presence. See [IMAGE_CACHE.md](IMAGE_CACHE.md). |
 | `importer.tiddl`          | files                    | Tidal importer login (refreshed on every fetch). |
 | `importer.tdn`            | files                    | Tidal downloader login.                          |
 | `importer.gamdl`          | files                    | Apple Music importer cookies and device file.    |

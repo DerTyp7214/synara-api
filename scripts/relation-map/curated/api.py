@@ -413,7 +413,7 @@ note("The proxy key covers the server side", "The proxy checks PROXY_KEY on /pro
 note("Logging and metrics differ between kRPC and REST", "Every HTTP request, REST included, is logged by the Ktor CallLogging plugin. The withLogging proxy with @LogParam is part of the kRPC registration only. RpcMetricsCollector.record is called from withMetrics, which is applied in RpcRegistry only, so the RPC metrics count kRPC calls.", S + "Application.kt:98")
 note("Order of caching and authorization", "wrap() applies withCaching around the adapter that already carries withAuthorization, and the cache key is built from interface, method and arguments. No method carries @Cached, so nothing is cached at present.", S + "utils/Caching.kt:60")
 note("IStorageService is REST only", "IStorageService is registered in RestRegistry and has no entry in RpcRegistry.", S + "routing/RestRegistry.kt:254")
-note("No Ktor rate limit plugin", "The server installs no RateLimit plugin. The RateLimitState in core/HttpClient.kt paces outbound requests.", S + "core/HttpClient.kt:72")
+note("No Ktor rate limit plugin", "The server installs no RateLimit plugin. The RateLimitState in core/HttpClient.kt paces outbound requests.", S + "core/HttpClient.kt:101")
 note("The mirror page carries its own login", "GET /admin/mirror is defined outside the authenticate block and serves the HTML page. The API routes under it are inside authenticate.", S + "routing/Mirror.kt:88")
 
 def build(root):

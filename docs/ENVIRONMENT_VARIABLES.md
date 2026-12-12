@@ -44,15 +44,15 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 
 | Variable | Description | Required | Default (Standalone) | Default (Docker) |
 |:---|:---|:---:|:---|:---|
-| `BACKUP_DIR` | Directory for database backups. | No | - | `/backups` |
+| `BACKUP_DIR` | Directory for backups. The server keeps the 10 newest. Defaults to `~/.config/backups` when empty. | No | - | `/backups` |
 | `DB_DRIVER` | JDBC driver class name. | No | `org.sqlite.JDBC` | - |
 | `DB_PASSWORD` | Database password. | No | - | - |
 | `DB_URL` | JDBC connection URL. | No | `jdbc:sqlite:data.db` | - |
 | `DB_USER` | Database username. | No | - | - |
-| `SETUP_FROM_BACKUP` | Path to a backup file to initialize the server from (only if the database is empty). | No | - | - |
-| `SETUP_FROM_MIRROR_PASSWORD` | Password for the remote server mirroring setup. | No | - | - |
-| `SETUP_FROM_MIRROR_URL` | URL of another Synara server to initialize from (only if the database is empty). | No | - | - |
-| `SETUP_FROM_MIRROR_USERNAME` | Username for the remote server mirroring setup. | No | - | - |
+| `SETUP_FROM_BACKUP` | Path to a backup file to restore on first start (only if the database is empty). Copy the whole backup directory, the covers are stored next to the backups. The server stops after the restore, so run it with a restart policy. | No | - | - |
+| `SETUP_FROM_MIRROR_PASSWORD` | Password for SETUP_FROM_MIRROR_USERNAME. | No | - | - |
+| `SETUP_FROM_MIRROR_URL` | URL of another Synara server to copy on first start (only if the database is empty). A server behind the Synara proxy can't be used here. The server stops after the copy, so run it with a restart policy. | No | - | - |
+| `SETUP_FROM_MIRROR_USERNAME` | Admin username on the server in SETUP_FROM_MIRROR_URL. | No | - | - |
 
 ## External Services
 
@@ -66,9 +66,10 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 | `GAMDL_CODEC_SONG` | Optional gamdl song codec override (empty = gamdl default, e.g. aac-web). Advanced/version-sensitive. | No | - | - |
 | `GAMDL_COOKIES_PATH` | Path to the Netscape cookies.txt for Apple Music (gamdl importer). | No | `cookies.txt` | - |
 | `GAMDL_WVD_PATH` | Optional path to a Widevine .wvd device for higher-quality gamdl codecs. | No | - | - |
-| `IMAGE_CACHE_TOKEN` | Image Cache auth token. | No | - | - |
-| `IMAGE_CACHE_URL` | Image Cache service URL. | No | - | - |
-| `LINKRESOLVER_API_KEY` | API key for the self-hosted LinkResolver service (linkresolver.synara.audio). | No | - | - |
+| `IMAGE_CACHE_TOKEN` | Token for uploading covers to the image cache. Can also be set in the admin credential settings. | No | - | - |
+| `IMAGE_CACHE_URL` | URL of an image cache that gives covers a public link for Discord Rich Presence. Empty turns it off. See `docs/IMAGE_CACHE.md`. | No | - | - |
+| `LINKRESOLVER_API_KEY` | API key for the link resolver, which finds songs and albums on other streaming platforms. Empty turns these lookups off. Can also be set in the admin credential settings. | No | - | - |
+| `LINKRESOLVER_URL` | Address of the link resolver. Set it to use a self-hosted one. Empty uses https://linkresolver.synara.audio. | No | `https://linkresolver.synara.audio` | - |
 | `LYRICS_PROVIDERS` | Comma separated online lyrics providers to ask, in order of preference. Known ids are betterlyrics, unison, lyricsplus, kugou, lrclib and youtubemusic. Empty asks no online provider and only reads lyrics files next to the songs. | No | `betterlyrics,unison,lyricsplus,kugou,lrclib,youtubemusic` | - |
 | `PODCAST_INDEX_API_KEY` | Podcast Index (podcastindex.org) API key used to search podcast directories. Can also be stored through the admin settings card, which takes precedence. | No | - | - |
 | `PODCAST_INDEX_API_SECRET` | Podcast Index API secret belonging to PODCAST_INDEX_API_KEY. | No | - | - |
@@ -116,12 +117,12 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 
 | Variable | Description | Required | Default (Standalone) | Default (Docker) |
 |:---|:---|:---:|:---|:---|
-| `PROXY_CONTROL_PORT` | Port for the proxy control interface. | No | `8081` | - |
-| `PROXY_HOSTNAME` | Public hostname of the proxy. | No | - | - |
-| `PROXY_ID` | Unique identifier for this proxy. | No | - | - |
+| `PROXY_CONTROL_PORT` | Port of the Synara proxy. Behind an HTTPS reverse proxy, use its HTTPS port. | No | `8081` | - |
+| `PROXY_HOSTNAME` | Hostname of the Synara proxy this server connects to. Empty means no proxy. | No | - | - |
+| `PROXY_ID` | Id of this server on the Synara proxy, part of its address there (`<proxy>/<PROXY_ID>/`). Must be unique on the proxy, `proxy` and `instances` are reserved. When empty, a random id is used that changes with every restart. | No | - | - |
 | `PROXY_KEY` | Shared key between the proxy and the servers it tunnels. The proxy refuses every server tunnel while its own PROXY_KEY is empty, and a server needs the same value to connect. | No | - | - |
-| `PROXY_NAME` | Display name for this proxy instance. | No | - | - |
-| `PROXY_SSL` | Whether to use SSL (true/false). | No | `false` | - |
+| `PROXY_NAME` | Name of this server in the proxy's server list. | No | - | - |
+| `PROXY_SSL` | Set to true when the Synara proxy is behind an HTTPS reverse proxy. | No | `false` | - |
 
 ## Recommendations
 

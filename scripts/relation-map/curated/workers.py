@@ -39,7 +39,7 @@ TARGETS = {
     "acoustid": ("AcoustID + fpcalc", "api.acoustid.org", "fpcalc produces the fingerprint, AcoustID answers with recordings."),
     "theaudiodb": ("TheAudioDB", "theaudiodb.com", "Genres, biographies and images for entities that have a MusicBrainz id."),
     "provider-apis": ("Provider APIs", "Tidal, Spotify, Deezer, Apple", "Lookups by ISRC, barcode or name on each configured metadata provider."),
-    "linkresolver": ("LinkResolver", "linkresolver.synara.audio", "Resolves a URL, ISRC or UPC to links on other platforms. Needs LINKRESOLVER_API_KEY."),
+    "linkresolver": ("LinkResolver", "LINKRESOLVER_URL", "Resolves a URL, ISRC or UPC to links on other platforms. Needs LINKRESOLVER_API_KEY."),
     "apple-music": ("Apple Music catalog", "api.music.apple.com", "Catalog albums of followed artists. Needs the developer token."),
     "lrclib": ("LRCLIB", "lrclib.net", "Synced and plain lyrics by artist, title, album and duration."),
     "lyrics-providers": ("Lyrics providers", "LYRICS_PROVIDERS", "Better Lyrics, Unison, LyricsPlus, KuGou, LRCLIB and YouTube Music, asked in parallel for word, line or plain lyrics."),

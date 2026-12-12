@@ -95,21 +95,24 @@ tasks.register("generateEnvDocs") {
             "DB_URL" to mapOf("desc" to "JDBC connection URL.", "cat" to "Database Configuration"),
             "DB_USER" to mapOf("desc" to "Database username.", "cat" to "Database Configuration"),
             "DB_PASSWORD" to mapOf("desc" to "Database password.", "cat" to "Database Configuration"),
-            "BACKUP_DIR" to mapOf("desc" to "Directory for database backups.", "cat" to "Database Configuration"),
+            "BACKUP_DIR" to mapOf(
+                "desc" to "Directory for backups. The server keeps the 10 newest. Defaults to `~/.config/backups` when empty.",
+                "cat" to "Database Configuration"
+            ),
             "SETUP_FROM_BACKUP" to mapOf(
-                "desc" to "Path to a backup file to initialize the server from (only if the database is empty).",
+                "desc" to "Path to a backup file to restore on first start (only if the database is empty). Copy the whole backup directory, the covers are stored next to the backups. The server stops after the restore, so run it with a restart policy.",
                 "cat" to "Database Configuration"
             ),
             "SETUP_FROM_MIRROR_URL" to mapOf(
-                "desc" to "URL of another Synara server to initialize from (only if the database is empty).",
+                "desc" to "URL of another Synara server to copy on first start (only if the database is empty). A server behind the Synara proxy can't be used here. The server stops after the copy, so run it with a restart policy.",
                 "cat" to "Database Configuration"
             ),
             "SETUP_FROM_MIRROR_USERNAME" to mapOf(
-                "desc" to "Username for the remote server mirroring setup.",
+                "desc" to "Admin username on the server in SETUP_FROM_MIRROR_URL.",
                 "cat" to "Database Configuration"
             ),
             "SETUP_FROM_MIRROR_PASSWORD" to mapOf(
-                "desc" to "Password for the remote server mirroring setup.",
+                "desc" to "Password for SETUP_FROM_MIRROR_USERNAME.",
                 "cat" to "Database Configuration"
             ),
             "REDIS_HOST" to mapOf("desc" to "Redis server hostname.", "cat" to "Redis Configuration"),
@@ -123,8 +126,14 @@ tasks.register("generateEnvDocs") {
                 "desc" to "Whether to cache animated cover bytes in Redis.",
                 "cat" to "Redis Configuration"
             ),
-            "IMAGE_CACHE_URL" to mapOf("desc" to "Image Cache service URL.", "cat" to "External Services"),
-            "IMAGE_CACHE_TOKEN" to mapOf("desc" to "Image Cache auth token.", "cat" to "External Services"),
+            "IMAGE_CACHE_URL" to mapOf(
+                "desc" to "URL of an image cache that gives covers a public link for Discord Rich Presence. Empty turns it off. See `docs/IMAGE_CACHE.md`.",
+                "cat" to "External Services"
+            ),
+            "IMAGE_CACHE_TOKEN" to mapOf(
+                "desc" to "Token for uploading covers to the image cache. Can also be set in the admin credential settings.",
+                "cat" to "External Services"
+            ),
             "TRANSCRIBER_URL" to mapOf("desc" to "Transcriber service URL.", "cat" to "External Services"),
             "LYRICS_PROVIDERS" to mapOf(
                 "desc" to "Comma separated online lyrics providers to ask, in order of preference. Known ids are betterlyrics, unison, lyricsplus, kugou, lrclib and youtubemusic. Empty asks no online provider and only reads lyrics files next to the songs.",
@@ -139,7 +148,11 @@ tasks.register("generateEnvDocs") {
                 "cat" to "Recommendations"
             ),
             "LINKRESOLVER_API_KEY" to mapOf(
-                "desc" to "API key for the self-hosted LinkResolver service (linkresolver.synara.audio).",
+                "desc" to "API key for the link resolver, which finds songs and albums on other streaming platforms. Empty turns these lookups off. Can also be set in the admin credential settings.",
+                "cat" to "External Services"
+            ),
+            "LINKRESOLVER_URL" to mapOf(
+                "desc" to "Address of the link resolver. Set it to use a self-hosted one. Empty uses https://linkresolver.synara.audio.",
                 "cat" to "External Services"
             ),
             "SPOTIFY_CLIENT_ID" to mapOf("desc" to "Spotify API Client ID.", "cat" to "External Services"),
@@ -239,14 +252,26 @@ tasks.register("generateEnvDocs") {
                 "desc" to "An AcoustID client API key used to identify songs without a MusicBrainz id by audio fingerprint. The Docker images set a default Synara key. Without a key, fingerprint matching is skipped. Overridable in the admin settings.",
                 "cat" to "External Services"
             ),
-            "PROXY_HOSTNAME" to mapOf("desc" to "Public hostname of the proxy.", "cat" to "Proxy Configuration"),
-            "PROXY_CONTROL_PORT" to mapOf(
-                "desc" to "Port for the proxy control interface.",
+            "PROXY_HOSTNAME" to mapOf(
+                "desc" to "Hostname of the Synara proxy this server connects to. Empty means no proxy.",
                 "cat" to "Proxy Configuration"
             ),
-            "PROXY_SSL" to mapOf("desc" to "Whether to use SSL (true/false).", "cat" to "Proxy Configuration"),
-            "PROXY_NAME" to mapOf("desc" to "Display name for this proxy instance.", "cat" to "Proxy Configuration"),
-            "PROXY_ID" to mapOf("desc" to "Unique identifier for this proxy.", "cat" to "Proxy Configuration"),
+            "PROXY_CONTROL_PORT" to mapOf(
+                "desc" to "Port of the Synara proxy. Behind an HTTPS reverse proxy, use its HTTPS port.",
+                "cat" to "Proxy Configuration"
+            ),
+            "PROXY_SSL" to mapOf(
+                "desc" to "Set to true when the Synara proxy is behind an HTTPS reverse proxy.",
+                "cat" to "Proxy Configuration"
+            ),
+            "PROXY_NAME" to mapOf(
+                "desc" to "Name of this server in the proxy's server list.",
+                "cat" to "Proxy Configuration"
+            ),
+            "PROXY_ID" to mapOf(
+                "desc" to "Id of this server on the Synara proxy, part of its address there (`<proxy>/<PROXY_ID>/`). Must be unique on the proxy, `proxy` and `instances` are reserved. When empty, a random id is used that changes with every restart.",
+                "cat" to "Proxy Configuration"
+            ),
             "PROXY_KEY" to mapOf(
                 "desc" to "Shared key between the proxy and the servers it tunnels. The proxy refuses every server tunnel while its own PROXY_KEY is empty, and a server needs the same value to connect.",
                 "cat" to "Proxy Configuration"
