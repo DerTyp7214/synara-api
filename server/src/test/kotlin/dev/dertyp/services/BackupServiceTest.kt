@@ -4,10 +4,12 @@ import com.github.luben.zstd.ZstdInputStream
 import dev.dertyp.DbDialect
 import dev.dertyp.TestDatabase
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.BuildInfo
 import dev.dertyp.db.*
 import dev.dertyp.db.BackupSchemaException.Reason
 import dev.dertyp.plugins.IImporter
 import dev.dertyp.plugins.PluginManager
+import dev.dertyp.server.BuildConfig
 import dev.dertyp.services.import.ImportBackend
 import io.ktor.server.application.ApplicationEnvironment
 import io.ktor.server.config.MapApplicationConfig
@@ -19,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -458,6 +461,58 @@ class BackupServiceTest {
             assertEquals("1.110", refusal.backupVersion)
             assertEquals("1.109", refusal.serverVersion)
             coVerify(exactly = 0) { dbManagementService.importData(any<InputStream>()) }
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `createBackup should record the server build and listBackups should return it`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            coEvery { dbManagementService.exportData(any<OutputStream>()) } answers {
+                firstArg<OutputStream>().write(byteArrayOf(1))
+            }
+            val service = backupService()
+
+            val result = service.createBackup()
+
+            val info = ZipFile(backupDir.resolve(result.fileName)).use { zip ->
+                val entry = zip.getEntry("server.info")
+                assertNotNull(entry)
+                Json.decodeFromString<BackupServerInfo>(zip.getInputStream(entry).use { it.readBytes().decodeToString() })
+            }
+            assertEquals(BackupServerInfo(BuildConfig.VERSION, BuildInfo.gitHash, BuildInfo.buildTime), info)
+            assertTrue(info.version.isNotBlank())
+            assertTrue(info.commitHash.isNotBlank())
+            assertTrue(info.buildTime.isNotBlank())
+
+            val listed = service.listBackups().single { it.name == result.fileName }
+            assertEquals(info.version, listed.serverVersion)
+            assertEquals(info.commitHash, listed.commitHash)
+            assertEquals(info.buildTime, listed.buildTime)
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a backup without the server build is listed without it and still restores`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val restored = mutableListOf<List<Byte>>()
+            coEvery { dbManagementService.importData(any<InputStream>()) } answers {
+                restored += firstArg<InputStream>().readBytes().toList()
+            }
+            val service = backupService()
+            val file = zipBackup("1.109", "backup-2020-01-01_00-00-00.zip")
+
+            val listed = service.listBackups().single()
+            assertEquals(file.name, listed.name)
+            assertEquals(file.length(), listed.size)
+            assertNull(listed.serverVersion)
+            assertNull(listed.commitHash)
+            assertNull(listed.buildTime)
+
+            service.loadBackup(file.name)
+
+            assertEquals(listOf(listOf<Byte>(1, 2, 3)), restored)
         }
 
     private val generatedName = Regex("""backup-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?:-(\d+))?\.zip""")

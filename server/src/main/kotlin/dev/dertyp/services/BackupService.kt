@@ -3,6 +3,7 @@ package dev.dertyp.services
 import com.github.luben.zstd.ZstdInputStream
 import com.github.luben.zstd.ZstdOutputStream
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.BuildInfo
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.data.TaskKeys
 import dev.dertyp.data.User
@@ -14,6 +15,7 @@ import dev.dertyp.db.SongMusicBrainzTable
 import dev.dertyp.db.SongTable
 import dev.dertyp.plugins.IScheduleService
 import dev.dertyp.plugins.PluginManager
+import dev.dertyp.server.BuildConfig
 import dev.dertyp.services.import.ImportBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +24,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.core.leftJoin
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.io.ByteArrayInputStream
@@ -33,6 +36,7 @@ import java.nio.file.Paths
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.io.path.absolutePathString
@@ -55,6 +59,13 @@ data class FileNode(
     val hash: String? = null,
     val mbid: String? = null,
     val children: List<FileNode>? = null
+)
+
+@Serializable
+data class BackupServerInfo(
+    val version: String,
+    val commitHash: String,
+    val buildTime: String
 )
 
 @Serializable
@@ -111,6 +122,8 @@ class BackupService(
 
     private companion object {
         const val SCHEMA_VERSION_ENTRY = "schema.version"
+        const val SERVER_INFO_ENTRY = "server.info"
+        val serverInfoJson = Json { ignoreUnknownKeys = true }
         val NAME_TIMESTAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
         val NAME_PATTERN = Regex("""backup-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?:-(\d+))?\.zip""")
     }
@@ -184,6 +197,14 @@ class BackupService(
             val imageIndex = ZipOutputStream(backupFile.outputStream()).use { zip ->
                 zip.putNextEntry(ZipEntry(SCHEMA_VERSION_ENTRY))
                 zip.write(databaseManager.schemaVersion().toByteArray())
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry(SERVER_INFO_ENTRY))
+                zip.write(
+                    serverInfoJson.encodeToString(
+                        BackupServerInfo(BuildConfig.VERSION, BuildInfo.gitHash, BuildInfo.buildTime)
+                    ).toByteArray()
+                )
                 zip.closeEntry()
 
                 zip.putNextEntry(ZipEntry("database.cbor.zst"))
@@ -348,13 +369,28 @@ class BackupService(
             }.map { StoredBackup(it) }
                 .sortedWith(oldestFirst)
                 .map {
+                    val serverInfo = readServerInfo(it.file)
                     BackupInfo(
                         name = it.file.name,
                         size = it.file.length(),
-                        date = it.modified
+                        date = it.modified,
+                        serverVersion = serverInfo?.version,
+                        commitHash = serverInfo?.commitHash,
+                        buildTime = serverInfo?.buildTime
                     )
                 }
         }
+    }
+
+    private fun readServerInfo(file: File): BackupServerInfo? = try {
+        ZipFile(file).use { zip ->
+            zip.getEntry(SERVER_INFO_ENTRY)?.let { entry ->
+                serverInfoJson.decodeFromString<BackupServerInfo>(zip.getInputStream(entry).use { it.readBytes() }.decodeToString())
+            }
+        }
+    } catch (e: Exception) {
+        logger.warn("Could not read the server info of backup ${file.name}", e)
+        null
     }
 
     override suspend fun loadBackup(fileName: String) {
@@ -378,6 +414,17 @@ class BackupService(
                             val version = zip.readBytes().decodeToString()
                             BackupSchemaCheck.refusal(BackupSchemaInfo(version, emptySet()), databaseManager.schemaVersion())
                                 ?.let { throw it }
+                        }
+
+                        SERVER_INFO_ENTRY -> {
+                            runCatching { serverInfoJson.decodeFromString<BackupServerInfo>(zip.readBytes().decodeToString()) }
+                                .onSuccess { info ->
+                                    logger.info(
+                                        "Backup ${backupFile.name} was created by server version ${info.version} " +
+                                            "(commit ${info.commitHash}, built ${info.buildTime})"
+                                    )
+                                }
+                                .onFailure { logger.warn("Could not read the server info of backup ${backupFile.name}", it) }
                         }
 
                         "database.cbor.zst" -> {

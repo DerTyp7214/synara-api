@@ -22,6 +22,7 @@ A backup is named `backup-<yyyy-MM-dd_HH-mm-ss>.zip` in the server's local time,
 | Entry | Content |
 |---|---|
 | `schema.version` | The schema version of the database, checked before a restore. |
+| `server.info` | A small JSON document with the server build that made the backup: `version`, `commitHash` and `buildTime`. Backups made before this entry existed do not have it. |
 | `database.cbor.zst` | A dump of every table, including users, sessions, settings and the encrypted stored credentials. Derived search data is left out (see [ARCHITECTURE.md](ARCHITECTURE.md#migrations)). |
 | `files.tree.cbor.zst` | An inventory of the audio folders: file names, sizes, the audio MD5 of FLAC, WAV and AIFF files, and the song's MusicBrainz id. It lists the audio files. It does not contain them. |
 | `images.index.cbor.zst` | The path and content hash of every image file under `DATA_IMAGES_PATH`. |
@@ -36,7 +37,9 @@ The server keeps the 10 newest backups. The limit is fixed in code (`maxBackups`
 
 ### Restoring
 
-`IBackupService.listBackups()` lists the backups in `BACKUP_DIR`, and `IBackupService.loadBackup(fileName)` restores one of them. All backup calls are admin only.
+`IBackupService.listBackups()` lists the backups in `BACKUP_DIR`, and `IBackupService.loadBackup(fileName)` restores one of them. All backup calls are admin only. Each listed [BackupInfo](MODELS.md#devdertypservicesbackupinfo) carries `serverVersion`, `commitHash` and `buildTime` from the backup's `server.info` entry. Only that small entry is read, not the database dump. For a backup without the entry the three fields are null, and it lists and restores like any other.
+
+A restore logs the server version, commit and build time from `server.info` before it imports anything, when the backup has the entry. The server build is not checked: which backups are refused depends only on `schema.version`.
 
 A restore first replaces the database in one transaction and then copies the images from `BACKUP_DIR/blobs` back into `DATA_IMAGES_PATH`, adding only image files that are missing. The rules for which backups are refused (too old, from a newer server) are in the [README](../README.md#updating-from-001) and in [ARCHITECTURE.md](ARCHITECTURE.md#migrations). A refused backup changes nothing.
 
@@ -51,7 +54,7 @@ A restore first replaces the database in one transaction and then copies the ima
 
 `SETUP_FROM_BACKUP` is the path of a backup file on the server's file system, not a name inside `BACKUP_DIR`. It is checked on every startup (`Application.kt`) and only used when the database counts as empty: it has no songs and at most one user (the admin created from `CLIENT_ID` and `CLIENT_SECRET`).
 
-- **Success:** the backup is restored and the process exits with status 0. The compose files use `restart: unless-stopped`, which starts the server again. On that start the database is no longer empty and the variable is ignored.
+- **Success:** the backup is restored and the process exits with status 0. As with `loadBackup`, the server build recorded in `server.info` is logged first when the backup has that entry. The compose files use `restart: unless-stopped`, which starts the server again. On that start the database is no longer empty and the variable is ignored.
 - **Refused backup:** the reason is logged and the process exits with status 1 without changing anything.
 - **File not found:** an error is logged and the server starts normally with its empty database.
 
