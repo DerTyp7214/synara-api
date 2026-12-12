@@ -103,6 +103,8 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [LinkedListenGroupKey](#devdertypdatalinkedlistengroupkey)
 - [ListenBackupConfig](#devdertypdatalistenbackupconfig)
 - [ListenBackupConnectionTest](#devdertypdatalistenbackupconnectiontest)
+- [ListenBackupRemoteServer](#devdertypdatalistenbackupremoteserver)
+- [ListenBackupRestoreResult](#devdertypdatalistenbackuprestoreresult)
 - [ListenBackupState](#devdertypdatalistenbackupstate)
 - [ListenBrainzStatus](#devdertypdatalistenbrainzstatus)
 - [ListenClock](#devdertypdatalistenclock)
@@ -1430,6 +1432,30 @@ Result of probing a listen-backup receiver.
 | `ok` | `Boolean` | Whether the receiver responded successfully. |
 | `message` | `String`? | Error message if the probe failed. |
 | `remoteListenCount` | `Long`? | Number of listens the receiver holds for this server, when available. |
+
+### ListenBackupRemoteServer <a name="devdertypdatalistenbackupremoteserver"></a>
+A server whose listens a listen-backup receiver holds.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `serverId` | `PlatformUUID` | Identifier of the server as known to the receiver. |
+| `listenCount` | `Long` | Number of listens the receiver holds for this server. |
+| `lastReceivedAt` | `Long`? | Unix millis of the last upload from this server, or null if unknown. |
+| `isThisServer` | `Boolean` | Whether this entry is the server answering the request. |
+
+### ListenBackupRestoreResult <a name="devdertypdatalistenbackuprestoreresult"></a>
+Outcome of restoring listens from a listen-backup receiver.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `sourceServerId` | `PlatformUUID` | Server id whose listens were restored. |
+| `fetched` | `Int` | Number of listens read from the receiver. |
+| `inserted` | `Int` | Number of listens added to this server. |
+| `alreadyPresent` | `Int` | Number of listens skipped because a listen with the same id already exists. |
+| `reassigned` | `Int` | Number of added listens that were assigned to the target user because their user does not exist. |
+| `skippedUnknownUser` | `Int` | Number of listens skipped because their user does not exist and no target user was given. |
+| `withoutSong` | `Int` | Number of added listens that are not linked to a song in the library. |
+| `adopted` | `Boolean` | Whether this server took over the source server id. |
 
 ### ListenBackupState <a name="devdertypdatalistenbackupstate"></a>
 Current configuration and progress of the listen backup.
@@ -3135,6 +3161,9 @@ Metadata for a specific system backup file.
 | `name` | `String` | The name of the backup file. |
 | `size` | `Long` | Size of the backup in bytes. |
 | `date` | `Long` | Creation date as a Unix timestamp. |
+| `serverVersion` | `String`? | Version of the server build that created the backup. Null when the backup does not record it. |
+| `commitHash` | `String`? | Git commit hash of the server build that created the backup. Null when the backup does not record it. |
+| `buildTime` | `String`? | Build time of the server build that created the backup. Null when the backup does not record it. |
 
 ### BackupResult <a name="devdertypservicesbackupresult"></a>
 Results of a successful system backup creation.

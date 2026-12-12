@@ -92,6 +92,26 @@ fun Application.backupModule(store: ListenBackupStore, backupKey: String?) {
             call.respond(store.status(serverId))
         }
 
+        get(ListenBackupProtocol.SERVERS_PATH) {
+            if (!call.authorized(backupKey)) return@get
+            call.respond(store.servers())
+        }
+
+        get(ListenBackupProtocol.LISTENS_PATH) {
+            if (!call.authorized(backupKey)) return@get
+            val params = call.request.queryParameters
+            val serverId = params[ListenBackupProtocol.SERVER_ID_PARAM]?.let { parseUuid(it) }
+            requireNotNull(serverId) { "${ListenBackupProtocol.SERVER_ID_PARAM} is required" }
+            val afterUpdatedAt = params[ListenBackupProtocol.AFTER_UPDATED_AT_PARAM]?.let {
+                requireNotNull(it.toLongOrNull()) { "${ListenBackupProtocol.AFTER_UPDATED_AT_PARAM} must be a number" }
+            }
+            val afterId = params[ListenBackupProtocol.AFTER_ID_PARAM]?.let { parseUuid(it) }
+            val limit = params[ListenBackupProtocol.LIMIT_PARAM]?.let {
+                requireNotNull(it.toIntOrNull()) { "${ListenBackupProtocol.LIMIT_PARAM} must be a number" }
+            } ?: ListenBackupProtocol.DEFAULT_PAGE_LIMIT
+            call.respond(store.page(serverId, afterUpdatedAt, afterId, limit))
+        }
+
         post(ListenBackupProtocol.LISTENS_PATH) {
             if (!call.authorized(backupKey)) return@post
             val batch = call.receive<ListenBackupBatch>()
@@ -101,6 +121,9 @@ fun Application.backupModule(store: ListenBackupStore, backupKey: String?) {
         }
     }
 }
+
+private fun parseUuid(value: String): UUID =
+    requireNotNull(runCatching { UUID.fromString(value) }.getOrNull()) { "Invalid id: $value" }
 
 private suspend fun io.ktor.server.application.ApplicationCall.authorized(backupKey: String?): Boolean {
     if (backupKey.isNullOrEmpty()) return true

@@ -168,8 +168,10 @@ PUT /import/importService IImportService.setImportService [b:service] UNIT
 POST /indexer/start IIndexer.start [] SSE
 GET /linkResolver/resolvePlatformLinks ILinkResolverService.resolvePlatformLinks [q:urls? q:isrc? q:upc?] JSON
 GET /listenBackup/observeState IListenBackupService.observeState [] SSE
+GET /listenBackup/remoteServers IListenBackupService.listRemoteServers [] JSON
 GET /listenBackup/state IListenBackupService.getState [] JSON
 POST /listenBackup/resetCursor IListenBackupService.resetCursor [] JSON
+POST /listenBackup/restore IListenBackupService.restore [q:sourceServerId? q:unknownUserTarget? q:adoptServerId?] JSON
 POST /listenBackup/syncNow IListenBackupService.syncNow [] JSON
 POST /listenBackup/testConnection IListenBackupService.testConnection [b:config?] JSON
 PUT /listenBackup/config IListenBackupService.updateConfig [b:config] JSON

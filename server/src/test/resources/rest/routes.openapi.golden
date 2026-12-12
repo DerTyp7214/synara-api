@@ -169,7 +169,9 @@ POST /indexer/start IIndexer.start | Start indexing files in the media library a
 GET /linkResolver/resolvePlatformLinks ILinkResolverService.resolvePlatformLinks | Resolve links to the same song or album on other platforms without touching the library. The ISRC is tried first, then the UPC, then each seed URL in order. Returns an empty list when nothing resolves. | linkResolver | UserAuth | urls:query,isrc:query,upc:query | body:no
 PUT /listenBackup/config IListenBackupService.updateConfig | Update the backup configuration. | listenBackup | UserAuth | - | body:yes
 GET /listenBackup/observeState IListenBackupService.observeState | Stream the backup state, re-emitting whenever the configuration or sync progress changes. | listenBackup | UserAuth | - | body:no
+GET /listenBackup/remoteServers IListenBackupService.listRemoteServers | List the servers whose listens the configured receiver holds. | listenBackup | UserAuth | - | body:no
 POST /listenBackup/resetCursor IListenBackupService.resetCursor | Reset the sync cursor so the next run re-pushes every local listen. | listenBackup | UserAuth | - | body:no
+POST /listenBackup/restore IListenBackupService.restore | Restore listens from the receiver into this server. Listens whose id already exists are left unchanged. | listenBackup | UserAuth | sourceServerId:query,unknownUserTarget:query,adoptServerId:query | body:no
 GET /listenBackup/state IListenBackupService.getState | Get the current backup configuration and sync state. | listenBackup | UserAuth | - | body:no
 POST /listenBackup/syncNow IListenBackupService.syncNow | Run a backup sync now and return the resulting state. | listenBackup | UserAuth | - | body:no
 POST /listenBackup/testConnection IListenBackupService.testConnection | Probe a receiver. Uses the stored configuration when no config is given. | listenBackup | UserAuth | - | body:yes

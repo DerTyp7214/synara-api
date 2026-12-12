@@ -23,7 +23,13 @@ object ListenBackupProtocol {
     const val HEALTH_PATH = "/health"
     const val STATUS_PATH = "/status"
     const val LISTENS_PATH = "/listens"
+    const val SERVERS_PATH = "/servers"
     const val SERVER_ID_PARAM = "serverId"
+    const val AFTER_UPDATED_AT_PARAM = "afterUpdatedAt"
+    const val AFTER_ID_PARAM = "afterId"
+    const val LIMIT_PARAM = "limit"
+    const val DEFAULT_PAGE_LIMIT = 1000
+    const val MAX_PAGE_LIMIT = 10000
 }
 
 @Serializable
@@ -52,6 +58,20 @@ data class ListenBackupBatch(
 
 @Serializable
 data class ListenBackupBatchResult(val received: Int)
+
+@Serializable
+data class ListenBackupPage(
+    val listens: List<BackupListen>,
+    val hasMore: Boolean,
+)
+
+@Serializable
+data class ListenBackupServer(
+    val serverId: UUID,
+    val listenCount: Long,
+    val lastReceivedAt: Long?,
+    val maxUpdatedAt: Long?,
+)
 
 @Serializable
 data class ListenBackupStatus(

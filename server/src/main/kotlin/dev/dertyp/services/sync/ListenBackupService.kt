@@ -8,19 +8,26 @@ import dev.dertyp.core.timeouts
 import dev.dertyp.core.userAgent
 import dev.dertyp.data.ListenBackupConfig
 import dev.dertyp.data.ListenBackupConnectionTest
+import dev.dertyp.data.ListenBackupRemoteServer
+import dev.dertyp.data.ListenBackupRestoreResult
 import dev.dertyp.data.ListenBackupState
 import dev.dertyp.db.ListenBackupConfigTable
 import dev.dertyp.db.ListenSource
 import dev.dertyp.db.ListenTable
+import dev.dertyp.db.SongTable
+import dev.dertyp.db.UserTable
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.listenbackup.BackupListen
 import dev.dertyp.listenbackup.ListenBackupBatch
 import dev.dertyp.listenbackup.ListenBackupBatchResult
 import dev.dertyp.listenbackup.ListenBackupHealth
+import dev.dertyp.listenbackup.ListenBackupPage
 import dev.dertyp.listenbackup.ListenBackupProtocol
+import dev.dertyp.listenbackup.ListenBackupServer
 import dev.dertyp.listenbackup.ListenBackupStatus
 import dev.dertyp.randomPlatformUUID
 import dev.dertyp.services.IListenBackupService
+import dev.dertyp.services.ListenService
 import dev.dertyp.services.Service
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -46,7 +53,9 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -67,14 +76,24 @@ class RpcListenBackupService(private val service: ListenBackupService) : IListen
     }
 
     override suspend fun resetCursor(): ListenBackupState = service.resetCursor()
+
+    override suspend fun listRemoteServers(): List<ListenBackupRemoteServer> = service.listRemoteServers()
+
+    override suspend fun restore(
+        sourceServerId: PlatformUUID?,
+        unknownUserTarget: PlatformUUID?,
+        adoptServerId: Boolean,
+    ): ListenBackupRestoreResult = service.restore(sourceServerId, unknownUserTarget, adoptServerId)
 }
 
 class ListenBackupService : Service() {
     companion object {
         const val MAX_BATCH_SIZE = 10000
+        private const val LOOKUP_CHUNK = 1000
     }
 
     private val httpClientFactory by inject<HttpClientFactory>()
+    private val listenService by inject<ListenService>()
 
     private val httpClient: HttpClient
         get() = httpClientFactory.shared(HttpClientFactory.LISTEN_BACKUP, CIO) {
@@ -82,6 +101,15 @@ class ListenBackupService : Service() {
             timeouts(request = 120.seconds, connect = 20.seconds, socket = 120.seconds)
             jsonContent(Json { ignoreUnknownKeys = true })
         }
+
+    private data class RestoreRow(val listen: BackupListen, val userId: PlatformUUID, val songId: PlatformUUID?)
+
+    private data class RestoredPage(
+        val rows: List<RestoreRow>,
+        val alreadyPresent: Int,
+        val reassigned: Int,
+        val skippedUnknownUser: Int,
+    )
 
     private val syncMutex = Mutex()
     private val _stateFlow = MutableSharedFlow<ListenBackupState>(replay = 1)
@@ -283,6 +311,156 @@ class ListenBackupService : Service() {
         emitState()
         onProgress(1.0, "Pushed $sent listen(s)")
         mapOf("sent" to sent, "pending" to total)
+    }
+
+    suspend fun listRemoteServers(): List<ListenBackupRemoteServer> {
+        val config = dbQuery { readStored() }
+        check(config.isConfigured) { "No receiver URL configured" }
+        return httpClient.get("${config.baseUrl}${ListenBackupProtocol.SERVERS_PATH}") {
+            config.apiKey?.let { header(ListenBackupProtocol.KEY_HEADER, it) }
+        }.checked().body<List<ListenBackupServer>>().map {
+            ListenBackupRemoteServer(
+                serverId = it.serverId,
+                listenCount = it.listenCount,
+                lastReceivedAt = it.lastReceivedAt,
+                isThisServer = it.serverId == config.serverId,
+            )
+        }
+    }
+
+    suspend fun restore(
+        sourceServerId: PlatformUUID?,
+        unknownUserTarget: PlatformUUID?,
+        adoptServerId: Boolean,
+    ): ListenBackupRestoreResult = syncMutex.withLock {
+        val config = dbQuery {
+            if (unknownUserTarget != null) {
+                require(UserTable.select(UserTable.id).where { UserTable.id eq unknownUserTarget }.any()) {
+                    "User $unknownUserTarget not found"
+                }
+            }
+            readStored()
+        }
+        check(config.isConfigured) { "No receiver URL configured" }
+        val source = sourceServerId ?: config.serverId
+
+        var afterUpdatedAt: Long? = null
+        var afterId: PlatformUUID? = null
+        var fetched = 0
+        var inserted = 0
+        var alreadyPresent = 0
+        var reassigned = 0
+        var skippedUnknownUser = 0
+        var withoutSong = 0
+        val affectedUserIds = LinkedHashSet<PlatformUUID>()
+
+        do {
+            val cursorUpdatedAt = afterUpdatedAt
+            val cursorId = afterId
+            val page = httpClient.get("${config.baseUrl}${ListenBackupProtocol.LISTENS_PATH}") {
+                config.apiKey?.let { header(ListenBackupProtocol.KEY_HEADER, it) }
+                parameter(ListenBackupProtocol.SERVER_ID_PARAM, source.toString())
+                parameter(ListenBackupProtocol.LIMIT_PARAM, config.batchSize)
+                if (cursorUpdatedAt != null) parameter(ListenBackupProtocol.AFTER_UPDATED_AT_PARAM, cursorUpdatedAt)
+                if (cursorId != null) parameter(ListenBackupProtocol.AFTER_ID_PARAM, cursorId.toString())
+            }.checked().body<ListenBackupPage>()
+            if (page.listens.isEmpty()) break
+
+            fetched += page.listens.size
+            val restored = dbQuery { restorePage(page.listens, unknownUserTarget) }
+            inserted += restored.rows.size
+            alreadyPresent += restored.alreadyPresent
+            reassigned += restored.reassigned
+            skippedUnknownUser += restored.skippedUnknownUser
+            withoutSong += restored.rows.count { it.songId == null }
+            restored.rows.mapTo(affectedUserIds) { it.userId }
+
+            val last = page.listens.last()
+            afterUpdatedAt = last.updatedAt
+            afterId = last.id
+        } while (page.hasMore)
+
+        val adopted = adoptServerId && source != config.serverId
+        if (adopted) {
+            dbQuery {
+                ListenBackupConfigTable.update({ ListenBackupConfigTable.id eq ListenBackupConfigTable.DEFAULT_KEY }) {
+                    it[serverId] = source
+                    it[lastSyncedUpdatedAt] = 0L
+                }
+            }
+        }
+
+        if (inserted > 0) listenService.listensChanged(affectedUserIds)
+        emitState()
+        logger.info("Restored $inserted of $fetched listen(s) from backup server $source")
+
+        ListenBackupRestoreResult(
+            sourceServerId = source,
+            fetched = fetched,
+            inserted = inserted,
+            alreadyPresent = alreadyPresent,
+            reassigned = reassigned,
+            skippedUnknownUser = skippedUnknownUser,
+            withoutSong = withoutSong,
+            adopted = adopted,
+        )
+    }
+
+    private fun restorePage(listens: List<BackupListen>, unknownUserTarget: PlatformUUID?): RestoredPage {
+        val existing = listens.map { it.id }.chunked(LOOKUP_CHUNK).flatMapTo(HashSet()) { chunk ->
+            ListenTable.select(ListenTable.id).where { ListenTable.id inList chunk }.map { it[ListenTable.id].value }
+        }
+        val fresh = listens.filter { it.id !in existing }
+        val knownUsers = fresh.mapNotNull { it.userId }.distinct().chunked(LOOKUP_CHUNK).flatMapTo(HashSet()) { chunk ->
+            UserTable.select(UserTable.id).where { UserTable.id inList chunk }.map { it[UserTable.id].value }
+        }
+        val knownSongs = fresh.mapNotNull { it.songId }.distinct().chunked(LOOKUP_CHUNK).flatMapTo(HashSet()) { chunk ->
+            SongTable.select(SongTable.id).where { SongTable.id inList chunk }.map { it[SongTable.id].value }
+        }
+
+        var reassigned = 0
+        var skippedUnknownUser = 0
+        val rows = fresh.mapNotNull { listen ->
+            val knownUser = listen.userId?.takeIf { it in knownUsers }
+            val userId = when {
+                knownUser != null -> knownUser
+                unknownUserTarget != null -> unknownUserTarget.also { reassigned++ }
+                else -> {
+                    skippedUnknownUser++
+                    return@mapNotNull null
+                }
+            }
+            RestoreRow(listen, userId, listen.songId?.takeIf { it in knownSongs })
+        }
+
+        if (rows.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            ListenTable.batchInsert(rows, ignore = true, shouldReturnGeneratedValues = false) { row ->
+                val listen = row.listen
+                this[ListenTable.id] = listen.id
+                this[ListenTable.userId] = row.userId
+                this[ListenTable.songId] = row.songId
+                this[ListenTable.recordingMbid] = listen.recordingMbid
+                this[ListenTable.recordingMsid] = listen.recordingMsid
+                this[ListenTable.releaseMbid] = listen.releaseMbid
+                this[ListenTable.isrcs] = listen.isrcs
+                this[ListenTable.artistMbids] = listen.artistMbids
+                this[ListenTable.trackName] = listen.trackName
+                this[ListenTable.artistName] = listen.artistName
+                this[ListenTable.releaseName] = listen.releaseName
+                this[ListenTable.listenedAt] = listen.listenedAt
+                this[ListenTable.listenSource] = ListenSource.LOCAL
+                this[ListenTable.msPlayed] = listen.msPlayed
+                this[ListenTable.updatedAt] = now
+            }
+        }
+
+        return RestoredPage(
+            rows = rows,
+            alreadyPresent = listens.size - fresh.size,
+            reassigned = reassigned,
+            skippedUnknownUser = skippedUnknownUser,
+        )
     }
 
     private fun loadPage(cursor: Long, limit: Int): List<BackupListen> =

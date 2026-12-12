@@ -19,8 +19,10 @@ An admin implicitly has every capability, so every method on this page is open t
 | [IDbManagementService](RPC_SERVICES.md#devdertypservicesidbmanagementservice) | `importData` | Import a previously exported database blob to overwrite the current state. |
 | [IImageService](RPC_SERVICES.md#devdertypservicesiimageservice) | `moveImages` | Batch update image file paths. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `getState` | Get the current backup configuration and sync state. |
+| [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `listRemoteServers` | List the servers whose listens the configured receiver holds. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `observeState` | Stream the backup state, re-emitting whenever the configuration or sync progress changes. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `resetCursor` | Reset the sync cursor so the next run re-pushes every local listen. |
+| [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `restore` | Restore listens from the receiver into this server. Listens whose id already exists are left unchanged. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `syncNow` | Run a backup sync now and return the resulting state. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `testConnection` | Probe a receiver. Uses the stored configuration when no config is given. |
 | [IListenBackupService](RPC_SERVICES.md#devdertypservicesilistenbackupservice) | `updateConfig` | Update the backup configuration. |
