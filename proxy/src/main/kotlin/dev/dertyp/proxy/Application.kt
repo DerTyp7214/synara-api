@@ -136,7 +136,7 @@ fun Application.module() {
             }
             maxFrameSize = Long.MAX_VALUE
 
-            val requestedId = call.request.queryParameters["id"]
+            val requestedId = call.request.queryParameters["id"]?.takeIf { it.isNotBlank() }
             val serverName = call.request.queryParameters["name"]
             val http = call.request.queryParameters[HttpTunnel.CAPABILITY_PARAMETER] == HttpTunnel.CAPABILITY_VALUE
 

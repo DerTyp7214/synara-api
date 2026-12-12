@@ -38,6 +38,7 @@ class ImageCacheService(
     }
 
     override suspend fun getImageUrlByImageId(imageId: UUID, priority: HttpClientPriority): String? {
+        if (!supported()) return null
         val imageService by inject<ImageService>()
 
         val image = imageService.byId(imageId)

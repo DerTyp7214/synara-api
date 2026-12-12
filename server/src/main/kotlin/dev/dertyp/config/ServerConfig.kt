@@ -240,7 +240,7 @@ fun ApplicationConfig.toProxyConfig(): ProxyConfig = ProxyConfig(
     hostname = propertyOrNull("proxy.hostname")?.getString(),
     controlPort = propertyOrNull("proxy.controlPort")?.getString()?.toInt(),
     ssl = propertyOrNull("proxy.ssl")?.getString()?.toBoolean() ?: false,
-    id = propertyOrNull("proxy.id")?.getString(),
+    id = propertyOrNull("proxy.id")?.getString()?.takeIf { it.isNotBlank() },
     name = propertyOrNull("proxy.name")?.getString(),
     key = propertyOrNull("proxy.key")?.getString(),
 )
