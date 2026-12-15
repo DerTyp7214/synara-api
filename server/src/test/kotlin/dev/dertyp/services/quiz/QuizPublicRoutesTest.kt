@@ -16,6 +16,7 @@ import dev.dertyp.db.UserTable
 import dev.dertyp.routing.QuizPublicRoutes
 import dev.dertyp.routing.quizPublicRoutes
 import dev.dertyp.serializers.AppJson
+import dev.dertyp.services.ApiKeyService
 import dev.dertyp.services.AudioAnalysisService
 import dev.dertyp.services.ImageService
 import dev.dertyp.services.JwtService
@@ -119,6 +120,7 @@ class QuizPublicRoutesTest {
                 single { mockk<ImageService>(relaxed = true) }
                 single { mockk<Transcoder>(relaxed = true) }
                 single { mockk<JwtService>(relaxed = true) }
+                single { mockk<ApiKeyService>(relaxed = true) }
             })
         }
         service = QuizService(
