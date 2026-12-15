@@ -11,6 +11,8 @@ import dev.dertyp.services.HookSubscriber
 import dev.dertyp.services.Service
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -64,7 +66,8 @@ data class ScheduledTask(
     val key: String? = null,
     val name: String? = null,
     val trigger: Trigger,
-    val task: Task
+    val task: Task,
+    val dependsOn: String? = null,
 ) : Comparable<ScheduledTask> {
     override fun compareTo(other: ScheduledTask): Int = trigger.scheduledTime.compareTo(other.trigger.scheduledTime)
 }
@@ -81,6 +84,14 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
     private val scheduleMutex = Mutex()
 
     private val queueVersion = MutableStateFlow(0L)
+    val scheduleChanges: StateFlow<Long> = queueVersion.asStateFlow()
+
+    private val runningJobs = ConcurrentHashMap<String, MutableSet<Job>>()
+
+    companion object {
+        const val CANCELLED_BY_ADMIN = "Cancelled by an administrator"
+        const val LIBRARY_INDEXED_HOOK = "hook:LibraryIndexed"
+    }
 
     data class ManagedTask(
         val key: String,
@@ -184,6 +195,7 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
                     if (waitTime <= Duration.ZERO) {
                         scheduleMutex.withLock {
                             val scheduledTask = next.takeIf(schedules::remove) ?: return@withLock
+                            queueVersion.update { it + 1 }
                             val taskName =
                                 if (scheduledTask.name != null) "${scheduledTask.name} (${scheduledTask.id})" else "${scheduledTask.id}"
                             logger.info("Executing task: $taskName")
@@ -197,7 +209,7 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
                                 } catch (e: Exception) {
                                     logger.error("Error executing scheduled task", e)
 
-                                    if (!scheduledTask.trigger.doesRepeat()) {
+                                    if (!scheduledTask.trigger.doesRepeat() && isActive) {
                                         logger.info("Rescheduling failed task: $taskName")
                                         val nextTrigger = ScheduleTrigger(
                                             scheduledTime = Instant.now() + 10.minutes
@@ -263,10 +275,13 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
             get<ImageAnalysisWorker>(),
             get<AudioStartAnalysisWorker>()
         ).forEach { worker ->
-            scheduleTask(
-                trigger = ScheduleTrigger(Instant.now()),
-                name = "${worker.name}-AfterIndex",
-                task = { runPostIndexWorker(worker) }
+            schedule(
+                ScheduledTask(
+                    trigger = ScheduleTrigger(Instant.now()),
+                    name = "${worker.name}-AfterIndex",
+                    task = { runPostIndexWorker(worker) },
+                    dependsOn = LIBRARY_INDEXED_HOOK,
+                )
             )
         }
     }
@@ -287,8 +302,27 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
         runAndNotify(managedTask.task, UUID.randomUUID(), managedTask.key)
 
     private suspend fun runAndNotify(task: Task, id: UUID, key: String?) {
-        task()
+        if (key == null) {
+            task()
+        } else {
+            val job = currentCoroutineContext().job
+            runningJobs.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }.add(job)
+            try {
+                task()
+            } finally {
+                runningJobs.computeIfPresent(key) { _, jobs -> jobs.apply { remove(job) }.takeIf { it.isNotEmpty() } }
+            }
+        }
+        currentCoroutineContext().ensureActive()
         notifyTaskCompletion(id, key)
+    }
+
+    fun cancelTask(key: String): Boolean {
+        val jobs = runningJobs[key]?.toList().orEmpty().filter { it.isActive }
+        if (jobs.isEmpty()) return false
+        logger.info("Cancelling running task: $key")
+        jobs.forEach { it.cancel(CancellationException(CANCELLED_BY_ADMIN)) }
+        return true
     }
 
     fun fireEvent(id: UUID) {
@@ -360,7 +394,7 @@ class ScheduleService : IScheduleService, HookSubscriber, Service() {
 
         eventRegistry.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }.add(trigger)
 
-        val scheduledTask = ScheduledTask(trigger = trigger, task = task)
+        val scheduledTask = ScheduledTask(name = key, trigger = trigger, task = task)
         schedule(scheduledTask)
         return scheduledTask
     }

@@ -7,6 +7,8 @@ import dev.dertyp.plugins.Task
 import dev.dertyp.services.ScheduledTaskLogService
 import dev.dertyp.services.schedule.CronPresets
 import dev.dertyp.services.schedule.ScheduledTask
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.jetbrains.annotations.Range
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -68,16 +70,18 @@ suspend fun KoinComponent.logTask(name: String, block: suspend TaskContext.() ->
             runningId = runningId,
         )
     } catch (e: Throwable) {
-        logService.logTask(
-            name,
-            startTime,
-            Instant.now().toEpochMilli(),
-            TaskStatus.FAILURE,
-            message = e.message,
-            progress = context.currentProgress,
-            logs = synchronized(context.currentLogs) { ArrayList(context.currentLogs) },
-            runningId = runningId,
-        )
+        withContext(NonCancellable) {
+            logService.logTask(
+                name,
+                startTime,
+                Instant.now().toEpochMilli(),
+                TaskStatus.FAILURE,
+                message = e.message,
+                progress = context.currentProgress,
+                logs = synchronized(context.currentLogs) { ArrayList(context.currentLogs) },
+                runningId = runningId,
+            )
+        }
         throw e
     }
 }

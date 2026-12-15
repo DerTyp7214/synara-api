@@ -10,6 +10,7 @@ import dev.dertyp.data.TriggerDefinition
 import dev.dertyp.db.ListenBackupConfigTable
 import dev.dertyp.db.ScheduledTaskConfigurationTable
 import dev.dertyp.db.ScheduledTaskLogTable
+import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.schedule.ScheduledTaskConfigurationService
 import dev.dertyp.services.schedule.WorkerTasks
 import kotlinx.coroutines.runBlocking
@@ -48,7 +49,12 @@ class TaskHealthServiceTest {
             ScheduledTaskConfigurationTable,
             ListenBackupConfigTable,
         )
-        startKoin { modules(module { single { configService } }) }
+        startKoin {
+            modules(module {
+                single { configService }
+                single { ScheduleService() }
+            })
+        }
     }
 
     @AfterEach

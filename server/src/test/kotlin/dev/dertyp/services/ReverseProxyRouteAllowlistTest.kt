@@ -297,6 +297,8 @@ class ReverseProxyRouteAllowlistTest {
             HttpMethod.Post to "/admin/mirror/start",
             HttpMethod.Get to "/admin/mirror/progress",
             HttpMethod.Get to "/admin/mirror/remote-image/abc",
+            HttpMethod.Get to "/admin/tasks",
+            HttpMethod.Get to "/static/admin-tasks.js",
             HttpMethod.Get to "/handshake",
             HttpMethod.Get to "/rpc",
             HttpMethod.Get to "/rpc/auth",

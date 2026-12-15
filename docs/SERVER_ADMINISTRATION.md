@@ -1,6 +1,6 @@
 # Server Administration
 
-This page covers the parts of running a Synara server that are not about a single API call: backups and restores, setting a new server up from a backup or from another server, the mDNS announcement on the local network, and the external services the server talks to on its own. Every environment variable mentioned here is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). The image cache has its own page, [IMAGE_CACHE.md](IMAGE_CACHE.md).
+This page covers the parts of running a Synara server that are not about a single API call: backups and restores, setting a new server up from a backup or from another server, the task monitor, the mDNS announcement on the local network, and the external services the server talks to on its own. Every environment variable mentioned here is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). The image cache has its own page, [IMAGE_CACHE.md](IMAGE_CACHE.md).
 
 ## Backups
 
@@ -109,6 +109,21 @@ The mirror page and its `/admin/mirror/` routes are served by the receiving serv
 The startup mirror runs in import mode, copies the whole library and also copies all user accounts of the source server with their password hashes, so the old logins keep working. It uses the source quality. When it has finished, successfully or not, the process exits with status 0 and is started again by the restart policy.
 
 Only the scheme, host and port of `SETUP_FROM_MIRROR_URL` are used. Without a scheme `http://` is assumed, and without a port the server uses `8080`, also for `https://` URLs. A path is ignored, so a source behind the Synara proxy cannot be used here. Use the mirror page for that.
+
+## Task monitor
+
+`GET /admin/tasks` serves the task monitor (`routing/AdminTasks.kt`, script `static/admin-tasks.js`, styles `static/admin-tasks.css`). It shows what the scheduler is doing: the tasks running now with their progress and last log lines, when every task runs next, which tasks run after which (`afterTask` chains), the one-off runs queued after a library index, the event tasks, and the last ten runs of each task.
+
+The page signs in like the mirror page: it posts to `/authenticate`, keeps the tokens in the `synara-auth` and `synara-refresh` cookies and renews them through `/refresh-token`. Only admin accounts get past the login. Other accounts see an error and are signed out again.
+
+- **Live data.** The page loads `GET /scheduledTaskConfiguration/taskOverview` and then follows `GET /scheduledTaskConfiguration/observeTaskOverview` (Server-Sent Events). The header shows when the last update arrived. A dropped stream is opened again on its own.
+- **List and Tree.** The list can be sorted by any column, filtered by trigger type, status and search text, and grouped by trigger type or time of day. The tree shows the `afterTask` chains under their first task, the post-index runs under a "Library indexed" block and everything else as standalone tasks. View, filters and the selected task are kept in the URL, so a reload shows the same view.
+- **Actions.** Run now (`triggerTask`), Cancel for a running task (`cancelTask`, the run is stored as failed with "Cancelled by an administrator"), Enable or Disable, and Edit trigger (cron, interval in seconds, after another task, or manual), all through `PUT /scheduledTaskConfiguration/configuration`. An invalid trigger is refused by the server, and the page shows its message. Queued tasks without a key can't be started, cancelled or edited.
+- **Times** are shown in the browser's time zone. Cron expressions run in the server's time zone. A next run marked with "≈" is an estimate for a task that runs after another one: the next run of the task it waits for plus that task's last successful duration.
+
+The page needs no internet access. It uses Preact with htm from one file in the repository, `static/vendor/preact-htm.js`: the unmodified `preact/standalone.module.js` of the npm package `htm` 3.1.1 (htm under the Apache License 2.0, the bundled Preact 10 under the MIT License). There is no build step.
+
+Like the mirror page, the task monitor is a hand-written route that the [Synara proxy](ARCHITECTURE.md#reverse-proxy) refuses, so open it at the server's own address.
 
 ## Discovery on the local network (mDNS)
 

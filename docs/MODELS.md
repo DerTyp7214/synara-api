@@ -230,6 +230,9 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [SyncBreakdown](#devdertypdatasyncbreakdown)
 - [TaskConfiguration](#devdertypdatataskconfiguration)
 - [TaskHealthCheck](#devdertypdatataskhealthcheck)
+- [TaskKind](#devdertypdatataskkind)
+- [TaskOverview](#devdertypdatataskoverview)
+- [TaskRunSummary](#devdertypdatataskrunsummary)
 - [TaskStatus](#devdertypdatataskstatus)
 - [TimecodeTag](#devdertypdatatimecodetag)
 - [TimecodeTagAction](#devdertypdatatimecodetagaction)
@@ -2515,7 +2518,7 @@ Detailed log entry for a background scheduled task execution.
 | `status` | [TaskStatus](#devdertypdatataskstatus) | The current or final status of the task. |
 | `message` | `String`? | Summary message about the task execution. |
 | `details` | `Map`<`String`, `String`>? | Key-value pairs containing task-specific details. |
-| `progress` | `Double` | Progress of the task as a fraction (0.0 to 1.0). |
+| `progress` | `Double` | Progress of the task as a percentage from 0 to 100. |
 | `logs` | `List`<`String`> | Collection of log lines produced by the task. |
 | `logTime` | `Long` | Unix timestamp of the log entry. |
 
@@ -2846,6 +2849,46 @@ Result of the health check of one background task.
 | `lastRunAt` | `Long`? | Unix timestamp of when the most recent run started, null if no run is recorded. |
 | `lastSuccessAt` | `Long`? | Unix timestamp of when the most recent successful run finished, null if no successful run is recorded. |
 | `message` | `String`? | Why the check is not OK, null when it is. |
+
+### TaskKind <a name="devdertypdatataskkind"></a>
+How a background task is started.
+
+| Value | Description |
+| :--- | :--- |
+| `CRON` | The task runs on a cron schedule. |
+| `INTERVAL` | The task runs at a fixed interval. |
+| `AFTER_TASK` | The task runs after another task completes. |
+| `MANUAL` | The task only runs when an administrator starts it. |
+| `ONE_OFF` | The task is queued to run once. |
+| `EVENT` | The task runs when an internal event is signalled. |
+
+### TaskOverview <a name="devdertypdatataskoverview"></a>
+The live state of one background task: its schedule, its current run and its recent runs.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `key` | `String`? | The unique key of the task, null for queued tasks without a key. |
+| `id` | `PlatformUUID`? | The identifier of the queued entry for tasks without a key, null for tasks with a key. |
+| `name` | `String` | A human-readable name for the task. |
+| `kind` | [TaskKind](#devdertypdatataskkind) | How the task is started. |
+| `enabled` | `Boolean` | Whether the task is enabled and will be scheduled. |
+| `trigger` | [TriggerDefinition](#devdertypdatatriggerdefinition)? | The configured trigger of the task, null for tasks without a configuration. |
+| `dependsOn` | `String`? | What the task waits for: the key of the task it runs after, or a hook id such as hook:LibraryIndexed. Null if it waits for nothing. |
+| `nextRunAt` | `Long`? | Unix timestamp in milliseconds of the next scheduled run, null if no run is scheduled. |
+| `estimatedNextRunAt` | `Long`? | Estimated Unix timestamp in milliseconds of the next run of a task that runs after another task, null if it cannot be estimated. |
+| `running` | [ScheduledTaskLog](#devdertypdatascheduledtasklog)? | The run in progress, null if the task is not running. |
+| `recentRuns` | `List`<[TaskRunSummary](#devdertypdatataskrunsummary)> | The most recent finished runs, newest first, at most ten. |
+| `health` | [TaskHealthCheck](#devdertypdatataskhealthcheck)? | The health check of the task, null if the task is not checked. |
+
+### TaskRunSummary <a name="devdertypdatataskrunsummary"></a>
+A finished run of a background task.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `status` | [TaskStatus](#devdertypdatataskstatus) | The final status of the run. |
+| `startTime` | `Long` | Unix timestamp in milliseconds of when the run started. |
+| `endTime` | `Long` | Unix timestamp in milliseconds of when the run ended. |
+| `message` | `String`? | Summary message of the run, for example the error of a failed run. |
 
 ### TaskStatus <a name="devdertypdatataskstatus"></a>
 The status of a background scheduled task.

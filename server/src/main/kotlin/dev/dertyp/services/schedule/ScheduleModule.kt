@@ -17,6 +17,7 @@ val scheduleModule = module {
     singleOf(::ScheduledTaskConfigurationService)
     singleOf(::ScheduledTaskLogService)
     singleOf(::TaskHealthService)
+    singleOf(::TaskOverviewService)
 
     WorkerTasks.workerClasses.forEach { clazz ->
         single<Any> { clazz.getDeclaredConstructor().newInstance() } binds arrayOf(clazz.kotlin, Worker::class)

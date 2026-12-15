@@ -209,6 +209,7 @@ fun Route.registerAuthenticatedRestServices(koin: Koin) {
         val user = call.getUser() ?: throw IllegalArgumentException("No user found")
         RpcScheduledTaskConfigurationService(
             koin.get(),
+            koin.get(),
             koin.get()
         ).withAuthorization<IScheduledTaskConfigurationService>(user)
     }

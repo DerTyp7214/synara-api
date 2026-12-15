@@ -349,6 +349,9 @@ POST /rpcMetrics/recentEvents IRpcMetricsService.recentEvents [q:limit?] JSON
 POST /rpcMetrics/timeSeries IRpcMetricsService.timeSeries [q:service q:method q:sinceMillis] JSON
 GET /scheduledTaskConfiguration/configurations IScheduledTaskConfigurationService.getConfigurations [] JSON
 GET /scheduledTaskConfiguration/observeConfigurations IScheduledTaskConfigurationService.observeConfigurations [] SSE
+GET /scheduledTaskConfiguration/observeTaskOverview IScheduledTaskConfigurationService.observeTaskOverview [] SSE
+GET /scheduledTaskConfiguration/taskOverview IScheduledTaskConfigurationService.getTaskOverview [] JSON
+POST /scheduledTaskConfiguration/cancelTask IScheduledTaskConfigurationService.cancelTask [q:key] JSON
 POST /scheduledTaskConfiguration/triggerTask IScheduledTaskConfigurationService.triggerTask [q:key] JSON
 PUT /scheduledTaskConfiguration/configuration IScheduledTaskConfigurationService.updateConfiguration [b:configuration] UNIT
 GET /scheduledTaskLog/groupedLogs IScheduledTaskLogService.getGroupedLogs [] JSON

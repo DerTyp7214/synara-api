@@ -617,6 +617,9 @@ Management of background task configurations.
 | `updateConfiguration` <a name="devdertypservicesischeduledtaskconfigurationservice-updateconfiguration"></a> | `configuration` ([TaskConfiguration](MODELS.md#devdertypdatataskconfiguration)) | `Unit` | **Admin** | SecurityException, IllegalArgumentException | Update a task configuration. |
 | `observeConfigurations` <a name="devdertypservicesischeduledtaskconfigurationservice-observeconfigurations"></a> | - | `Flow`<`List`<[TaskConfiguration](MODELS.md#devdertypdatataskconfiguration)>> | **Admin** | SecurityException | Stream real-time updates for all background task configurations. |
 | `triggerTask` <a name="devdertypservicesischeduledtaskconfigurationservice-triggertask"></a> | `key` (`String`) | `Boolean` | **Admin** | SecurityException | Manually trigger a background task by its unique key. |
+| `getTaskOverview` <a name="devdertypservicesischeduledtaskconfigurationservice-gettaskoverview"></a> | - | `List`<[TaskOverview](MODELS.md#devdertypdatataskoverview)> | **Admin** | SecurityException | Retrieve the live state of every background task: schedule, next run, current run and recent runs. |
+| `observeTaskOverview` <a name="devdertypservicesischeduledtaskconfigurationservice-observetaskoverview"></a> | - | `Flow`<`List`<[TaskOverview](MODELS.md#devdertypdatataskoverview)>> | **Admin** | SecurityException | Stream real-time updates of the live state of every background task. |
+| `cancelTask` <a name="devdertypservicesischeduledtaskconfigurationservice-canceltask"></a> | `key` (`String`): The unique key of the task to cancel. | `Boolean` | **Admin** | SecurityException | Cancel the running background task with the given key. Returns false if the task is not running. |
 
 ### IScheduledTaskLogService <a name="devdertypservicesischeduledtasklogservice"></a>
 Monitoring and tracking of background scheduled tasks.

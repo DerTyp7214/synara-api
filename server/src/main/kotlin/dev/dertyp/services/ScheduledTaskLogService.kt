@@ -23,6 +23,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.jdbc.andWhere
@@ -64,7 +65,7 @@ class RpcScheduledTaskLogService(
 class ScheduledTaskLogService : Service() {
     private val updateTrigger = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    private val changes: Flow<Unit> = updateTrigger.onStart { emit(Unit) }
+    val changes: Flow<Unit> = updateTrigger.onStart { emit(Unit) }
 
     val groupedLogsFlow: Flow<Map<String, List<ScheduledTaskLog>>> = changes
         .sample(1.seconds)
@@ -171,6 +172,14 @@ class ScheduledTaskLogService : Service() {
             .orderBy(ScheduledTaskLogTable.logTime, SortOrder.DESC)
             .map { it.toLog() }
             .groupBy { it.taskName }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    }
+
+    suspend fun logsOf(taskNames: Collection<String>): Map<String, List<ScheduledTaskLog>> = dbQuery {
+        ScheduledTaskLogTable.selectAll()
+            .where { ScheduledTaskLogTable.taskName inList taskNames }
+            .orderBy(ScheduledTaskLogTable.startTime, SortOrder.DESC)
+            .map { it.toLog() }
+            .groupBy { it.taskName }
     }
 
     private fun settledRuns(taskName: String): List<UUID> =

@@ -36,6 +36,7 @@ class ScheduledTaskConfigurationServiceTest : KoinTest {
         startKoin {
             modules(module {
                 single { service }
+                single { ScheduleService() }
             })
         }
     }

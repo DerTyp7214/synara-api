@@ -29,6 +29,7 @@ import dev.dertyp.services.quiz.RpcFriendQuizService
 import dev.dertyp.services.schedule.RpcScheduledTaskConfigurationService
 import dev.dertyp.services.schedule.ScheduleService
 import dev.dertyp.services.schedule.ScheduledTaskConfigurationService
+import dev.dertyp.services.schedule.TaskOverviewService
 import dev.dertyp.services.subsonic.RpcSubsonicCredentialService
 import dev.dertyp.services.subsonic.SubsonicCredentialService
 import dev.dertyp.services.sync.ListenBackupService
@@ -172,6 +173,7 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
     val taskHealthService = koin.get<TaskHealthService>()
     val scheduledTaskConfigurationService = koin.get<ScheduledTaskConfigurationService>()
     val scheduleService = koin.get<ScheduleService>()
+    val taskOverviewService = koin.get<TaskOverviewService>()
     val releaseService = koin.get<ReleaseService>()
     val audioAnalysisService = koin.get<AudioAnalysisService>()
     val discoveryService = koin.get<DiscoveryService>()
@@ -401,7 +403,8 @@ private fun registerAuthenticated(koin: Koin, call: ApplicationCall, user: User,
     registrar.register(IScheduledTaskConfigurationService::class) {
         RpcScheduledTaskConfigurationService(
             scheduledTaskConfigurationService,
-            scheduleService
+            scheduleService,
+            taskOverviewService
         ).withAuthorization<IScheduledTaskConfigurationService>(user)
             .withLogging<IScheduledTaskConfigurationService>(call)
     }

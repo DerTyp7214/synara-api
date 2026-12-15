@@ -62,8 +62,11 @@ An admin implicitly has every capability, so every method on this page is open t
 | [IRpcMetricsService](RPC_SERVICES.md#devdertypservicesirpcmetricsservice) | `lifetimeTotals` | Lifetime invocation totals per call, ordered by count descending. These counters are never pruned. |
 | [IRpcMetricsService](RPC_SERVICES.md#devdertypservicesirpcmetricsservice) | `recentEvents` | The most recent recorded invocations from the capped event log, newest first. |
 | [IRpcMetricsService](RPC_SERVICES.md#devdertypservicesirpcmetricsservice) | `timeSeries` | Hourly time-series of invocation counts for a specific call, oldest first. |
+| [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `cancelTask` | Cancel the running background task with the given key. Returns false if the task is not running. |
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `getConfigurations` | Retrieve all background task configurations. |
+| [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `getTaskOverview` | Retrieve the live state of every background task: schedule, next run, current run and recent runs. |
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `observeConfigurations` | Stream real-time updates for all background task configurations. |
+| [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `observeTaskOverview` | Stream real-time updates of the live state of every background task. |
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `triggerTask` | Manually trigger a background task by its unique key. |
 | [IScheduledTaskConfigurationService](RPC_SERVICES.md#devdertypservicesischeduledtaskconfigurationservice) | `updateConfiguration` | Update a task configuration. |
 | [IScheduledTaskLogService](RPC_SERVICES.md#devdertypservicesischeduledtasklogservice) | `getGroupedLogs` | Retrieve a snapshot of the most recent background task logs grouped by task name. |
