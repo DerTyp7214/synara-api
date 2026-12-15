@@ -118,7 +118,41 @@ val key = manager.getService<IApiKeyService>().createApiKey("Living room speaker
 
 The raw key is returned once at creation (and can be read back later with `getApiKeyString(id)`); it looks like `synara_<base64>`. `listApiKeys()` returns metadata only — label, creation time, last use, scopes, revocation state — never the secret. `revokeApiKey(id)` kills a key permanently. The built-in scopes are listed in [API_CONSTANTS.md#authentication](API_CONSTANTS.md#authentication), but plugins can register more, so `listAvailableScopes()` is the authoritative list for a given server.
 
-Where a route takes an API key, it is read from `?apiKey=`, the `X-API-Key` header or an `Authorization: Bearer` header, in that order ([Call.kt](../server/src/main/kotlin/dev/dertyp/core/Call.kt)). A key that is revoked, past an `expiresAt` (should one ever be set) or missing the required scope is treated as no key at all, and the route answers 401. API keys do **not** unlock the RPC or the general REST surface — those still need a JWT.
+Where a route takes an API key, it is read from `?apiKey=`, the `X-API-Key` header or an `Authorization: Bearer` header, in that order ([Call.kt](../server/src/main/kotlin/dev/dertyp/core/Call.kt)). A key that is revoked, past an `expiresAt` (should one ever be set) or missing the required scope is treated as no key at all, and the route answers 401. API keys never unlock the RPC surface (`/rpc/services`), and the hand-written routes such as `/userInfo`, `/sessions` and `/register` keep taking only a JWT.
+
+### REST API grants
+
+A key can also open the generated REST routes, the same routes a JWT opens, when it carries `api:` grants. A grant names a REST service by the first segment of its route paths and comes in three sizes:
+
+| Scope | Grants |
+|---|---|
+| `api:scheduledTaskConfiguration` | every route of the service |
+| `api:scheduledTaskConfiguration:read` | the service's GET routes, Server-Sent Events included |
+| `api:scheduledTaskConfiguration.triggerTask` | the routes of that one method |
+
+The patterns are also listed in [API_CONSTANTS.md#rest-api-grants](API_CONSTANTS.md#rest-api-grants). `listApiPermissions()` (`GET /apiKey/apiPermissions`) returns every service that takes grants with its service scope, its read scope and one entry per method: the method scope, the HTTP method and path, whether it is admin-only or needs a capability, and whether the current user may grant it. `listAvailableScopes()` keeps listing only the registered scopes such as `radio`.
+
+```kotlin
+val key = manager.getService<IApiKeyService>().createApiKey(
+    "Task dashboard",
+    listOf("api:scheduledTaskConfiguration:read"),
+)
+```
+
+```bash
+curl -H 'X-API-Key: synara_…' http://localhost:8080/scheduledTaskConfiguration/taskOverview
+```
+
+The rules:
+
+- **A key never has more rights than its owner.** It acts as its owner, so the admin, capability and owner checks of [Admin and capabilities](#admin-and-capabilities) run on every call as they do for a JWT. `createApiKey` refuses with `400` a grant the owner could not use: a method grant whose method needs admin rights or a capability the owner lacks, or a service or read grant without a single method the owner can call. If the owner loses rights later, the key loses them with the owner.
+- **Unknown grants are refused.** An `api:` scope that names no service, no read route or no method answers `400` at creation.
+- **Keys cannot manage keys.** The `apiKey` service never takes a key, whatever it carries. Creating, listing and revoking keys needs a JWT.
+- **Not every service takes keys.** The `auth`, `serverStats`, `handshake`, `image` and `animatedImage` services are mounted for anonymous callers and are left out of `listApiPermissions()`. Their public routes need no credential at all, their other routes need a JWT.
+- **A missing grant answers 403**, with a body like `API key has no grant for IScheduledTaskConfigurationService.triggerTask`. A revoked or unknown key answers 401.
+- **Bearer keys are told apart by their prefix.** An `Authorization: Bearer synara_…` value is never checked as a JWT, so a key and a token can share the header. When a request carries both a `synara-auth` cookie and a key, the cookie wins.
+
+Behind the proxy the key travels like a JWT, in the header or in `?apiKey=`.
 
 ## What failures look like
 
@@ -127,8 +161,8 @@ Over **REST** ([RestCall.kt](../server/src/main/kotlin/dev/dertyp/routing/rest/R
 | Status | When |
 |---|---|
 | 400 | An `IllegalArgumentException` from the service, or unbindable parameters. The body is the exception message. This is how the **generated** auth routes report bad credentials: `POST /auth/authenticate?username=…&password=…` with a wrong password answers `400` with the body `Invalid username or password`, and the generated refresh route answers `400 Invalid refresh token` — only the hand-written `POST /authenticate` and `POST /refresh-token` use 401. A client on the generated routes must therefore treat 400 as "credentials rejected" and not wait for a 401. |
-| 401 | No valid token: the JWT challenge answers `Token is not valid or has expired`; an authenticated route with no resolvable user answers an empty 401; `POST /authenticate` answers `Invalid username or password` and `POST /refresh-token` answers `Invalid refresh token` or `Invalid user`. |
-| 403 | An `UnauthorizedException` — the capability, admin or owner check failed. Body: `User does not have required capability: EDIT` or `User is not an admin`. `POST /register` by a non-admin answers `Only admins can register new users`. |
+| 401 | No valid token: the JWT challenge answers `Token is not valid or has expired`, a revoked or unknown API key answers `API key is not valid`; an authenticated route with no resolvable user answers an empty 401; `POST /authenticate` answers `Invalid username or password` and `POST /refresh-token` answers `Invalid refresh token` or `Invalid user`. |
+| 403 | An `UnauthorizedException` — the capability, admin or owner check failed, or an API key has no grant for the method. Body: `User does not have required capability: EDIT`, `User is not an admin` or `API key has no grant for …`. `POST /register` by a non-admin answers `Only admins can register new users`. |
 | 404 | The method returned `null` (no such song, album, …). |
 | 409 | `POST /register` for a username that already exists. |
 | 500 | Anything else, with the exception message in the body. |

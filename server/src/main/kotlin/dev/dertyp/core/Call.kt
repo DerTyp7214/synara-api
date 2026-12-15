@@ -2,6 +2,7 @@ package dev.dertyp.core
 
 import dev.dertyp.data.User
 import dev.dertyp.plugins.ApiKeyScope
+import dev.dertyp.services.ApiKeyPrincipal
 import dev.dertyp.services.ApiKeyService
 import dev.dertyp.services.JwtService
 import dev.dertyp.services.SessionService
@@ -27,13 +28,14 @@ const val API_KEY_HEADER = "X-API-Key"
 
 val ProxiedKey = AttributeKey<Boolean>("Proxied")
 val ApplicationCall.isProxied: Boolean get() = attributes.getOrNull(ProxiedKey) ?: false
-val ApplicationCall.principalUsername: String? get() = principal<JWTPrincipal>()?.get(JwtService.CLAIM_USERNAME)
+val ApplicationCall.principalUsername: String?
+    get() = principal<JWTPrincipal>()?.get(JwtService.CLAIM_USERNAME) ?: principal<ApiKeyPrincipal>()?.user?.username
 
 fun ApplicationCall.getUsername(): String = principalUsername!!
 fun ApplicationCall.getSessionId(): UUID? =
     principal<JWTPrincipal>()?.get(JwtService.CLAIM_SESSION)?.let { UUID.fromString(it) }
 
-suspend fun ApplicationCall.getUser(): User? = try {
+suspend fun ApplicationCall.getUser(): User? = principal<ApiKeyPrincipal>()?.user ?: try {
     val user = get<UserService>().findUserByUsername(getUsername())
     val sessionId = getSessionId()
 
@@ -51,14 +53,17 @@ suspend fun ApplicationCall.getUser(): User? = try {
     null
 }
 
-suspend fun ApplicationCall.apiKeyUser(requiredScope: ApiKeyScope): User? {
+fun ApplicationCall.rawApiKey(): String? {
     val bearer = (request.parseAuthorizationHeader() as? HttpAuthHeader.Single)
         ?.takeIf { it.authScheme.equals("Bearer", ignoreCase = true) }
         ?.blob
-    val raw = request.queryParameters[API_KEY_QUERY]
+    return request.queryParameters[API_KEY_QUERY]
         ?: request.headers[API_KEY_HEADER]
         ?: bearer
-        ?: return null
+}
+
+suspend fun ApplicationCall.apiKeyUser(requiredScope: ApiKeyScope): User? {
+    val raw = rawApiKey() ?: return null
     return get<ApiKeyService>().resolveUser(raw, requiredScope)
 }
 

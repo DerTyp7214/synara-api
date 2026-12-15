@@ -11,6 +11,8 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [AnimatedImage](#devdertypdataanimatedimage)
 - [ApiKeyInfo](#devdertypdataapikeyinfo)
 - [ApiKeyScopeInfo](#devdertypdataapikeyscopeinfo)
+- [ApiMethodPermission](#devdertypdataapimethodpermission)
+- [ApiServicePermissions](#devdertypdataapiservicepermissions)
 - [AppleChart](#devdertypdataapplechart)
 - [AppleChartEntry](#devdertypdataapplechartentry)
 - [AppleChartKind](#devdertypdataapplechartkind)
@@ -468,6 +470,29 @@ Describes an API key scope that can be granted to keys.
 | `name` | `String` | Human-readable scope name. |
 | `description` | `String` | Description of what the scope grants access to. |
 | `source` | `String` | Origin of the scope: "server" for built-in scopes, otherwise the id of the plugin that registered it. |
+
+### ApiMethodPermission <a name="devdertypdataapimethodpermission"></a>
+The API key grant of one REST method.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `scope` | `String` | Scope that grants only this method. |
+| `function` | `String` | Name of the service method. |
+| `httpMethod` | `String` | HTTP method of the route. |
+| `path` | `String` | Path of the route, with path parameters in braces. |
+| `requiresAdmin` | `Boolean` | Whether only admins can call the method. |
+| `requiredCapability` | [UserCapability](#devdertypdatausercapability)? | Capability a user needs to call the method, if any. |
+| `grantable` | `Boolean` | Whether the current user can grant this method to a key. A key never gets more rights than its owner. |
+
+### ApiServicePermissions <a name="devdertypdataapiservicepermissions"></a>
+The API key grants of one REST service.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `service` | `String` | Name of the REST service, the first segment of its route paths. |
+| `serviceScope` | `String` | Scope that grants every route of the service. |
+| `readScope` | `String`? | Scope that grants the read routes (GET) of the service. Null when the service has no read routes. |
+| `methods` | `List`<[ApiMethodPermission](#devdertypdataapimethodpermission)> | The methods of the service that a key can be granted one by one. |
 
 ### AppleChart <a name="devdertypdataapplechart"></a>
 The current Apple Music chart of a country.

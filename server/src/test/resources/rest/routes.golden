@@ -24,6 +24,7 @@ POST /animatedImage/animatedImage IAnimatedImageService.createAnimatedImage [b:b
 POST /animatedImage/batch IAnimatedImageService.createBatch [b:images] JSON
 GET /apiKey/apiKeyString/{id} IApiKeyService.getApiKeyString [p:id] JSON
 GET /apiKey/apiKeys IApiKeyService.listApiKeys [] JSON
+GET /apiKey/apiPermissions IApiKeyService.listApiPermissions [] JSON
 GET /apiKey/availableScopes IApiKeyService.listAvailableScopes [] JSON
 POST /apiKey/apiKey IApiKeyService.createApiKey [q:label q:scopes] JSON
 POST /apiKey/revokeApiKey/{id} IApiKeyService.revokeApiKey [p:id] JSON

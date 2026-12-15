@@ -26,7 +26,7 @@ Two more things are not surfaces of their own but shape what you build:
 | Coverage | every service, every method | every service, generated from the same interfaces | a fixed classic media API | listen history and statistics, read-only |
 | Typed models | yes, the same `data class`es the server uses | you write or generate them | Subsonic's own shapes | JSON-RPC tool results |
 | Streams | `Flow<T>` | Server-Sent Events | — | — |
-| Auth | JWT bearer on the WebSocket upgrade | JWT bearer header or `synara-auth` cookie | Subsonic credentials or an API key with the `subsonic` scope | API key with the `mcp` scope |
+| Auth | JWT bearer on the WebSocket upgrade | JWT bearer header, `synara-auth` cookie or an API key with `api:` grants | Subsonic credentials or an API key with the `subsonic` scope | API key with the `mcp` scope |
 | Best for | first-party apps on Android, iOS, macOS, desktop | web front-ends, scripts, integrations in other languages | reusing an existing Subsonic player | AI assistants |
 
 The rule of thumb: if you are writing Kotlin, use the RPC SDK — it is the surface the first-party clients use, and you get the models, the reconnect logic and the token refresh for free. Everything else goes over REST, unless an existing Subsonic player is the whole point.

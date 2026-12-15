@@ -114,9 +114,10 @@ Manages long-lived API keys for authenticating non-interactive clients (e.g. med
 
 | Function | Parameters | Returns | Permissions | Errors | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `createApiKey` <a name="devdertypservicesiapikeyservice-createapikey"></a> | `label` (`String`): Human-readable label describing where the key will be used.<br>`scopes` (`List`<`String`>): Identifiers of the scopes to grant to the key. Must be registered scopes. | `String` | - |  | Create a new API key and return the raw secret. |
+| `createApiKey` <a name="devdertypservicesiapikeyservice-createapikey"></a> | `label` (`String`): Human-readable label describing where the key will be used.<br>`scopes` (`List`<`String`>): Identifiers of the scopes to grant to the key. Each is a registered scope or a REST API grant from listApiPermissions that the current user can grant. | `String` | - |  | Create a new API key and return the raw secret. |
 | `getApiKeyString` <a name="devdertypservicesiapikeyservice-getapikeystring"></a> | `id` (`PlatformUUID`): The API key unique identifier. | `String`? | - |  | Get the raw secret of one of the current user's API keys. Returns null for keys created before secrets were stored. |
-| `listAvailableScopes` <a name="devdertypservicesiapikeyservice-listavailablescopes"></a> | - | `List`<[ApiKeyScopeInfo](MODELS.md#devdertypdataapikeyscopeinfo)> | - |  | List all scopes that can be granted to API keys. |
+| `listAvailableScopes` <a name="devdertypservicesiapikeyservice-listavailablescopes"></a> | - | `List`<[ApiKeyScopeInfo](MODELS.md#devdertypdataapikeyscopeinfo)> | - |  | List the registered scopes that can be granted to API keys. REST API grants are listed by listApiPermissions. |
+| `listApiPermissions` <a name="devdertypservicesiapikeyservice-listapipermissions"></a> | - | `List`<[ApiServicePermissions](MODELS.md#devdertypdataapiservicepermissions)> | - |  | List the REST services and methods an API key can be granted, with the scope that grants each. Every method says whether the current user can grant it. |
 | `listApiKeys` <a name="devdertypservicesiapikeyservice-listapikeys"></a> | - | `List`<[ApiKeyInfo](MODELS.md#devdertypdataapikeyinfo)> | - |  | List metadata for all API keys belonging to the current user. Never returns the secrets. |
 | `revokeApiKey` <a name="devdertypservicesiapikeyservice-revokeapikey"></a> | `id` (`PlatformUUID`): The API key unique identifier. | `Boolean` | - |  | Revoke an API key by its identifier. Returns true if a key was revoked. |
 

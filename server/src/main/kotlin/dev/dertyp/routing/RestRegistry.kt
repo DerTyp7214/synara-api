@@ -30,6 +30,14 @@ import dev.dertyp.utils.withAuthorization
 import io.ktor.server.routing.Route
 import org.koin.core.Koin
 
+val publicRestServices: Set<Class<*>> = setOf(
+    IServerStatsService::class.java,
+    IAuthService::class.java,
+    IHandshakeService::class.java,
+    IImageService::class.java,
+    IAnimatedImageService::class.java,
+)
+
 fun Route.registerPublicRestServices(koin: Koin) {
     registerIServerStatsServiceRest { koin.get<ServerStatsService>() }
     registerIAuthServiceRest { RpcAuthService(call, koin.get(), koin.get(), koin.get(), koin.get()) }

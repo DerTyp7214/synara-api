@@ -74,6 +74,7 @@ class JwtService(
                     val token = call.request.cookies[AUTH_COOKIE]
                     if (token != null) return@authHeader HttpAuthHeader.Single("Bearer", token)
                     call.request.parseAuthorizationHeader()
+                        ?.takeUnless { it is HttpAuthHeader.Single && it.blob.startsWith(ApiKeyService.KEY_PREFIX) }
                 }
                 validate { credential ->
                     validateToken(credential.payload)

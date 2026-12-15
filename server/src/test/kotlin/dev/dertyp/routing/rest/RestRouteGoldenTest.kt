@@ -1,8 +1,12 @@
 package dev.dertyp.routing.rest
 
 import dev.dertyp.routing.*
+import dev.dertyp.core.API_KEY_QUERY
 import dev.dertyp.serializers.AppJson
+import dev.dertyp.services.ApiKeyAuthenticationProvider
+import dev.dertyp.services.JwtService
 import io.github.smiley4.ktoropenapi.OpenApi
+import io.github.smiley4.ktoropenapi.config.AuthKeyLocation
 import io.github.smiley4.ktoropenapi.config.AuthScheme
 import io.github.smiley4.ktoropenapi.config.AuthType
 import io.github.smiley4.ktoropenapi.config.SchemaGenerator
@@ -47,19 +51,25 @@ class RestRouteGoldenTest {
                             scheme = AuthScheme.BEARER
                             bearerFormat = "JWT"
                         }
+                        securityScheme("ApiKeyAuth") {
+                            type = AuthType.API_KEY
+                            location = AuthKeyLocation.QUERY
+                            name = API_KEY_QUERY
+                        }
                     }
                 }
                 install(SSE)
                 install(ContentNegotiation) { json(AppJson) }
                 install(Authentication) {
-                    provider("synara-auth") { authenticate { } }
+                    provider(JwtService.AUTH_PROVIDER) { authenticate { } }
+                    provider(ApiKeyAuthenticationProvider.PROVIDER) { authenticate { } }
                 }
                 routing {
                     route("api.json") { openApi() }
                     val koin = koinApplication { }.koin
                     registerPublicRestServices(koin)
-                    authenticate("synara-auth") {
-                        documentedRoute({ securitySchemeNames("UserAuth") }) {
+                    authenticate(JwtService.AUTH_PROVIDER, ApiKeyAuthenticationProvider.PROVIDER) {
+                        documentedRoute({ securitySchemeNames("UserAuth", "ApiKeyAuth") }) {
                             registerAuthenticatedRestServices(koin)
                         }
                     }

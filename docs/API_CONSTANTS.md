@@ -89,3 +89,15 @@ Guides: [API_VERSIONING.md](API_VERSIONING.md) · [AUTHENTICATION.md](AUTHENTICA
 | `mcp` | MCP | Read-only Model Context Protocol access to listen history and listening statistics. | `server` |
 | `radio` | Radio streaming | Stream radio channels. | `server` |
 | `subsonic` | Subsonic API | Authenticate Subsonic/OpenSubsonic clients via the apiKey parameter. | `subsonic` |
+
+### REST API grants
+
+| Scope | Grants |
+|---|---|
+| `api:<service>` | Every route of the service. The service is the first segment of its route paths. |
+| `api:<service>:read` | The GET routes of the service, Server-Sent Events included. |
+| `api:<service>.<method>` | The routes of one method of the service. |
+
+| Constant | Value |
+|---|---|
+| API key prefix | `synara_` |

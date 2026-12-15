@@ -6,6 +6,8 @@ import dev.dertyp.core.ClientFeature
 import dev.dertyp.core.FeatureDoc
 import dev.dertyp.data.ApiVersion
 import dev.dertyp.services.ApiKeyScopeRegistry
+import dev.dertyp.services.ApiKeyService
+import dev.dertyp.services.ApiPermissionCatalogue
 import dev.dertyp.services.JwtService
 import dev.dertyp.services.subsonic.SubsonicPlugin
 import dev.dertyp.ui.ClientTimeZone
@@ -121,6 +123,33 @@ private fun buildDocument(references: MarkdownDocReferences): String = buildStri
     table(
         listOf("Scope", "Name", "Description", "Registered by"),
         registry.all().map { listOf(code(it.id), it.name, it.description, code(it.source)) },
+    )
+    appendLine()
+    appendLine("### REST API grants")
+    appendLine()
+    table(
+        listOf("Scope", "Grants"),
+        listOf(
+            listOf(
+                code(ApiPermissionCatalogue.serviceScope("<service>")),
+                "Every route of the service. The service is the first segment of its route paths.",
+            ),
+            listOf(
+                code(ApiPermissionCatalogue.readScope("<service>")),
+                "The GET routes of the service, Server-Sent Events included.",
+            ),
+            listOf(
+                code(ApiPermissionCatalogue.methodScope("<service>", "<method>")),
+                "The routes of one method of the service.",
+            ),
+        ),
+    )
+    appendLine()
+    table(
+        listOf("Constant", "Value"),
+        listOf(
+            listOf("API key prefix", code(ApiKeyService.KEY_PREFIX)),
+        ),
     )
 }
 

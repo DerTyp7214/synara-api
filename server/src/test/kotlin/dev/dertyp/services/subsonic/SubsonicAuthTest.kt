@@ -9,6 +9,7 @@ import dev.dertyp.db.UserTable
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.services.ApiKeyScopeRegistry
 import dev.dertyp.services.ApiKeyService
+import dev.dertyp.services.ApiPermissionCatalogue
 import dev.dertyp.services.UserService
 import dev.dertyp.services.credentials.CredentialCipher
 import io.ktor.server.config.MapApplicationConfig
@@ -56,6 +57,7 @@ class SubsonicAuthTest : KoinTest {
             modules(module {
                 single { userService }
                 single { registry }
+                single { ApiPermissionCatalogue() }
                 single { CredentialCipher(MapApplicationConfig("credentials.encryptionKey" to "test-key")) }
             })
         }

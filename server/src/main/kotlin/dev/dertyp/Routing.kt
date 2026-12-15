@@ -10,6 +10,7 @@ import dev.dertyp.proxy.FrameLimits
 import dev.dertyp.routing.*
 import dev.dertyp.serializers.AppCbor
 import dev.dertyp.serializers.AppJson
+import dev.dertyp.services.ApiKeyAuthenticationProvider
 import dev.dertyp.services.HandshakeService
 import dev.dertyp.services.JwtService
 import dev.dertyp.services.quiz.QuizService
@@ -21,6 +22,7 @@ import io.github.smiley4.ktoropenapi.config.AuthScheme
 import io.github.smiley4.ktoropenapi.config.AuthType
 import io.github.smiley4.ktoropenapi.config.SchemaGenerator
 import io.github.smiley4.ktoropenapi.openApi
+import io.github.smiley4.ktoropenapi.route as documentedRoute
 import io.github.smiley4.ktorswaggerui.swaggerUI
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -155,8 +157,12 @@ fun Application.configureRouting() {
                 registerAuthenticatedServices(koin)
                 maxFrameSize = FrameLimits.AUTHENTICATED_MAX_FRAME_SIZE
             }
+        }
 
-            registerAuthenticatedRestServices(koin)
+        authenticate(JwtService.AUTH_PROVIDER, ApiKeyAuthenticationProvider.PROVIDER) {
+            documentedRoute({ securitySchemeNames("UserAuth", "ApiKeyAuth") }) {
+                registerAuthenticatedRestServices(koin)
+            }
         }
 
         jwtService.authenticate(this)

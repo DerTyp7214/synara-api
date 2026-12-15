@@ -6,9 +6,12 @@ import dev.dertyp.core.getUser
 import dev.dertyp.core.jsonFor
 import dev.dertyp.core.sniffMediaType
 import dev.dertyp.core.wire.WireJson
+import dev.dertyp.services.ApiKeyPrincipal
+import dev.dertyp.services.ApiPermissionCatalogue
 import dev.dertyp.services.LoginThrottledException
 import dev.dertyp.utils.ResponseShaper
 import dev.dertyp.utils.unwrapProxyTarget
+import dev.dertyp.utils.withApiKeyGrants
 import dev.dertyp.utils.withClientCompat
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentDisposition
@@ -17,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.principal
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.cacheControl
 import io.ktor.server.response.header
@@ -38,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
+import org.koin.ktor.ext.get
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.UndeclaredThrowableException
 import kotlin.time.Duration
@@ -54,6 +59,7 @@ class RestCall<S : Any>(
     val call: ApplicationCall,
     val service: S,
     private val fileProvider: RestFileProvider?,
+    private val fileAllowed: (String) -> Boolean,
 ) {
     @PublishedApi
     internal val json: WireJson = jsonFor(call.clientInfo)
@@ -267,6 +273,7 @@ class RestCall<S : Any>(
     }
 
     suspend fun respondFile(functionName: String, args: List<Any?>): Boolean {
+        if (!fileAllowed(functionName)) return false
         val streamInfo = fileProvider?.getFile(functionName, args) ?: return false
         call.response.header(HttpHeaders.AcceptRanges, "bytes")
         if (call.request.local.method == HttpMethod.Head) {
@@ -311,9 +318,19 @@ suspend fun <S : Any> RoutingContext.restRoute(
     }
     val raw = factory()
     val fileProvider = unwrapProxyTarget(raw) as? RestFileProvider
-    val service = raw.withClientCompat(serviceInterface, ResponseShaper(call.clientInfo, user = user, call = call))
+    val apiKey = call.principal<ApiKeyPrincipal>()
+    val catalogue = apiKey?.let { call.get<ApiPermissionCatalogue>() }
+    val granted = if (apiKey != null && catalogue != null) {
+        raw.withApiKeyGrants(serviceInterface, catalogue, apiKey.scopes)
+    } else {
+        raw
+    }
+    val fileAllowed: (String) -> Boolean = { functionName ->
+        apiKey == null || catalogue?.allows(apiKey.scopes, serviceInterface, functionName) == true
+    }
+    val service = granted.withClientCompat(serviceInterface, ResponseShaper(call.clientInfo, user = user, call = call))
     try {
-        RestCall(call, service, fileProvider).body()
+        RestCall(call, service, fileProvider, fileAllowed).body()
     } catch (e: RestBindingException) {
         if (call.response.isCommitted) throw e
         call.respond(HttpStatusCode.BadRequest, e.message ?: "Invalid arguments")

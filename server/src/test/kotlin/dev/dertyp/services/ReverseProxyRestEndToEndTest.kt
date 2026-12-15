@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.UnsynchronizedAppenderBase
 import dev.dertyp.StreamInfo
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.API_KEY_HEADER
 import dev.dertyp.core.ForwardedClientAddress
 import dev.dertyp.core.HttpClientFactory
 import dev.dertyp.core.UnauthorizedException
@@ -38,6 +39,7 @@ import io.ktor.http.content.ByteArrayContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.*
 import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.authentication
 import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.engine.applicationEnvironment
 import io.ktor.server.engine.connector
@@ -146,6 +148,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
     private val cover = mockk<ICoverGenerationService>()
     private val radio = mockk<IRadioService>()
     private val customAudio = mockk<ICustomAudioService>()
+    private val tasks = mockk<IScheduledTaskConfigurationService>()
 
     private val userService = mockk<UserService>()
     private val refreshTokenService = mockk<RefreshTokenService>(relaxed = true)
@@ -195,6 +198,12 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         coEvery { sessionService.sessionBelongsTo(activeSession, user.id) } returns true
         coEvery { sessionService.sessionBelongsTo(loginSession, user.id) } returns true
         coEvery { apiKeyService.resolveUser(any(), any()) } returns user
+        coEvery { apiKeyService.resolveKey(any()) } returns null
+        coEvery { apiKeyService.resolveKey(REST_API_KEY) } returns ApiKeyService.ResolvedKey(
+            UUID.randomUUID(),
+            user,
+            setOf(ApiPermissionCatalogue.readScope("scheduledTaskConfiguration")),
+        )
         coEvery { hue.listBridges() } returns listOf(bridge)
     }
 
@@ -239,6 +248,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
             anyHost()
         }
         jwtService.authenticate(this)
+        authentication { apiKey(apiKeyService) }
         intercept(ApplicationCallPipeline.Plugins) {
             authorizations += call.request.headers[HttpHeaders.Authorization]
             call.request.headers[NOTE_HEADER]?.let { notes += it }
@@ -257,6 +267,9 @@ class ReverseProxyRestEndToEndTest : KoinTest {
                 registerICoverGenerationServiceRest(authenticated = true) { cover }
                 registerIRadioServiceRest(authenticated = true) { radio }
                 registerICustomAudioServiceRest(authenticated = true) { customAudio }
+            }
+            authenticate(JwtService.AUTH_PROVIDER, ApiKeyAuthenticationProvider.PROVIDER) {
+                registerIScheduledTaskConfigurationServiceRest(authenticated = true) { tasks }
             }
             jwtService.authenticate(this)
             radioRouting()
@@ -287,6 +300,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
                 single { userService }
                 single { sessionService }
                 single { apiKeyService }
+                single { ApiPermissionCatalogue() }
                 single { AuthService(userService, jwtService, refreshTokenService) }
                 single { LoginThrottle() }
             })
@@ -386,6 +400,35 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         coVerify(exactly = 2) { importer.setImportCredentials(backend, credentials) }
         coVerify(exactly = 2) { cover.previewCoverImage(coverTarget, coverParams) }
         assertEquals(List(12) { "Bearer $token" }, authorizations.toList())
+    }
+
+    @Test
+    fun `an api key opens the generated routes through the proxy like direct access`() = endToEnd {
+        coEvery { tasks.getTaskOverview() } returns emptyList()
+        coEvery { tasks.triggerTask(any()) } returns true
+
+        for (base in listOf(direct, proxied)) {
+            val overview = "$base/scheduledTaskConfiguration/taskOverview"
+            listOf(
+                http.get(overview) { header(API_KEY_HEADER, REST_API_KEY) },
+                http.get("$overview?apiKey=$REST_API_KEY"),
+                http.get(overview) { header(HttpHeaders.Authorization, "Bearer $REST_API_KEY") },
+            ).forEach {
+                assertEquals(HttpStatusCode.OK, it.status, base)
+                assertEquals("[]", it.bodyAsText(), base)
+            }
+
+            val write = http.post("$base/scheduledTaskConfiguration/triggerTask?key=index") {
+                header(API_KEY_HEADER, REST_API_KEY)
+            }
+            assertEquals(HttpStatusCode.Forbidden, write.status, base)
+
+            val unknown = http.get(overview) { header(API_KEY_HEADER, "synara_unknown") }
+            assertEquals(HttpStatusCode.Unauthorized, unknown.status, base)
+        }
+
+        coVerify(exactly = 6) { tasks.getTaskOverview() }
+        coVerify(exactly = 0) { tasks.triggerTask(any()) }
     }
 
     @Test
@@ -934,6 +977,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
 
     private companion object {
         const val INSTANCE = "e2e"
+        const val REST_API_KEY = "synara_end_to_end"
         const val PROXY_KEY = "end-to-end-key"
         const val USERNAME = "listener"
         const val PASSWORD = "correct horse"

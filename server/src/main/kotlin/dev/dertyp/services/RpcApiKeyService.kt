@@ -2,6 +2,7 @@ package dev.dertyp.services
 
 import dev.dertyp.data.ApiKeyInfo
 import dev.dertyp.data.ApiKeyScopeInfo
+import dev.dertyp.data.ApiServicePermissions
 import dev.dertyp.data.User
 import java.util.UUID
 
@@ -17,6 +18,9 @@ class RpcApiKeyService(
 
     override suspend fun listAvailableScopes(): List<ApiKeyScopeInfo> =
         apiKeyService.availableScopes()
+
+    override suspend fun listApiPermissions(): List<ApiServicePermissions> =
+        apiKeyService.apiPermissions(user)
 
     override suspend fun listApiKeys(): List<ApiKeyInfo> =
         apiKeyService.listKeys(user.id)

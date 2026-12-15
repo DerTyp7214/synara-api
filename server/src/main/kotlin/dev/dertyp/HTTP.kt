@@ -9,11 +9,14 @@ import dev.dertyp.ui.UiSchemaVersion
 import dev.dertyp.plugins.RedisCacheProvider
 import dev.dertyp.plugins.redisCache
 import dev.dertyp.routing.QuizPublicRoutes
+import dev.dertyp.services.ApiKeyService
 import dev.dertyp.services.JwtService
+import dev.dertyp.services.apiKey
 import dev.dertyp.services.RedisSearchService
 import dev.dertyp.services.ServiceLifecycle
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.auth.authentication
 import io.ktor.server.plugins.cors.routing.*
 import org.koin.ktor.ext.getKoin
 import org.koin.ktor.ext.inject
@@ -31,6 +34,8 @@ fun Application.configureHTTP() {
         anyHost()
     }
     getKoin().get<JwtService>().authenticate(this)
+    val apiKeyService = getKoin().get<ApiKeyService>()
+    authentication { apiKey(apiKeyService) }
 }
 
 fun Application.configureCache() {
