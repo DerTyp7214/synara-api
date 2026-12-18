@@ -3,6 +3,7 @@ package dev.dertyp.services
 import dev.dertyp.config.EntityChangeConfig
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.data.EntityChange
+import dev.dertyp.data.EntityChangeAspect
 import dev.dertyp.data.EntityChangeKind
 import dev.dertyp.data.EntityChangeWindow
 import dev.dertyp.data.EntityType
@@ -21,8 +22,10 @@ import dev.dertyp.db.SongArtistTable
 import dev.dertyp.db.SongTable
 import dev.dertyp.db.UserEntityChangeTable
 import dev.dertyp.db.UserPlaylistSongTable
+import dev.dertyp.db.UserPlaylistTable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -54,6 +57,7 @@ class EntityChangeService(private val config: EntityChangeConfig) {
         private val table: EntityChangeRows,
         private val since: Long,
         private val until: Long,
+        private val replacedBy: Column<UUID?>?,
         private val filter: () -> Op<Boolean>
     ) {
         private val buffer = ArrayDeque<EntityChange>()
@@ -71,7 +75,17 @@ class EntityChangeService(private val config: EntityChangeConfig) {
             val after = last
             val rows = dbQuery {
                 table
-                    .select(table.id, table.entityType, table.entityId, table.aspect, table.kind, table.changedAt)
+                    .select(
+                        listOfNotNull(
+                            table.id,
+                            table.entityType,
+                            table.entityId,
+                            table.aspect,
+                            table.kind,
+                            table.changedAt,
+                            replacedBy
+                        )
+                    )
                     .where { table.changedAt greaterEq since }
                     .andWhere { table.changedAt lessEq until }
                     .andWhere { filter() }
@@ -89,7 +103,8 @@ class EntityChangeService(private val config: EntityChangeConfig) {
                             entityId = it[table.entityId],
                             aspect = it[table.aspect],
                             kind = it[table.kind],
-                            changedAt = it[table.changedAt]
+                            changedAt = it[table.changedAt],
+                            replacedBy = replacedBy?.let { column -> it[column] }
                         )
                     }
             }
@@ -126,6 +141,18 @@ class EntityChangeService(private val config: EntityChangeConfig) {
             since,
             library = { (EntityChangeTable.entityType neq EntityType.USER_PLAYLIST) or readablePlaylist(userId) },
             user = { Op.TRUE }
+        )
+
+    fun deletedSince(userId: UUID, entityType: EntityType, since: Long): Flow<EntityChange> =
+        pull(
+            userId,
+            since,
+            library = {
+                (EntityChangeTable.entityType eq entityType) and
+                    (EntityChangeTable.aspect eq EntityChangeAspect.DATA) and
+                    (EntityChangeTable.kind eq EntityChangeKind.DELETED)
+            },
+            user = null
         )
 
     fun byArtist(userId: UUID, artistId: UUID, since: Long): Flow<EntityChange> {
@@ -201,8 +228,15 @@ class EntityChangeService(private val config: EntityChangeConfig) {
             since,
             library = {
                 own(EntityChangeTable, EntityType.PLAYLIST, playlistId) or
+                    scopedTo(EntityType.PLAYLIST, playlistId) or
                     (own(EntityChangeTable, EntityType.USER_PLAYLIST, playlistId) and
                         (viewer?.let(::readablePlaylist) ?: Op.TRUE)) or
+                    (viewer?.let {
+                        scopedToAny(
+                            EntityType.USER_PLAYLIST,
+                            UserPlaylistService.visibleIds(it).andWhere { UserPlaylistTable.id eq playlistId }
+                        )
+                    } ?: scopedTo(EntityType.USER_PLAYLIST, playlistId)) or
                     related.rows(EntityChangeTable)
             },
             user = { related.rows(UserEntityChangeTable) }
@@ -249,6 +283,10 @@ class EntityChangeService(private val config: EntityChangeConfig) {
             since,
             library = {
                 own(EntityChangeTable, EntityType.COLLECTION, collectionId) or
+                    scopedTo(EntityType.COLLECTION, collectionId) or
+                    expandedAlbums.map { scopedToAny(EntityType.ALBUM, it) }.reduce { filter, next -> filter or next } or
+                    scopedToAny(EntityType.ARTIST, memberArtists) or
+                    scopedToAny(EntityType.USER_PLAYLIST, memberPlaylists) or
                     members(EntityChangeTable, EntityType.USER_PLAYLIST, memberPlaylists) or
                     related.rows(EntityChangeTable)
             },
@@ -272,23 +310,25 @@ class EntityChangeService(private val config: EntityChangeConfig) {
         userId: UUID,
         since: Long,
         library: () -> Op<Boolean>,
-        user: () -> Op<Boolean>
+        user: (() -> Op<Boolean>)?
     ): Flow<EntityChange> = flow {
         val until = Clock.System.now().toEpochMilliseconds()
-        val libraryRows = Cursor(EntityChangeTable, since, until, library)
-        val userRows = Cursor(UserEntityChangeTable, since, until) {
-            (UserEntityChangeTable.userId eq userId) and user()
+        val libraryRows = Cursor(EntityChangeTable, since, until, EntityChangeTable.replacedBy, library)
+        val userRows = user?.let { userFilter ->
+            Cursor(UserEntityChangeTable, since, until, null) {
+                (UserEntityChangeTable.userId eq userId) and userFilter()
+            }
         }
         while (true) {
             val libraryNext = libraryRows.peek()
-            val userNext = userRows.peek()
+            val userNext = userRows?.peek()
             emit(
                 when {
-                    libraryNext == null && userNext == null -> break
-                    userNext == null || (libraryNext != null && libraryNext.changedAt <= userNext.changedAt) ->
-                        libraryRows.take()
+                    userRows != null && userNext != null &&
+                        (libraryNext == null || userNext.changedAt < libraryNext.changedAt) -> userRows.take()
 
-                    else -> userRows.take()
+                    libraryNext != null -> libraryRows.take()
+                    else -> break
                 }
             )
         }
@@ -324,6 +364,12 @@ class EntityChangeService(private val config: EntityChangeConfig) {
     private fun readablePlaylist(viewer: UUID): Op<Boolean> =
         (EntityChangeTable.kind eq EntityChangeKind.DELETED) or
             (EntityChangeTable.entityId inSubQuery UserPlaylistService.visibleIds(viewer))
+
+    private fun scopedToAny(type: EntityType, ids: Query): Op<Boolean> =
+        EntityChangeTable.id inSubQuery EntityChangeScopeTable
+            .select(EntityChangeScopeTable.changeId)
+            .where { EntityChangeScopeTable.scopeType eq type }
+            .andWhere { EntityChangeScopeTable.scopeId inSubQuery ids }
 
     private fun scopedTo(type: EntityType, id: UUID): Op<Boolean> =
         EntityChangeTable.id inSubQuery EntityChangeScopeTable

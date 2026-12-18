@@ -689,7 +689,10 @@ class EntityChangeRecorderTest : KoinTest {
             ),
             libraryRows()
         )
-        assertEquals(setOf(EntityType.ARTIST to artist), scopes(EntityType.ALBUM, album))
+        assertEquals(
+            setOf(EntityType.ARTIST to artist, EntityType.COLLECTION to albumCollection),
+            scopes(EntityType.ALBUM, album)
+        )
 
         db { EntityChangeTable.deleteWhere { EntityChangeTable.entityType inList EntityType.entries } }
         db {
@@ -803,7 +806,13 @@ class EntityChangeRecorderTest : KoinTest {
             userRows()
         )
         assertEquals(
-            setOf(EntityType.ALBUM to removedAlbum, EntityType.ARTIST to removedArtist),
+            setOf(
+                EntityType.ALBUM to removedAlbum,
+                EntityType.ARTIST to removedArtist,
+                EntityType.USER_PLAYLIST to removedPlaylist,
+                EntityType.PLAYLIST to removedGlobal,
+                EntityType.COLLECTION to removedCollection,
+            ),
             scopes(EntityType.SONG, removed)
         )
     }
@@ -850,7 +859,10 @@ class EntityChangeRecorderTest : KoinTest {
             setOf(EntityType.ALBUM to kept, EntityType.ARTIST to removedArtist),
             scopes(EntityType.SONG, movedSong)
         )
-        assertEquals(setOf(EntityType.ARTIST to removedArtist), scopes(EntityType.ALBUM, removed))
+        assertEquals(
+            setOf(EntityType.ARTIST to removedArtist, EntityType.COLLECTION to removedCollection),
+            scopes(EntityType.ALBUM, removed)
+        )
     }
 
     @ParameterizedTest

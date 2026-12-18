@@ -113,6 +113,7 @@ GET /entityChange/byAlbum/{albumId} IEntityChangeService.byAlbum [p:albumId q:si
 GET /entityChange/byArtist/{artistId} IEntityChangeService.byArtist [p:artistId q:since] SSE
 GET /entityChange/byCollection/{collectionId} IEntityChangeService.byCollection [p:collectionId q:since] SSE
 GET /entityChange/byPlaylist/{playlistId} IEntityChangeService.byPlaylist [p:playlistId q:since] SSE
+GET /entityChange/deletedSince IEntityChangeService.deletedSince [q:entityType q:since] SSE
 GET /entityChange/window IEntityChangeService.getWindow [] JSON
 GET /favSync/latestFavSync IFavSyncService.getLatestFavSync [q:service] JSON
 POST /favSync/insertFavSync IFavSyncService.insertFavSync [q:service b:syncedAt] JSON

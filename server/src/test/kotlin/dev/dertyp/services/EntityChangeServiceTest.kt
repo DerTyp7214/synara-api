@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -113,7 +114,8 @@ class EntityChangeServiceTest : KoinTest {
         at: Long,
         part: EntityChangeAspect = EntityChangeAspect.DATA,
         what: EntityChangeKind = EntityChangeKind.UPDATED,
-        within: List<Pair<EntityType, UUID>> = emptyList()
+        within: List<Pair<EntityType, UUID>> = emptyList(),
+        replacement: UUID? = null
     ): EntityChange {
         val row = UUID.randomUUID()
         EntityChangeTable.insert {
@@ -123,6 +125,7 @@ class EntityChangeServiceTest : KoinTest {
             it[aspect] = part
             it[kind] = what
             it[changedAt] = at
+            it[replacedBy] = replacement
         }
         for ((containerType, container) in within) {
             EntityChangeScopeTable.insert {
@@ -131,7 +134,7 @@ class EntityChangeServiceTest : KoinTest {
                 it[scopeId] = container
             }
         }
-        return EntityChange(type, entity, part, what, at)
+        return EntityChange(type, entity, part, what, at, replacement)
     }
 
     private fun userRow(
@@ -398,6 +401,145 @@ class EntityChangeServiceTest : KoinTest {
         assertEquals(song, byArtist.single { it.entityType == EntityType.SONG }.entityId)
 
         assertEquals(setOf(deleted, albumMembers, artistMembers), service.allChanges(caller, 0).toList().shape())
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `deleted since returns only the deleted rows of the asked type from since on in time order`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val caller = db { insertUser() }
+        val other = db { insertUser() }
+        val strangerPlaylist = db { insertUserPlaylist(other, emptyList()) }
+        val merged = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        val gone = UUID.randomUUID()
+
+        val rows = db {
+            libraryRow(EntityType.SONG, UUID.randomUUID(), 5, what = EntityChangeKind.DELETED)
+            libraryRow(EntityType.SONG, UUID.randomUUID(), 15)
+            libraryRow(EntityType.SONG, UUID.randomUUID(), 16, what = EntityChangeKind.CREATED)
+            libraryRow(EntityType.SONG, UUID.randomUUID(), 17, EntityChangeAspect.MEMBERS)
+            libraryRow(EntityType.ALBUM, UUID.randomUUID(), 18, what = EntityChangeKind.DELETED)
+            userRow(caller, EntityType.SONG, gone, 19)
+            listOf(
+                libraryRow(EntityType.SONG, merged, 20, what = EntityChangeKind.DELETED, replacement = survivor),
+                libraryRow(EntityType.SONG, gone, 30, what = EntityChangeKind.DELETED),
+            )
+        }
+        val playlistRow = db {
+            libraryRow(EntityType.USER_PLAYLIST, strangerPlaylist, 40, what = EntityChangeKind.DELETED)
+        }
+
+        assertEquals(rows, service.deletedSince(caller, EntityType.SONG, 10).toList())
+        assertEquals(listOf(playlistRow), service.deletedSince(caller, EntityType.USER_PLAYLIST, 0).toList())
+        assertEquals(emptyList<EntityChange>(), service.deletedSince(caller, EntityType.ARTIST, 0).toList())
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a deleted song is found through the playlists and collections that held it`(dialect: DbDialect): Unit =
+        runBlocking {
+            setup(dialect)
+            val caller = db { insertUser() }
+            val other = db { insertUser() }
+            val album = db { insertAlbum() }
+            val song = db { insertSong(album, "Gone") }
+            val userPlaylist = db { insertUserPlaylist(other, listOf(song)) }
+            val playlist = db { insertPlaylist(listOf(song)) }
+            val collection = db {
+                insertCollection(caller).also { holder ->
+                    CollectionSongTable.insert {
+                        it[collectionId] = holder
+                        it[songId] = song
+                    }
+                }
+            }
+
+            dbQuery {
+                recorder.deleting(EntityType.SONG, listOf(song))
+                UserPlaylistSongTable.deleteWhere { UserPlaylistSongTable.songId eq song }
+                PlaylistSongTable.deleteWhere { PlaylistSongTable.songId eq song }
+                CollectionSongTable.deleteWhere { CollectionSongTable.songId eq song }
+                SongTable.deleteWhere { SongTable.id eq song }
+            }
+
+            fun List<EntityChange>.deletedSongs() =
+                filter { it.entityType == EntityType.SONG && it.kind == EntityChangeKind.DELETED }.map { it.entityId }
+
+            assertEquals(listOf(song), service.byPlaylist(caller, userPlaylist, 0).toList().deletedSongs())
+            assertEquals(listOf(song), service.byPlaylist(caller, userPlaylist, 0, other).toList().deletedSongs())
+            assertEquals(emptyList<UUID>(), service.byPlaylist(caller, userPlaylist, 0, caller).toList().deletedSongs())
+            assertEquals(listOf(song), service.byPlaylist(caller, playlist, 0, caller).toList().deletedSongs())
+            assertEquals(listOf(song), service.byCollection(caller, collection, 0).toList().deletedSongs())
+
+            db { share(userPlaylist, caller) }
+            assertEquals(listOf(song), service.byPlaylist(caller, userPlaylist, 0, caller).toList().deletedSongs())
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `deleted songs and albums are found through the member albums, artists and playlists of a collection`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val caller = db { insertUser() }
+        val other = db { insertUser() }
+        val artist = db { insertArtist() }
+        val memberAlbum = db { insertAlbum() }
+        val artistAlbum = db { insertAlbum().also { linkAlbumArtist(it, artist) } }
+        val outsideAlbum = db { insertAlbum() }
+        val ofMemberAlbum = db { insertSong(memberAlbum, "Of member album") }
+        val ofArtistAlbum = db { insertSong(artistAlbum, "Of artist album") }
+        val byArtist = db { insertSong(outsideAlbum, "By artist").also { linkSongArtist(it, artist) } }
+        val inPlaylist = db { insertSong(outsideAlbum, "In playlist") }
+        val inHiddenPlaylist = db { insertSong(outsideAlbum, "In hidden playlist") }
+        val playlist = db { insertUserPlaylist(caller, listOf(inPlaylist)) }
+        val hiddenPlaylist = db { insertUserPlaylist(other, listOf(inHiddenPlaylist)) }
+        val collection = db {
+            insertCollection(caller).also { holder ->
+                CollectionAlbumTable.insert {
+                    it[collectionId] = holder
+                    it[albumId] = memberAlbum
+                }
+                CollectionArtistTable.insert {
+                    it[collectionId] = holder
+                    it[artistId] = artist
+                }
+                for (member in listOf(playlist, hiddenPlaylist)) {
+                    CollectionPlaylistTable.insert {
+                        it[collectionId] = holder
+                        it[playlistId] = member
+                    }
+                }
+            }
+        }
+        val songs = listOf(ofMemberAlbum, ofArtistAlbum, byArtist, inPlaylist, inHiddenPlaylist)
+
+        dbQuery {
+            recorder.deleting(EntityType.SONG, songs)
+            UserPlaylistSongTable.deleteWhere { UserPlaylistSongTable.songId inList songs }
+            SongArtistTable.deleteWhere { SongArtistTable.songId inList songs }
+            SongTable.deleteWhere { SongTable.id inList songs }
+        }
+
+        val reported = service.byCollection(caller, collection, 0).toList()
+            .filter { it.kind == EntityChangeKind.DELETED }
+            .map { it.entityId }
+            .toSet()
+        assertEquals(setOf(ofMemberAlbum, ofArtistAlbum, byArtist, inPlaylist), reported)
+
+        dbQuery {
+            recorder.deleting(EntityType.ALBUM, listOf(memberAlbum))
+            CollectionAlbumTable.deleteWhere { CollectionAlbumTable.albumId eq memberAlbum }
+            AlbumTable.deleteWhere { AlbumTable.id eq memberAlbum }
+        }
+        assertTrue(
+            service.byCollection(caller, collection, 0).toList().any {
+                it.entityType == EntityType.ALBUM && it.entityId == memberAlbum && it.kind == EntityChangeKind.DELETED
+            }
+        )
     }
 
     @ParameterizedTest

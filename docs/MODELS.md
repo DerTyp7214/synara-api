@@ -1038,6 +1038,7 @@ A recorded change of one part of one entity. An entry carries no data, it says t
 | `aspect` | [EntityChangeAspect](#devdertypdataentitychangeaspect) | The part of the entity that changed. Parts a client does not know are decoded as UNKNOWN. |
 | `kind` | [EntityChangeKind](#devdertypdataentitychangekind) | What happened to that part. Kinds a client does not know are decoded as UNKNOWN. |
 | `changedAt` | `Long` | When the change was recorded (epoch milliseconds). |
+| `replacedBy` | `PlatformUUID`? | For a DELETED entry of an entity that was merged into another, the unique identifier of the entity of the same type that took its place. A client can move what it kept of the deleted entity to it. Null for every other entry. |
 
 ### EntityChangeAspect <a name="devdertypdataentitychangeaspect"></a>
 The part of an entity that changed. Parts change independently, so a like says nothing about the entity's own fields.

@@ -1,6 +1,8 @@
 package dev.dertyp.services
 
 import dev.dertyp.DbDialect
+import dev.dertyp.config.EntityChangeConfig
+import dev.dertyp.data.EntityChangeKind
 import dev.dertyp.data.CollectionItemType
 import dev.dertyp.data.EntityType
 import dev.dertyp.data.InsertableCollection
@@ -18,6 +20,7 @@ import dev.dertyp.testing.recordedChanges
 import dev.dertyp.testing.recordedUserChanges
 import dev.dertyp.testing.updated
 import io.mockk.coEvery
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -397,5 +400,30 @@ class PlaylistEntityChangeTest : EntityChangeContentTest() {
             ),
             containerChanges()
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a deleted song is reported by the user playlist that held it only to users who can read it`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setupContent(dialect)
+        val album = album("Album")
+        val removed = song(album, "Removed")
+        song(album, "Staying", track = 2)
+        val userPlaylist = userPlaylistService.getOrAddPlaylist(owner, null, InsertablePlaylist("Mix"))
+        userPlaylistService.addSongsToPlaylist(userPlaylist, listOf(removed))
+        val service = EntityChangeService(EntityChangeConfig())
+
+        assertTrue(songService.deleteSongs(listOf(removed)))
+
+        suspend fun deletedSongsFor(viewer: UUID) = service.byPlaylist(viewer, userPlaylist, 0, viewer).toList()
+            .filter { it.entityType == EntityType.SONG && it.kind == EntityChangeKind.DELETED }
+            .map { it.entityId }
+        assertEquals(listOf(removed), deletedSongsFor(owner))
+        assertEquals(emptyList<UUID>(), deletedSongsFor(stranger))
+
+        userPlaylistService.setShare(userPlaylist, stranger, PlaylistAccess.READ)
+        assertEquals(listOf(removed), deletedSongsFor(stranger))
     }
 }

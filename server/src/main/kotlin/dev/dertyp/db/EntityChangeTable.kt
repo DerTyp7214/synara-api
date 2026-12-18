@@ -15,6 +15,8 @@ abstract class EntityChangeRows(name: String) : UUIDTable(name) {
 }
 
 object EntityChangeTable : EntityChangeRows("entity_change") {
+    val replacedBy = javaUUID("replacedBy").nullable()
+
     init {
         uniqueIndex(entityType, entityId, aspect)
         index(false, changedAt)

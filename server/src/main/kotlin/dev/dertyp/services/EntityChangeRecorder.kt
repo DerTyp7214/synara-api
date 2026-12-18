@@ -44,6 +44,12 @@ import kotlin.time.Clock
 class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
     private data class Scope(val type: EntityType, val id: UUID)
 
+    private class Link(
+        val scopeType: EntityType,
+        val entity: Column<EntityID<UUID>>,
+        val container: Column<EntityID<UUID>>
+    )
+
     private class CommitStamp : StatementInterceptor {
         val libraryRows = mutableSetOf<UUID>()
         val userRows = mutableSetOf<UUID>()
@@ -160,14 +166,21 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
         if (type == EntityType.ALBUM) {
             upsertLibrary(type, otherEditionsOf(removed), EntityChangeAspect.DATA, EntityChangeKind.UPDATED, now)
         }
-        recordDeleted(type, removed, now)
+        recordDeleted(type, removed, now, replacedBy = keptId)
+        for (chunk in removed.sorted().chunked(CHUNK_SIZE)) {
+            EntityChangeTable.update({
+                (EntityChangeTable.entityType eq type) and (EntityChangeTable.replacedBy inList chunk)
+            }) {
+                it[EntityChangeTable.replacedBy] = keptId
+            }
+        }
 
         val kept = setOf(keptId)
         val scopes = scopesOf(type, kept)
         upsertLibrary(type, kept, EntityChangeAspect.DATA, EntityChangeKind.UPDATED, now, scopes)
         if (type != EntityType.SONG) markMembers(mapOf(type to kept), now)
         markMembers(containersOf(scopes), now)
-        markMembers(holdersOf(type, kept), now)
+        markMembers(containersOf(holderScopesOf(type, kept)), now)
     }
 
     override fun likesChanged(userId: UUID, type: EntityType, ids: Collection<UUID>) =
@@ -185,7 +198,7 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
         }
     }
 
-    private fun recordDeleted(type: EntityType, entities: Set<UUID>, now: Long) {
+    private fun recordDeleted(type: EntityType, entities: Set<UUID>, now: Long, replacedBy: UUID? = null) {
         val alreadyDeleted = entities.sorted().chunked(CHUNK_SIZE).flatMapTo(mutableSetOf()) { chunk ->
             EntityChangeTable.select(EntityChangeTable.entityId)
                 .where { EntityChangeTable.entityType eq type }
@@ -195,8 +208,17 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
                 .map { it[EntityChangeTable.entityId] }
         }
         val scopes = scopesOf(type, entities)
-        val holders = holdersOf(type, entities)
-        upsertLibrary(type, entities, EntityChangeAspect.DATA, EntityChangeKind.DELETED, now, scopes - alreadyDeleted)
+        val holders = holderScopesOf(type, entities)
+        val deletedScopes = (scopes.keys + holders.keys).associateWith { scopes[it].orEmpty() + holders[it].orEmpty() }
+        upsertLibrary(
+            type,
+            entities,
+            EntityChangeAspect.DATA,
+            EntityChangeKind.DELETED,
+            now,
+            deletedScopes - alreadyDeleted,
+            replacedBy = replacedBy
+        )
         for (chunk in entities.sorted().chunked(CHUNK_SIZE)) {
             EntityChangeTable.deleteWhere {
                 (EntityChangeTable.entityType eq type) and
@@ -208,7 +230,7 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
             }
         }
         markMembers(containersOf(scopes), now)
-        markMembers(holders, now)
+        markMembers(containersOf(holders), now)
     }
 
     private fun markMembers(containers: Map<EntityType, Set<UUID>>, now: Long) {
@@ -224,7 +246,8 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
         kind: EntityChangeKind,
         now: Long,
         knownScopes: Map<UUID, Set<Scope>>? = null,
-        keepScopes: Boolean = false
+        keepScopes: Boolean = false,
+        replacedBy: UUID? = null
     ) {
         if (entities.isEmpty()) return
         val stamp = commitStamp()
@@ -239,6 +262,13 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
                 EntityChangeTable.aspect,
                 onUpdate = {
                     it[EntityChangeTable.changedAt] = insertValue(EntityChangeTable.changedAt)
+                    it[EntityChangeTable.replacedBy] = if (kind == EntityChangeKind.DELETED && replacedBy == null) {
+                        Case()
+                            .When(EntityChangeTable.kind eq EntityChangeKind.DELETED, EntityChangeTable.replacedBy)
+                            .Else(insertValue(EntityChangeTable.replacedBy))
+                    } else {
+                        insertValue(EntityChangeTable.replacedBy)
+                    }
                     it[EntityChangeTable.kind] = if (kind == EntityChangeKind.UPDATED) {
                         Case()
                             .When(EntityChangeTable.kind eq EntityChangeKind.CREATED, EntityChangeTable.kind)
@@ -254,6 +284,7 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
                 this[EntityChangeTable.aspect] = aspect
                 this[EntityChangeTable.kind] = kind
                 this[EntityChangeTable.changedAt] = now
+                this[EntityChangeTable.replacedBy] = replacedBy
             }
 
             val rows = if (upsertReturnsRows) {
@@ -360,52 +391,59 @@ class EntityChangeRecorder : EntityWriteSubscriber, HookSubscriber {
                 .map { it[AlbumTable.id].value }
         } - albums
 
-    private fun scopesOf(type: EntityType, entities: Set<UUID>): Map<UUID, Set<Scope>> {
+    private fun scopesOf(type: EntityType, entities: Set<UUID>): Map<UUID, Set<Scope>> = linkedScopes(
+        entities,
+        when (type) {
+            EntityType.SONG -> listOf(
+                Link(EntityType.ALBUM, SongTable.id, SongTable.albumId),
+                Link(EntityType.ARTIST, SongArtistTable.songId, SongArtistTable.artistId),
+            )
+
+            EntityType.ALBUM -> listOf(Link(EntityType.ARTIST, AlbumArtistTable.albumId, AlbumArtistTable.artistId))
+            else -> emptyList()
+        }
+    )
+
+    private fun holderScopesOf(type: EntityType, entities: Set<UUID>): Map<UUID, Set<Scope>> = linkedScopes(
+        entities,
+        when (type) {
+            EntityType.SONG -> listOf(
+                Link(EntityType.USER_PLAYLIST, UserPlaylistSongTable.songId, UserPlaylistSongTable.playlistId),
+                Link(EntityType.PLAYLIST, PlaylistSongTable.songId, PlaylistSongTable.playlistId),
+                Link(EntityType.COLLECTION, CollectionSongTable.songId, CollectionSongTable.collectionId),
+            )
+
+            EntityType.ALBUM -> listOf(
+                Link(EntityType.COLLECTION, CollectionAlbumTable.albumId, CollectionAlbumTable.collectionId)
+            )
+
+            EntityType.ARTIST -> listOf(
+                Link(EntityType.COLLECTION, CollectionArtistTable.artistId, CollectionArtistTable.collectionId)
+            )
+
+            EntityType.USER_PLAYLIST -> listOf(
+                Link(EntityType.COLLECTION, CollectionPlaylistTable.playlistId, CollectionPlaylistTable.collectionId)
+            )
+
+            else -> emptyList()
+        }
+    )
+
+    private fun linkedScopes(entities: Set<UUID>, links: List<Link>): Map<UUID, Set<Scope>> {
         val scopes = mutableMapOf<UUID, MutableSet<Scope>>()
-        fun collect(scopeType: EntityType, entity: Column<EntityID<UUID>>, container: Column<EntityID<UUID>>) {
+        for (link in links) {
             for (chunk in entities.chunked(CHUNK_SIZE)) {
-                entity.table.select(entity, container).where { entity inList chunk }.forEach {
-                    scopes.getOrPut(it[entity].value) { mutableSetOf() }.add(Scope(scopeType, it[container].value))
+                link.entity.table.select(link.entity, link.container).where { link.entity inList chunk }.forEach {
+                    scopes.getOrPut(it[link.entity].value) { mutableSetOf() }
+                        .add(Scope(link.scopeType, it[link.container].value))
                 }
             }
-        }
-        when (type) {
-            EntityType.SONG -> {
-                collect(EntityType.ALBUM, SongTable.id, SongTable.albumId)
-                collect(EntityType.ARTIST, SongArtistTable.songId, SongArtistTable.artistId)
-            }
-
-            EntityType.ALBUM -> collect(EntityType.ARTIST, AlbumArtistTable.albumId, AlbumArtistTable.artistId)
-            else -> {}
         }
         return scopes
     }
 
     private fun containersOf(scopes: Map<UUID, Set<Scope>>): Map<EntityType, Set<UUID>> =
         scopes.values.flatten().groupBy({ it.type }, { it.id }).mapValues { it.value.toSet() }
-
-    private fun holdersOf(type: EntityType, entities: Set<UUID>): Map<EntityType, Set<UUID>> = when (type) {
-        EntityType.SONG -> mapOf(
-            EntityType.USER_PLAYLIST to linked(UserPlaylistSongTable.songId, UserPlaylistSongTable.playlistId, entities),
-            EntityType.PLAYLIST to linked(PlaylistSongTable.songId, PlaylistSongTable.playlistId, entities),
-            EntityType.COLLECTION to linked(CollectionSongTable.songId, CollectionSongTable.collectionId, entities),
-        )
-
-        EntityType.ALBUM -> mapOf(
-            EntityType.COLLECTION to linked(CollectionAlbumTable.albumId, CollectionAlbumTable.collectionId, entities)
-        )
-
-        EntityType.ARTIST -> mapOf(
-            EntityType.COLLECTION to linked(CollectionArtistTable.artistId, CollectionArtistTable.collectionId, entities)
-        )
-
-        EntityType.USER_PLAYLIST -> mapOf(
-            EntityType.COLLECTION to
-                linked(CollectionPlaylistTable.playlistId, CollectionPlaylistTable.collectionId, entities)
-        )
-
-        else -> emptyMap()
-    }
 
     private fun dependentsOf(type: EntityType, entities: Set<UUID>): Map<EntityType, Set<UUID>> = when (type) {
         EntityType.ALBUM -> mapOf(EntityType.SONG to linked(SongTable.albumId, SongTable.id, entities))

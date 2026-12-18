@@ -1,11 +1,17 @@
 package dev.dertyp.services
 
 import dev.dertyp.DbDialect
+import dev.dertyp.config.EntityChangeConfig
+import dev.dertyp.data.EntityChange
+import dev.dertyp.data.EntityChangeAspect
+import dev.dertyp.data.EntityChangeKind
 import dev.dertyp.data.EntityType
 import dev.dertyp.db.AlbumTable
 import dev.dertyp.db.AnimatedImageTable
 import dev.dertyp.db.CollectionAlbumTable
+import dev.dertyp.db.CollectionSongTable
 import dev.dertyp.db.CollectionTable
+import dev.dertyp.db.EntityChangeTable
 import dev.dertyp.db.ImageTable
 import dev.dertyp.db.PlaylistTable
 import dev.dertyp.db.SongTable
@@ -17,14 +23,17 @@ import dev.dertyp.testing.members
 import dev.dertyp.testing.recordedChanges
 import dev.dertyp.testing.recordedScopes
 import dev.dertyp.testing.updated
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -50,6 +59,27 @@ class LibraryMergeEntityChangeTest : EntityChangeLibraryTest() {
             it[songId] = member
         }
         holder
+    }
+
+    private fun collectionWith(member: UUID): UUID = db {
+        val holder = CollectionTable.insertAndGetId {
+            it[name] = "Collection"
+            it[creator] = owner
+        }.value
+        CollectionSongTable.insert {
+            it[collectionId] = holder
+            it[songId] = member
+        }
+        holder
+    }
+
+    private fun replacementOf(song: UUID): UUID? = db {
+        EntityChangeTable.selectAll()
+            .where { EntityChangeTable.entityType eq EntityType.SONG }
+            .andWhere { EntityChangeTable.entityId eq song }
+            .andWhere { EntityChangeTable.aspect eq EntityChangeAspect.DATA }
+            .andWhere { EntityChangeTable.kind eq EntityChangeKind.DELETED }
+            .single()[EntityChangeTable.replacedBy]
     }
 
     private fun indexedAt(song: UUID, moment: Long, bytes: Long = 0) = db {
@@ -135,7 +165,10 @@ class LibraryMergeEntityChangeTest : EntityChangeLibraryTest() {
                 recordedChanges(database)
             )
             assertEquals(setOf(EntityType.ALBUM to kept), recordedScopes(database, EntityType.SONG, moves))
-            assertEquals(setOf(EntityType.ARTIST to removedArtist), recordedScopes(database, EntityType.ALBUM, removed))
+            assertEquals(
+                setOf(EntityType.ARTIST to removedArtist, EntityType.COLLECTION to collection),
+                recordedScopes(database, EntityType.ALBUM, removed)
+            )
             assertEquals(
                 setOf(EntityType.ARTIST to keptArtist, EntityType.ARTIST to removedArtist),
                 recordedScopes(database, EntityType.ALBUM, kept)
@@ -274,6 +307,79 @@ class LibraryMergeEntityChangeTest : EntityChangeLibraryTest() {
                 EntityType.ARTIST to featured,
             ),
             recordedScopes(database, EntityType.SONG, removed)
+        )
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a merged song is deleted with the song it was merged into and reported by the playlists and collections that held it`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val album = album("Album")
+        val kept = song(album, "Title")
+        val removed = song(album, "Title")
+        indexedAt(kept, 1000, bytes = 900)
+        indexedAt(removed, 2000, bytes = 100)
+        val playlist = playlistWith(removed)
+        val collection = collectionWith(removed)
+        val service = EntityChangeService(EntityChangeConfig())
+
+        assertEquals(1, libraryMergeService.mergeDuplicates()["sameAlbumSongsMerged"])
+
+        assertEquals(kept, replacementOf(removed))
+        fun List<EntityChange>.removedRow() = single { it.entityId == removed }
+        val row = service.deletedSince(owner, EntityType.SONG, 0).toList().single()
+        assertEquals(removed, row.entityId)
+        assertEquals(EntityChangeKind.DELETED, row.kind)
+        assertEquals(kept, row.replacedBy)
+        assertEquals(row, service.byPlaylist(owner, playlist, 0).toList().removedRow())
+        assertEquals(row, service.byPlaylist(owner, playlist, 0, owner).toList().removedRow())
+        assertEquals(row, service.byCollection(owner, collection, 0).toList().removedRow())
+        assertEquals(
+            setOf(EntityType.ALBUM to album, EntityType.USER_PLAYLIST to playlist, EntityType.COLLECTION to collection),
+            recordedScopes(database, EntityType.SONG, removed)
+        )
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `merging the survivor of an earlier merge points the earlier deleted song at the new survivor`(
+        dialect: DbDialect
+    ): Unit = runBlocking {
+        setup(dialect)
+        val album = album("Album")
+        val first = song(album, "Title")
+        val second = song(album, "Title")
+        indexedAt(first, 1000, bytes = 100)
+        indexedAt(second, 2000, bytes = 900)
+
+        assertEquals(1, libraryMergeService.mergeDuplicates()["sameAlbumSongsMerged"])
+        assertEquals(second, replacementOf(first))
+
+        val third = song(album, "Title")
+        indexedAt(third, 3000, bytes = 5000)
+        assertEquals(1, libraryMergeService.mergeDuplicates()["sameAlbumSongsMerged"])
+
+        assertEquals(third, replacementOf(first))
+        assertEquals(third, replacementOf(second))
+        assertEquals(1L, db { SongTable.selectAll().where { SongTable.id eq third }.count() })
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a song deleted without a merge names no replacement`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val album = album("Album")
+        val removed = song(album, "Removed")
+        song(album, "Staying", track = 2)
+
+        assertTrue(songService.deleteSongs(listOf(removed)))
+
+        assertNull(replacementOf(removed))
+        assertEquals(
+            listOf(null),
+            EntityChangeService(EntityChangeConfig()).deletedSince(owner, EntityType.SONG, 0).toList().map { it.replacedBy }
         )
     }
 }

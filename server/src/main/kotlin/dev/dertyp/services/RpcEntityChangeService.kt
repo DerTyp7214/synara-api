@@ -2,6 +2,7 @@ package dev.dertyp.services
 
 import dev.dertyp.data.EntityChange
 import dev.dertyp.data.EntityChangeWindow
+import dev.dertyp.data.EntityType
 import dev.dertyp.data.User
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
@@ -25,4 +26,7 @@ class RpcEntityChangeService(
 
     override fun byCollection(collectionId: UUID, since: Long): Flow<EntityChange> =
         entityChangeService.byCollection(user.id, collectionId, since)
+
+    override fun deletedSince(entityType: EntityType, since: Long): Flow<EntityChange> =
+        entityChangeService.deletedSince(user.id, entityType, since)
 }
