@@ -104,8 +104,8 @@ object CredentialPresets {
         CredentialPreset(
             name = CredentialNames.IMPORTER_GAMDL,
             kind = CredentialKind.FILE,
-            description = "Apple Music cookies and Widevine device file for the gamdl importer",
-            fileRoles = listOf(CredentialFileRoles.GAMDL_COOKIES, CredentialFileRoles.GAMDL_WVD),
+            description = "Apple Account session file and optional Widevine device file for the gamdl importer",
+            fileRoles = listOf(CredentialFileRoles.GAMDL_ACCOUNT, CredentialFileRoles.GAMDL_WVD),
         ),
     )
 }

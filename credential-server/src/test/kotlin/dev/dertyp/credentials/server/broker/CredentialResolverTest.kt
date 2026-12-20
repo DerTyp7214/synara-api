@@ -23,48 +23,26 @@ class CredentialResolverTest {
     private val resolver = CredentialResolver(FakeSecretRepository(), MockUpstream { json("{}") }.client)
     private val customName = "custom.tidal"
 
-    private fun cookies(expirySeconds: Long, name: String = FileBroker.MEDIA_USER_TOKEN) = """
-        # Netscape HTTP Cookie File
-        .apple.com	TRUE	/	FALSE	1999999999	other	x
-        #HttpOnly_.music.apple.com	TRUE	/	TRUE	$expirySeconds	$name	token-value
-    """.trimIndent()
-
-    private fun cookieSecret(text: String) = FileSecret(
+    private fun accountSecret(text: String = "{\"session\":\"one\"}") = FileSecret(
         listOf(
-            FileContents.encode(CredentialFileRoles.GAMDL_COOKIES, text),
+            FileContents.encode(CredentialFileRoles.GAMDL_ACCOUNT, text),
             CredentialFile(CredentialFileRoles.GAMDL_WVD, Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))),
         ),
     )
 
     @Test
-    fun `cookie expiry is parsed from the media user token`() {
-        val expiry = System.currentTimeMillis() / 1000 + 60L * 24 * 3600
-
-        val state = FileBroker.stateOf(cookieSecret(cookies(expiry)))
+    fun `a stored account file is ok without an expiry`() {
+        val state = FileBroker.stateOf(accountSecret())
 
         assertEquals(CredentialStatus.OK, state.status)
-        assertEquals(expiry * 1000, state.expiresAt)
-    }
-
-    @Test
-    fun `cookies expiring within a week are expiring`() {
-        val expiry = System.currentTimeMillis() / 1000 + 3L * 24 * 3600
-
-        assertEquals(CredentialStatus.EXPIRING, FileBroker.stateOf(cookieSecret(cookies(expiry))).status)
-    }
-
-    @Test
-    fun `past cookies are expired and missing cookies are errors`() {
-        val expiry = System.currentTimeMillis() / 1000 - 60
-
-        assertEquals(CredentialStatus.EXPIRED, FileBroker.stateOf(cookieSecret(cookies(expiry))).status)
-        assertEquals(CredentialStatus.ERROR, FileBroker.stateOf(cookieSecret(cookies(expiry, "other-cookie"))).status)
+        assertNull(state.statusMessage)
+        assertNull(state.expiresAt)
+        assertEquals(Fingerprints.ofFiles(accountSecret().files), state.fingerprint)
     }
 
     @Test
     fun `file credentials resolve with a content fingerprint`() = runTest {
-        val expiry = System.currentTimeMillis() / 1000 + 3L * 24 * 3600
-        val secret = cookieSecret(cookies(expiry))
+        val secret = accountSecret()
         val repository = FakeSecretRepository().apply { put(CredentialNames.IMPORTER_GAMDL, secret) }
         val resolver = CredentialResolver(repository, MockUpstream { json("{}") }.client)
 
@@ -73,31 +51,28 @@ class CredentialResolverTest {
         val concatenated = secret.files.map { Base64.getDecoder().decode(it.contentBase64) }.reduce { a, b -> a + b }
         assertEquals(Fingerprints.sha256Hex(concatenated), files.fingerprint)
         assertEquals(secret.files, files.files)
-        assertEquals(expiry * 1000, files.expiresAt)
-        assertEquals(CredentialStatus.EXPIRING, repository.states[CredentialNames.IMPORTER_GAMDL]?.status)
+        assertNull(files.expiresAt)
+        assertEquals(CredentialStatus.OK, repository.states[CredentialNames.IMPORTER_GAMDL]?.status)
     }
 
     @Test
     fun `file write back is compare and set`() = runTest {
-        val secret = cookieSecret(cookies(System.currentTimeMillis() / 1000 + 60L * 24 * 3600))
+        val secret = accountSecret()
         val repository = FakeSecretRepository().apply { put(CredentialNames.IMPORTER_GAMDL, secret) }
         val resolver = CredentialResolver(repository, MockUpstream { json("{}") }.client)
-        val newCookies = FileContents.encode(
-            CredentialFileRoles.GAMDL_COOKIES,
-            cookies(System.currentTimeMillis() / 1000 + 90L * 24 * 3600)
-        )
+        val newAccount = FileContents.encode(CredentialFileRoles.GAMDL_ACCOUNT, "{\"session\":\"two\"}")
 
         val conflict = assertFailsWith<CredentialException> {
-            resolver.writeBack(CredentialNames.IMPORTER_GAMDL, WriteBackRequest("stale", listOf(newCookies)))
+            resolver.writeBack(CredentialNames.IMPORTER_GAMDL, WriteBackRequest("stale", listOf(newAccount)))
         }
         assertEquals(CredentialErrorCode.CONFLICT, conflict.code)
 
         val result = resolver.writeBack(
             CredentialNames.IMPORTER_GAMDL,
-            WriteBackRequest(Fingerprints.ofFiles(secret.files), listOf(newCookies)),
+            WriteBackRequest(Fingerprints.ofFiles(secret.files), listOf(newAccount)),
         )
         val stored = assertIs<FileSecret>(repository.secrets[CredentialNames.IMPORTER_GAMDL])
-        assertEquals(listOf(newCookies, secret.files[1]), stored.files)
+        assertEquals(listOf(newAccount, secret.files[1]), stored.files)
         assertEquals(Fingerprints.ofFiles(stored.files), result.fingerprint)
     }
 
@@ -258,14 +233,14 @@ class CredentialResolverTest {
 
     @Test
     fun `file input keeps blank and absent roles from the existing secret`() {
-        val existing = cookieSecret(cookies(1999999999))
+        val existing = accountSecret()
         val wvd = CredentialFile(CredentialFileRoles.GAMDL_WVD, Base64.getEncoder().encodeToString(byteArrayOf(9)))
 
         val updated = assertIs<FileSecret>(
             resolver.toStoredSecret(
                 customName,
                 CredentialKind.FILE,
-                CredentialInput.FileInput(listOf(CredentialFile(CredentialFileRoles.GAMDL_COOKIES, ""), wvd)),
+                CredentialInput.FileInput(listOf(CredentialFile(CredentialFileRoles.GAMDL_ACCOUNT, ""), wvd)),
                 existing,
             ),
         )
@@ -296,7 +271,7 @@ class CredentialResolverTest {
         assertEquals(OAuthAuthStyle.FORM, presets[CredentialNames.SPOTIFY_API]?.authStyle)
         assertEquals(TidalSessionFormat.TDN, presets[CredentialNames.IMPORTER_TDN]?.format)
         assertEquals(
-            listOf(CredentialFileRoles.GAMDL_COOKIES, CredentialFileRoles.GAMDL_WVD),
+            listOf(CredentialFileRoles.GAMDL_ACCOUNT, CredentialFileRoles.GAMDL_WVD),
             presets[CredentialNames.IMPORTER_GAMDL]?.fileRoles,
         )
         assertEquals(CredentialNames.CORE.toSet(), presets.keys)

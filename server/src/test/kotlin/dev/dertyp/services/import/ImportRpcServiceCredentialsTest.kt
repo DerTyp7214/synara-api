@@ -4,6 +4,7 @@ import dev.dertyp.data.User
 import dev.dertyp.plugins.IImporter
 import dev.dertyp.plugins.PluginManager
 import io.ktor.server.application.ApplicationCall
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -40,6 +41,20 @@ class ImportRpcServiceCredentialsTest {
         rpc.setImportCredentials(ImportBackend("gamdl"), creds)
 
         coVerify(exactly = 1) { importer.provideCredentials(creds) }
+    }
+
+    @Test
+    fun `setImportCredentials propagates an importer rejection of the credentials`() {
+        val importer = mockk<IImporter>(relaxed = true) {
+            every { capabilities } returns setOf(ImporterCapability.CREDENTIALS)
+            coEvery { provideCredentials(any()) } throws IllegalArgumentException("cookies are no longer supported")
+        }
+        val rpc = rpcWith(importer)
+
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { rpc.setImportCredentials(ImportBackend("gamdl"), GamdlCredentials("x")) }
+        }
+        assertEquals("cookies are no longer supported", error.message)
     }
 
     @Test

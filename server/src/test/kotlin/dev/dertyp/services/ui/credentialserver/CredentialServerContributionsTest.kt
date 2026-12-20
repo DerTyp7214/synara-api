@@ -1509,10 +1509,10 @@ class CredentialServerContributionsTest {
             .flatten().filterIsInstance<UiComponent.FileField>()
         assertEquals(
             listOf(
-                CredentialServerCredentialContribution.fileKey(CredentialFileRoles.GAMDL_COOKIES) to translations.resolve(
+                CredentialServerCredentialContribution.fileKey(CredentialFileRoles.GAMDL_ACCOUNT) to translations.resolve(
                     CREDENTIAL_SERVER_UI_SOURCE,
                     "de",
-                    "credentialserver.fileRole.cookies.txt"
+                    "credentialserver.fileRole.apple-auth.json"
                 ),
                 CredentialServerCredentialContribution.fileKey(CredentialFileRoles.GAMDL_WVD) to translations.resolve(
                     CREDENTIAL_SERVER_UI_SOURCE,
