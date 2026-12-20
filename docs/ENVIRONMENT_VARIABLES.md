@@ -63,9 +63,8 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 | `APPLE_MUSIC_P8_PATH` | Path to the Apple Music .p8 private key file. | No | - | - |
 | `APPLE_MUSIC_STOREFRONT` | Apple Music storefront (country code) used for catalog requests. | No | `us` | - |
 | `APPLE_MUSIC_TEAM_ID` | Apple Music Team ID. | No | - | - |
-| `GAMDL_CODEC_SONG` | Optional gamdl song codec override (empty = gamdl default, e.g. aac-web). Advanced/version-sensitive. | No | - | - |
-| `GAMDL_COOKIES_PATH` | Path to the Netscape cookies.txt for Apple Music (gamdl importer). | No | `cookies.txt` | - |
-| `GAMDL_WVD_PATH` | Optional path to a Widevine .wvd device for higher-quality gamdl codecs. | No | - | - |
+| `GAMDL_APPLE_AUTH_PATH` | Path to the Apple Account file of the gamdl importer (default ~/.gamdl/apple-auth.json). Sign in from the importer settings. gamdl rewrites the file on every run, so its folder must be writable. | No | - | - |
+| `GAMDL_WVD_PATH` | Optional path to a Widevine .wvd device that gamdl uses as fallback CDM. | No | - | - |
 | `IMAGE_CACHE_TOKEN` | Token for uploading covers to the image cache. Can also be set in the admin credential settings. | No | - | - |
 | `IMAGE_CACHE_URL` | URL of an image cache that gives covers a public link for Discord Rich Presence. Empty turns it off. See `docs/IMAGE_CACHE.md`. | No | - | - |
 | `LINKRESOLVER_API_KEY` | API key for the link resolver, which finds songs and albums on other streaming platforms. Empty turns these lookups off. Can also be set in the admin credential settings. | No | - | - |

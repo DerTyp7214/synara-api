@@ -58,7 +58,7 @@ open class YoutubeService(
         get() = ytdlp(
             "-x",
             "--audio-format",
-            audioConfig.losslessFormat.ytdlpAudioFormat,
+            audioConfig.losslessFormat.codec,
             "--no-progress",
             "--convert-thumbnails",
             "jpg",

@@ -55,7 +55,7 @@ class SoundcloudService(
     override val loginCommand: MutableList<String> = mutableListOf()
     override val importCommand: MutableList<String>
         get() = ytdlp(
-            "-x", "--audio-format", audioConfig.losslessFormat.ytdlpAudioFormat, "--no-progress", "--convert-thumbnails", "jpg"
+            "-x", "--audio-format", audioConfig.losslessFormat.codec, "--no-progress", "--convert-thumbnails", "jpg"
         )
     override val favImportCommand: MutableList<String> = mutableListOf()
 

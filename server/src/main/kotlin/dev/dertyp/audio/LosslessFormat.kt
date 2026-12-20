@@ -19,7 +19,7 @@ enum class LosslessFormat(
     AIFF("aiff", ContentType("audio", "aiff"), "aiff"),
     ALAC(ALAC_EXTENSION, ContentType.Audio.MP4, "ipod");
 
-    val ytdlpAudioFormat: String get() = if (this == ALAC) "alac" else extension
+    val codec: String get() = if (this == ALAC) "alac" else extension
 
     companion object {
         private val logger = KtorSimpleLogger("LosslessFormat")
@@ -45,6 +45,9 @@ enum class LosslessFormat(
                 else -> null
             }
         }
+
+        fun codecOf(format: String): String =
+            if (format.equals(ALAC.extension, ignoreCase = true)) ALAC.codec else format
 
         fun of(path: Path): LosslessFormat? = fromExtension(path.extension) ?: ALAC.takeIf { path.isAlac }
 

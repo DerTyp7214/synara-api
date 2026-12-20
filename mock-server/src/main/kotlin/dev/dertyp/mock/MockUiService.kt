@@ -125,7 +125,7 @@ class MockUiService : IUiService {
             "gamdl",
             UiContributionKind.SLOT,
             UiSlots.IMPORTER,
-            "Apple Music credentials",
+            "Apple Music account",
             null,
             UiIcon(UiIconName.KEY),
             50,
@@ -213,23 +213,29 @@ class MockUiService : IUiService {
         )
 
         "gamdl.credentials" -> UiComponent.Card(
-            title = "Apple Music credentials",
+            title = "Apple Music account",
+            subtitle = "Apple Account sign-in for the gamdl importer",
             icon = UiIcon(UiIconName.KEY),
             children = listOf(
-                UiComponent.Badge("Not configured", UiTone.WARNING),
+                UiComponent.Badge("Not signed in", UiTone.WARNING),
                 UiComponent.Form(
-                    id = "gamdl",
-                    submit = UiAction.Invoke(id, "save", formId = "gamdl"),
-                    submitLabel = "Save credentials",
+                    id = "gamdl.signIn",
+                    submit = UiAction.Invoke(id, "signIn", formId = "gamdl.signIn"),
+                    submitLabel = "Sign in",
                     children = listOf(
                         UiComponent.TextField(
-                            "cookiesTxt",
-                            "cookies.txt",
-                            multiline = true,
+                            "email",
+                            "Apple Account email",
+                            kind = UiTextKind.EMAIL,
+                            required = true
+                        ),
+                        UiComponent.TextField(
+                            "password",
+                            "Password",
+                            helper = "Only passed to gamdl for this sign-in and never stored.",
                             secret = true,
                             required = true
                         ),
-                        UiComponent.TextField("wvdBase64", "Widevine device (.wvd, base64)", secret = true),
                     ),
                 ),
             ),
@@ -315,7 +321,7 @@ class MockUiService : IUiService {
                 ),
             ),
             UiComponent.Section(
-                title = "Apple Music credentials",
+                title = "Apple Music account",
                 collapsible = true,
                 collapsed = true,
                 children = listOf(tree("gamdl.credentials", UiContext()))
@@ -432,7 +438,7 @@ class MockUiService : IUiService {
                 refresh = true
             )
 
-            "gamdl.credentials" to "save" -> UiInvokeResult(UiInvokeStatus.OK, "Credentials saved", refresh = true)
+            "gamdl.credentials" to "signIn" -> UiInvokeResult(UiInvokeStatus.OK, "Signed in", refresh = true)
             else -> UiInvokeResult(UiInvokeStatus.ERROR, "Unknown action: $actionId")
         }
     }

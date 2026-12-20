@@ -228,16 +228,12 @@ tasks.register("generateEnvDocs") {
                 "desc" to "Optional Tidal client for tiddl in the form client_id;client_secret, the same value tiddl reads. When set, the credential server page sends it for tiddl sessions whenever the client id and secret fields are blank.",
                 "cat" to "External Services"
             ),
-            "GAMDL_COOKIES_PATH" to mapOf(
-                "desc" to "Path to the Netscape cookies.txt for Apple Music (gamdl importer).",
+            "GAMDL_APPLE_AUTH_PATH" to mapOf(
+                "desc" to "Path to the Apple Account file of the gamdl importer (default ~/.gamdl/apple-auth.json). Sign in from the importer settings. gamdl rewrites the file on every run, so its folder must be writable.",
                 "cat" to "External Services"
             ),
             "GAMDL_WVD_PATH" to mapOf(
-                "desc" to "Optional path to a Widevine .wvd device for higher-quality gamdl codecs.",
-                "cat" to "External Services"
-            ),
-            "GAMDL_CODEC_SONG" to mapOf(
-                "desc" to "Optional gamdl song codec override (empty = gamdl default, e.g. aac-web). Advanced/version-sensitive.",
+                "desc" to "Optional path to a Widevine .wvd device that gamdl uses as fallback CDM.",
                 "cat" to "External Services"
             ),
             "PODCAST_INDEX_API_KEY" to mapOf(
