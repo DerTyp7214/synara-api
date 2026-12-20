@@ -116,7 +116,7 @@ class CredentialServerAdminClientTest {
             CredentialNames.IMPORTER_GAMDL,
             CredentialKind.FILE,
             "gamdl",
-            fileRoles = listOf(CredentialFileRoles.GAMDL_COOKIES)
+            fileRoles = listOf(CredentialFileRoles.GAMDL_ACCOUNT)
         )
         val admin = client { request ->
             when (request.url.encodedPath) {

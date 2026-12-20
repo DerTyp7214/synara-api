@@ -42,7 +42,7 @@ class CredentialCliTest {
     fun `bootstraps a client that can exchange a token and fetch a credential`() = testDeps(dir).use { deps ->
         assertEquals(0, deps.cli("credentials", "set-api-key", "youtube.api", "yt-key").code)
         assertEquals(0, deps.cli("credentials", "set-key-pair", "podcastindex.api", "pi-key", "pi-secret").code)
-        val cookies = dir.resolve("cookies.txt").also { Files.writeString(it, "# Netscape HTTP Cookie File\n") }
+        val account = dir.resolve("apple-auth.json").also { Files.writeString(it, "{}") }
         assertEquals(
             0,
             deps.cli(
@@ -50,9 +50,9 @@ class CredentialCliTest {
                 "import-file",
                 "importer.gamdl",
                 "--role",
-                "cookies.txt",
+                "apple-auth.json",
                 "--file",
-                cookies.toString()
+                account.toString()
             ).code
         )
 
@@ -95,7 +95,7 @@ class CredentialCliTest {
                 client.get(CredentialProtocol.credentialPath("importer.gamdl")) { bearerAuth(token.accessToken) }
                     .body<ResolvedCredential>() as ResolvedCredential.Files
             assertEquals(
-                "# Netscape HTTP Cookie File\n",
+                "{}",
                 Base64.decode(files.files.single().contentBase64).decodeToString()
             )
 

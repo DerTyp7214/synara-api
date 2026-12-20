@@ -90,7 +90,7 @@ class GamdlService(
         }.toMutableList()
 
     override fun credentialTargets(): Map<String, File> = buildMap {
-        put(CredentialFileRoles.GAMDL_COOKIES, cookiesFile())
+        put(CredentialFileRoles.GAMDL_ACCOUNT, cookiesFile())
         wvdPath?.let { put(CredentialFileRoles.GAMDL_WVD, File(it)) }
     }
 
@@ -105,15 +105,9 @@ class GamdlService(
         ParserFactory.getParserForProvider("apple")?.parse(url)
 
     override suspend fun provideCredentials(credentials: ImporterCredentials) {
-        if (credentials !is GamdlCredentials) return
-        check(!credentialManagedRemotely()) { "gamdl credentials are managed by the credential server ($credentialName)" }
-        cookiesFile().apply { parentFile?.mkdirs() }.writeText(credentials.cookiesTxt)
-        credentials.wvdBase64?.let { b64 ->
-            wvdPath?.let { path ->
-                File(path).apply { parentFile?.mkdirs() }.writeBytes(Base64.getDecoder().decode(b64))
-            }
-        }
-        logger.info("Received gamdl credentials; importer enabled=$enabled")
+        throw IllegalArgumentException(
+            "gamdl signs in with an Apple Account in the importer settings, cookies are no longer supported"
+        )
     }
 
     override suspend fun importFavoriteCollection(

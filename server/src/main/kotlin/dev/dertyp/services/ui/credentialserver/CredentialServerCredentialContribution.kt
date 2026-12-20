@@ -569,7 +569,7 @@ class CredentialServerCredentialContribution(private val ui: CredentialServerUiC
 
     private fun fileRoles(target: Target): List<String> =
         target.preset?.fileRoles?.takeIf { it.isNotEmpty() } ?: when (target.name) {
-            CredentialNames.IMPORTER_GAMDL -> listOf(CredentialFileRoles.GAMDL_COOKIES, CredentialFileRoles.GAMDL_WVD)
+            CredentialNames.IMPORTER_GAMDL -> listOf(CredentialFileRoles.GAMDL_ACCOUNT, CredentialFileRoles.GAMDL_WVD)
             else -> listOf(DEFAULT_FILE_ROLE)
         }
 

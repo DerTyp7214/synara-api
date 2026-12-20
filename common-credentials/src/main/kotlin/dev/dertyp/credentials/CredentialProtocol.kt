@@ -54,6 +54,6 @@ object CredentialNames {
 object CredentialFileRoles {
     const val TIDDL_AUTH = "auth.json"
     const val TDN_TOKEN = "token.json"
-    const val GAMDL_COOKIES = "cookies.txt"
+    const val GAMDL_ACCOUNT = "apple-auth.json"
     const val GAMDL_WVD = "device.wvd"
 }

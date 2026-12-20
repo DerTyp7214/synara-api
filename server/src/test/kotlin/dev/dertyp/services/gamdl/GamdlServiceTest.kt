@@ -200,21 +200,11 @@ class GamdlServiceTest : KoinTest {
     }
 
     @Test
-    fun `provideCredentials writes the cookies file and enables the importer`() = runBlocking {
-        assertFalse(cookiesFile.exists())
-        service.provideCredentials(GamdlCredentials(cookiesTxt = "# Netscape HTTP Cookie File\ntoken"))
-        assertTrue(cookiesFile.exists())
-        assertEquals("# Netscape HTTP Cookie File\ntoken", cookiesFile.readText())
-        assertTrue(service.enabled)
-    }
-
-    @Test
-    fun `provideCredentials is refused when the credential server manages gamdl`() = runBlocking {
-        credentialProvider.put(remoteFiles(), managedRemotely = true)
-
-        assertThrows(IllegalStateException::class.java) {
+    fun `provideCredentials rejects cookie credentials`() = runBlocking {
+        val error = assertThrows(IllegalArgumentException::class.java) {
             runBlocking { service.provideCredentials(GamdlCredentials(cookiesTxt = "# Netscape HTTP Cookie File")) }
         }
+        assertTrue(error.message!!.contains("Apple Account"))
         assertFalse(cookiesFile.exists())
     }
 
@@ -257,7 +247,7 @@ class GamdlServiceTest : KoinTest {
         name = CredentialNames.IMPORTER_GAMDL,
         files = listOf(
             CredentialFile(
-                CredentialFileRoles.GAMDL_COOKIES,
+                CredentialFileRoles.GAMDL_ACCOUNT,
                 Base64.getEncoder().encodeToString("remote-cookies".toByteArray())
             ),
             CredentialFile(
