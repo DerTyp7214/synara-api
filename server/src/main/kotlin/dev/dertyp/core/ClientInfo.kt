@@ -87,6 +87,12 @@ enum class ClientFeature(val minApiVersion: Int, val maxApiVersion: Int? = null)
         fallback = "The call waits for that backup run to finish and returns its @BackupResult, or fails if the run fails. Cancelling the call leaves the backup running.",
     )
     BACKUP_AS_TASK(12),
+
+    @FeatureDoc(
+        introduces = "Streaming ALAC (Apple Lossless in an m4a file) source files as they are.",
+        fallback = "The server transcodes the file to FLAC before streaming it.",
+    )
+    LOSSLESS_ALAC(13),
 }
 
 data class ClientInfo(

@@ -3,7 +3,7 @@ package dev.dertyp.services.soundcloud
 import dev.dertyp.ApiClient
 import dev.dertyp.PlatformUUID
 import dev.dertyp.audio.AudioConfig
-import dev.dertyp.audio.LosslessFormat
+import dev.dertyp.audio.isLossless
 import dev.dertyp.core.ApplicationScope
 import dev.dertyp.core.cleanTitle
 import dev.dertyp.core.safeQueuedGetImage
@@ -36,7 +36,6 @@ import org.koin.core.component.inject
 import java.util.UUID
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.absolutePathString
-import kotlin.io.path.extension
 
 @OptIn(ExperimentalAtomicApi::class)
 class SoundcloudService(
@@ -56,7 +55,7 @@ class SoundcloudService(
     override val loginCommand: MutableList<String> = mutableListOf()
     override val importCommand: MutableList<String>
         get() = ytdlp(
-            "-x", "--audio-format", audioConfig.losslessFormat.extension, "--no-progress", "--convert-thumbnails", "jpg"
+            "-x", "--audio-format", audioConfig.losslessFormat.ytdlpAudioFormat, "--no-progress", "--convert-thumbnails", "jpg"
         )
     override val favImportCommand: MutableList<String> = mutableListOf()
 
@@ -358,7 +357,7 @@ class SoundcloudService(
                 userId,
                 onLiveOutput
             ) { paths ->
-                paths.filter { it.extension.lowercase() in LosslessFormat.extensions }.forEach { path ->
+                paths.filter { it.isLossless }.forEach { path ->
                     onLiveOutput("Post-processing: ${path.absolutePathString()}")
                     try {
                         val audioFile = AudioFileIO.read(path.toFile())

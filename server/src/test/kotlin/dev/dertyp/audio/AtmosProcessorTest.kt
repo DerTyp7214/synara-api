@@ -2,6 +2,7 @@ package dev.dertyp.audio
 
 import dev.dertyp.services.StorageService
 import io.mockk.mockk
+import org.bytedeco.ffmpeg.global.avcodec
 import kotlinx.coroutines.runBlocking
 import org.jaudiotagger.audio.AudioFileIO
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -86,6 +87,31 @@ class AtmosProcessorTest {
             assertEquals(AtmosFixture.SAMPLE_RATE, header.sampleRateAsNumber)
             assertEquals(24, header.bitsPerSample)
             assertEquals(AtmosFixture.SECONDS, header.trackLength)
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `process with alac as main format keeps the atmos variant next to an alac m4a`(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("atmos-test")
+        try {
+            val m4a = AtmosFixture.create(tempDir, "549904229.m4a")
+
+            val alac = AtmosProcessor(AudioConfig(LosslessFormat.ALAC)).process(m4a) {}
+
+            assertEquals(m4a, alac)
+            val atmos = tempDir.resolve("549904229.atmos.m4a")
+            assertTrue(atmos.exists())
+            assertFalse(processor.isAtmos(atmos))
+            assertEquals(LosslessFormat.ALAC, alac!!.losslessFormat)
+            assertEquals(LosslessFormat.ALAC, LosslessFixture.probe(alac).format)
+            assertEquals(avcodec.AV_CODEC_ID_EAC3, LosslessFixture.probe(atmos).codec)
+
+            val header = AudioFileIO.read(alac.toFile()).audioHeader
+            assertEquals("6", header.channels)
+            assertEquals(AtmosFixture.SAMPLE_RATE, header.sampleRateAsNumber)
+            assertEquals(24, header.bitsPerSample)
         } finally {
             tempDir.toFile().deleteRecursively()
         }

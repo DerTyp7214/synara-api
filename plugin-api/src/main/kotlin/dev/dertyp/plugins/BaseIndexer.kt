@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.audio.mp4.EncoderType
 import org.jaudiotagger.tag.FieldKey
 import java.nio.file.Path
 import java.util.Collections
@@ -31,8 +32,14 @@ abstract class BaseIndexer(
 ) : IPluginIndexer {
 
     override val audioExtension = "flac"
-    override val audioExtensions = setOf("flac", "wav", "aiff", "aif")
+    override val audioExtensions = setOf("flac", "wav", "aiff", "aif", ALAC_EXTENSION)
     override val playlistExtension = "m3u"
+
+    override fun isAudio(path: Path): Boolean {
+        val extension = path.extension.lowercase()
+        if (extension !in audioExtensions) return false
+        return extension != ALAC_EXTENSION || path.isAlac
+    }
 
     protected val pluginStorages by lazy { importBackends.map { context.storageService.forImporter(it) } }
 
@@ -363,7 +370,7 @@ abstract class BaseIndexer(
         val trackNumber = tag.getFirst(FieldKey.TRACK).toIntOrNull() ?: 1
         val discNumber = tag.getFirst(FieldKey.DISC_NO).toIntOrNull() ?: 1
 
-        val url = tag.getFirst("URL").ifEmpty { "" }
+        val url = tag.customField("URL")
         val isrc = audioFile.isrc
         val cover = audioFile.coverImage
         val lyrics = tag.getFirst(FieldKey.LYRICS) ?: ""
@@ -450,5 +457,14 @@ abstract class BaseIndexer(
 }
 
 const val ATMOS_SUFFIX = ".atmos.m4a"
+const val ALAC_EXTENSION = "m4a"
 
 val Path.atmosSibling: Path get() = resolveSibling(nameWithoutExtension + ATMOS_SUFFIX)
+
+val Path.isAtmosVariant: Boolean get() = name.endsWith(ATMOS_SUFFIX, ignoreCase = true)
+
+val Path.isAlac: Boolean
+    get() = extension.equals(ALAC_EXTENSION, ignoreCase = true) && !isAtmosVariant && isRegularFile() &&
+        runCatching {
+            AudioFileIO.read(toFile()).audioHeader.encodingType == EncoderType.APPLE_LOSSLESS.description
+        }.getOrDefault(false)

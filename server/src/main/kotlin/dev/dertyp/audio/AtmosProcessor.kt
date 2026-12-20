@@ -1,6 +1,8 @@
 package dev.dertyp.audio
 
+import dev.dertyp.plugins.ALAC_EXTENSION
 import dev.dertyp.plugins.atmosSibling
+import dev.dertyp.plugins.isAtmosVariant
 import io.ktor.util.logging.KtorSimpleLogger
 import kotlinx.coroutines.CancellationException
 import org.bytedeco.ffmpeg.global.avcodec
@@ -20,7 +22,7 @@ open class AtmosProcessor(private val audioConfig: AudioConfig) : KoinComponent 
     private val transcoder by inject<Transcoder>()
 
     open fun isAtmos(path: Path): Boolean {
-        if (!path.extension.equals("m4a", ignoreCase = true)) return false
+        if (!path.extension.equals(ALAC_EXTENSION, ignoreCase = true) || path.isAtmosVariant) return false
         return runCatching {
             FFmpegFrameGrabber(path.absolutePathString()).use { grabber ->
                 grabber.start()
@@ -34,8 +36,13 @@ open class AtmosProcessor(private val audioConfig: AudioConfig) : KoinComponent 
         val lossless = m4a.resolveSibling(m4a.nameWithoutExtension + "." + target.extension)
         val atmos = m4a.atmosSibling
         return try {
-            transcoder.convertLossless(m4a.toFile(), lossless.toFile(), target)
             Files.move(m4a, atmos, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                transcoder.convertLossless(atmos.toFile(), lossless.toFile(), target)
+            } catch (e: Throwable) {
+                Files.move(atmos, m4a, StandardCopyOption.REPLACE_EXISTING)
+                throw e
+            }
             onLiveOutput("Dolby Atmos: ${m4a.name} -> ${lossless.name} + ${atmos.name}")
             lossless
         } catch (e: CancellationException) {

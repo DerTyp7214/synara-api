@@ -63,6 +63,29 @@ class BaseIndexerTest {
         assertTrue(indexer.canHandle(Path.of("test.aif")))
         assertTrue(indexer.canHandle(Path.of("TEST.WAV")))
         assertFalse(indexer.canHandle(Path.of("test.mp3")))
+        assertFalse(indexer.canHandle(Path.of("missing.m4a")))
+        assertFalse(indexer.canHandle(Path.of("123.atmos.m4a")))
+    }
+
+    @Test
+    fun `buildMap skips m4a files that are no alac main files`() {
+        val tempDir = Files.createTempDirectory("indexer-m4a-test")
+        try {
+            val flac = Files.createFile(tempDir.resolve("123.flac"))
+            val atmos = Files.writeString(tempDir.resolve("123.atmos.m4a"), "atmos")
+            val garbage = Files.writeString(tempDir.resolve("other.m4a"), "not audio")
+
+            val map = indexer.buildMap(listOf(tempDir))
+
+            assertEquals(listOf(flac.toAbsolutePath()), map.map { it.toAbsolutePath() })
+            assertTrue(atmos.isAtmosVariant)
+            assertFalse(atmos.isAlac)
+            assertFalse(garbage.isAtmosVariant)
+            assertFalse(garbage.isAlac)
+            assertFalse(flac.isAlac)
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
     }
 
     @Test
@@ -159,6 +182,8 @@ class BaseIndexerTest {
             val atmos = Files.createFile(tempDir.resolve("123.atmos.m4a"))
             assertEquals(atmos.toAbsolutePath().toString(), testIndexer.testInsertable(audioFile, album).atmosPath)
             assertEquals(atmos, flac.atmosSibling)
+            assertEquals(atmos, tempDir.resolve("123.m4a").atmosSibling)
+            assertFalse(testIndexer.isAudio(atmos))
         } finally {
             tempDir.toFile().deleteRecursively()
         }

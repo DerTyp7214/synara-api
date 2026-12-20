@@ -10,7 +10,7 @@ Guides: [API_VERSIONING.md](API_VERSIONING.md) · [AUTHENTICATION.md](AUTHENTICA
 |---|---|
 | `ApiVersion.HEADER` | `X-Api-Version` |
 | `ApiVersion.LEGACY` | `1` |
-| `ApiVersion.CURRENT` | `12` |
+| `ApiVersion.CURRENT` | `13` |
 
 ## Features
 
@@ -28,6 +28,7 @@ Guides: [API_VERSIONING.md](API_VERSIONING.md) · [AUTHENTICATION.md](AUTHENTICA
 | 10 | `ENTITY_CHANGES` | The [IEntityChangeService](RPC_SERVICES.md#devdertypservicesientitychangeservice) service, which answers what changed in the library since a time the client names. | There is none, a client reads everything again. | - |
 | 11 | `LYRICS_SERVICE` | `lyricsInfo` on [Song](MODELS.md#devdertypdatasong) and [UserSong](MODELS.md#devdertypdatausersong). The `lyrics` field is gone, lyrics are read through [ILyricsCandidateService](RPC_SERVICES.md#devdertypservicesilyricscandidateservice). | Songs carry `lyrics` with the stored plain or line-synced text and no `lyricsInfo`. | - |
 | 12 | `BACKUP_AS_TASK` | `createBackup` on [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) starts the backup as a background task and returns null once it has started. Progress and outcome appear in the scheduled task logs. | The call waits for that backup run to finish and returns its [BackupResult](MODELS.md#devdertypservicesbackupresult), or fails if the run fails. Cancelling the call leaves the backup running. | - |
+| 13 | `LOSSLESS_ALAC` | Streaming ALAC (Apple Lossless in an m4a file) source files as they are. | The server transcodes the file to FLAC before streaming it. | - |
 
 ## UI schema version
 

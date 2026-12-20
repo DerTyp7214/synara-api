@@ -1747,11 +1747,16 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
         transcodedSongRepository.insertTranscodedSong(id, it.file, quality, format)
     }
 
+    private fun needsFlacFallback(format: LosslessFormat?, client: ClientInfo): Boolean = when (format) {
+        LosslessFormat.WAV, LosslessFormat.AIFF -> !client.supports(ClientFeature.LOSSLESS_WAV_AIFF)
+        LosslessFormat.ALAC -> !client.supports(ClientFeature.LOSSLESS_ALAC)
+        LosslessFormat.FLAC, null -> false
+    }
+
     suspend fun resolveRawStream(song: Song, client: ClientInfo): StreamInfo? {
         val file = File(song.path)
         if (!file.exists()) return null
-        val format = file.losslessFormat
-        if ((format == LosslessFormat.WAV || format == LosslessFormat.AIFF) && !client.supports(ClientFeature.LOSSLESS_WAV_AIFF)) {
+        if (needsFlacFallback(file.losslessFormat, client)) {
             return transcoder.losslessFlacFallback(environment, file)
         }
         return StreamInfo(file, contentTypeFor(file, songContentTypes), file.length(), file.name)
@@ -1868,10 +1873,7 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                 val file = paths[id]?.let(::File) ?: return@mapNotNull null
                 if (!file.exists()) return@mapNotNull null
                 if (quality <= 0) {
-                    val losslessFormat = file.losslessFormat
-                    if ((losslessFormat == LosslessFormat.WAV || losslessFormat == LosslessFormat.AIFF) &&
-                        !client.supports(ClientFeature.LOSSLESS_WAV_AIFF)
-                    ) return@mapNotNull null
+                    if (needsFlacFallback(file.losslessFormat, client)) return@mapNotNull null
                 }
                 val size = file.length()
                 if (quality > 0 && size <= 0) null else SongDownloadSize(id, size)

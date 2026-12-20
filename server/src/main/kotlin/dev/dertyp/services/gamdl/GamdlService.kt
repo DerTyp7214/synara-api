@@ -3,6 +3,7 @@ package dev.dertyp.services.gamdl
 import dev.dertyp.PlatformUUID
 import dev.dertyp.audio.AudioConfig
 import dev.dertyp.audio.LosslessFormat
+import dev.dertyp.audio.losslessFormat
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.*
 import dev.dertyp.credentials.CredentialFileRoles
@@ -282,6 +283,7 @@ class GamdlService(
         LosslessFormat.FLAC -> listOf("-map", "0:a", "-map", "0:v?", "-c:a", "flac", "-c:v", "copy")
         LosslessFormat.WAV -> listOf("-map", "0:a", "-vn", "-c:a", "pcm_s16le", "-f", "wav")
         LosslessFormat.AIFF -> listOf("-map", "0:a", "-vn", "-c:a", "pcm_s16be", "-f", "aiff")
+        LosslessFormat.ALAC -> listOf("-map", "0:a", "-map", "0:v?", "-c:a", "alac", "-c:v", "copy", "-f", "ipod")
     }
 
     private suspend fun transcodeToLossless(
@@ -294,15 +296,19 @@ class GamdlService(
             onLiveOutput("ffmpeg not found on PATH; cannot transcode ${m4a.absolutePathString()}")
             return null
         }
+        if (m4a.losslessFormat == target) return m4a
         val output = m4a.resolveSibling(m4a.nameWithoutExtension + "." + target.extension)
+        val staging = if (output == m4a) m4a.resolveSibling(m4a.nameWithoutExtension + ".converting." + target.extension) else output
         val args = listOf("-y", "-i", m4a.absolutePathString()) +
             losslessFfmpegArgs(target) +
-            listOf("-map_metadata", "0", output.absolutePathString())
+            listOf("-map_metadata", "0", staging.absolutePathString())
         val res = ffmpeg.run(args, logger, aliveCheck, workingDirectory) { onLiveOutput(it) } ?: return null
-        return if (res.exitCode == 0 && output.exists()) {
-            runCatching { m4a.deleteIfExists() }
+        return if (res.exitCode == 0 && staging.exists()) {
+            if (staging == output) runCatching { m4a.deleteIfExists() }
+            else staging.moveTo(output, overwrite = true)
             output
         } else {
+            if (staging != output) runCatching { staging.deleteIfExists() }
             onLiveOutput("Transcode failed for ${m4a.absolutePathString()} (exit ${res.exitCode}); keeping source.")
             null
         }

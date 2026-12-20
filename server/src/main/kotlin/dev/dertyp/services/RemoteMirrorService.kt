@@ -10,6 +10,8 @@ import dev.dertyp.core.timeouts
 import dev.dertyp.core.userAgent
 import dev.dertyp.core.withSplitTitleTags
 import dev.dertyp.data.*
+import dev.dertyp.plugins.ALAC_EXTENSION
+import dev.dertyp.plugins.isAtmosVariant
 import dev.dertyp.randomPlatformUUID
 import dev.dertyp.rpc.BaseRpcServiceManager
 import dev.dertyp.services.lyrics.LyricsCandidateService
@@ -582,8 +584,8 @@ class RemoteMirrorService : Service() {
                     val localPathString =
                         resolveLocalPath(song.path, newId.toString(), session.config.quality, session.remotePaths)
                     val base = localPathString.substringBeforeLast('.')
-                    val existing = listOf("flac", "wav", "aiff", "aif", "ogg").map { File("$base.$it") }
-                        .firstOrNull { it.exists() && it.length() > 0 }
+                    val existing = listOf("flac", "wav", "aiff", "aif", ALAC_EXTENSION, "ogg").map { File("$base.$it") }
+                        .firstOrNull { it.exists() && it.length() > 0 && !it.toPath().isAtmosVariant }
                     val isComplete =
                         existing != null && (existing.absolutePath != File(localPathString).absolutePath || (size > 0 && existing.length() == size))
                     val targetPath = existing?.absolutePath ?: localPathString

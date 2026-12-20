@@ -4,10 +4,12 @@ import dev.dertyp.ApiClient
 import dev.dertyp.DbDialect
 import dev.dertyp.StreamInfo
 import dev.dertyp.TestDatabase
+import dev.dertyp.audio.LosslessFixture
 import dev.dertyp.audio.LosslessFormat
 import dev.dertyp.audio.Transcoder
 import dev.dertyp.core.ApplicationScope
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.ClientFeature
 import dev.dertyp.core.ClientInfo
 import dev.dertyp.core.HttpClientQueueService
 import dev.dertyp.core.date
@@ -312,6 +314,44 @@ class SongServiceTest : KoinTest {
             "wav bytes",
             modernRpc.streamSong(songId, 0, 4096)!!.toList().reduce { a, b -> a + b }.decodeToString()
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `resolveRawStream serves alac raw to clients with alac support and flac otherwise`(
+        dialect: DbDialect,
+        @TempDir tempDir: Path
+    ): Unit = runBlocking {
+        setup(dialect)
+        val wavSource = LosslessFixture.pcmWav(tempDir.resolve("source.wav"), 24)
+        val alac = tempDir.resolve("song.m4a").toFile()
+        Transcoder(mockk(relaxed = true)).convertLossless(wavSource.toFile(), alac, LosslessFormat.ALAC)
+        val flacFallback = tempDir.resolve("song.flac").toFile().apply { writeText("flac bytes") }
+        val songId = insertSongWithPath(alac.absolutePath)
+        val song = songService.byId(songId)!!
+
+        coEvery { transcoder.losslessFlacFallback(any(), alac) } returns
+            StreamInfo(flacFallback, LosslessFormat.FLAC.contentType, flacFallback.length(), flacFallback.name)
+
+        val alacClient = ClientInfo(ClientFeature.LOSSLESS_ALAC.minApiVersion)
+        val modern = songService.resolveRawStream(song, alacClient)!!
+        assertEquals(alac, modern.file)
+        assertEquals(LosslessFormat.ALAC.contentType, modern.contentType)
+        assertEquals(alac.length(), songService.getStreamSize(songId, alacClient))
+
+        val olderClients = listOf(ClientInfo.LEGACY, ClientInfo(ClientFeature.LOSSLESS_ALAC.minApiVersion - 1))
+        olderClients.forEach { client ->
+            val fallback = songService.resolveRawStream(song, client)!!
+            assertEquals(flacFallback, fallback.file)
+            assertEquals(LosslessFormat.FLAC.contentType, fallback.contentType)
+            assertEquals(flacFallback.length(), songService.getStreamSize(songId, client))
+        }
+
+        assertEquals(
+            "m4a",
+            transaction(database) {
+                SongTable.select(SongTable.format).where { SongTable.id eq songId }.single()[SongTable.format]
+            })
     }
 
     @ParameterizedTest
