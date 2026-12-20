@@ -22,6 +22,7 @@ services:
     volumes:
       - /home/typ/Music:/data
       - tiddl:/home/appuser/.tiddl
+      - gamdl:/home/appuser/.gamdl
       - config:/home/appuser/.config
       - backups:/backups
       - recsys_data:/recsys
@@ -125,6 +126,7 @@ services:
 
 volumes:
   tiddl:
+  gamdl:
   config:
   postgres:
   redis_data:

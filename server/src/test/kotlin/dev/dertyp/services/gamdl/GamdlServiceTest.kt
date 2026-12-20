@@ -90,6 +90,7 @@ class GamdlServiceTest : KoinTest {
     private lateinit var tracksDir: Path
     private lateinit var accountFile: File
     private var format = LosslessFormat.FLAC
+    private var transcoderFactory: () -> Transcoder = { Transcoder(mockk<StorageService>(relaxed = true)) }
 
     private fun stubConfig(account: String?, wvd: String? = null) {
         every { config.propertyOrNull("gamdl.appleAuthPath") } returns account?.let { v -> mockk { every { getString() } returns v } }
@@ -113,7 +114,7 @@ class GamdlServiceTest : KoinTest {
                 single { environment }
                 single { ServerConfig(environment.config) }
                 single { AudioConfig(format) }
-                single { Transcoder(mockk<StorageService>(relaxed = true)) }
+                single { transcoderFactory() }
                 single { AtmosProcessor(get()) }
                 single { songService }
                 single { importService }
@@ -450,6 +451,24 @@ class GamdlServiceTest : KoinTest {
         assertEquals(target, LosslessFixture.probe(main).format)
         assertEquals("Fixture Title", AudioFileIO.read(main.toFile()).tag.getFirst(FieldKey.TITLE))
         assertEquals(listOf(main.name), tracksDir.resolve("100").listDirectoryEntries().map { it.name })
+        assertNoStagingLeft()
+    }
+
+    @Test
+    fun `a failed conversion drops the alac download instead of importing it in another format`(): Unit = runBlocking {
+        format = LosslessFormat.FLAC
+        transcoderFactory = {
+            mockk { coEvery { convertLossless(any(), any(), any()) } throws IllegalStateException("broken encoder") }
+        }
+        fakeGamdl(alac = mapOf("1" to "100"), atmos = mapOf("1" to "100"))
+
+        val (result, lines) = import("1")
+
+        assertNotEquals(0, result.exitCode)
+        assertTrue(lines.any { it.startsWith("Converting 1.m4a to flac failed") })
+        assertTrue(lines.contains("No ALAC or Dolby Atmos stream was downloaded for 1"))
+        assertEquals(emptyList<Path>(), queued())
+        assertTrue(tracksDir.resolve("100").listDirectoryEntries().isEmpty())
         assertNoStagingLeft()
     }
 

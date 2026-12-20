@@ -365,9 +365,10 @@ class GamdlService(
             throw e
         } catch (e: Exception) {
             logger.error("Converting ${alac.absolutePathString()} to ${target.extension} failed", e)
-            onLiveOutput("Converting ${alac.name} to ${target.extension} failed, keeping the ALAC file: ${e.message}")
+            onLiveOutput("Converting ${alac.name} to ${target.extension} failed, the song is not imported: ${e.message}")
             output.deleteIfExists()
-            alac
+            alac.deleteIfExists()
+            null
         }
     }
 

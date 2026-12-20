@@ -44,6 +44,10 @@ services:
         target: /home/appuser/.tiddl
         type: volume
       - read_only: False
+        source: gamdl
+        target: /home/appuser/.gamdl
+        type: volume
+      - read_only: False
         source: config
         target: /home/appuser/.config
         type: volume
@@ -175,6 +179,7 @@ services:
 
 volumes:
   tiddl: {}
+  gamdl: {}
   config: {}
   postgres: {}
   redis_cluster_data: {}
