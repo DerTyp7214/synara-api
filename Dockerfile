@@ -97,7 +97,7 @@ RUN chown appuser:appgroup /app
 RUN mkdir /data
 RUN chown appuser:appgroup /data
 
-RUN mkdir -p /home/appuser/.tiddl
+RUN mkdir -p /home/appuser/.tiddl /home/appuser/.gamdl
 RUN mkdir -p /home/appuser/.config/tidal_dl_ng
 RUN chown -R appuser:appgroup /home/appuser
 

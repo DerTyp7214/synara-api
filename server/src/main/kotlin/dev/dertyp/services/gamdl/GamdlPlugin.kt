@@ -20,6 +20,7 @@ class GamdlPlugin : IContentSourcePlugin, IUiPlugin, KoinComponent {
 
     private val gamdlService: GamdlService by inject()
     private val credentialProvider: CredentialProvider by inject()
+    private val signIn: GamdlSignIn by inject()
     private lateinit var indexer: GamdlIndexer
 
     override fun init(context: PluginContext) {
@@ -30,11 +31,12 @@ class GamdlPlugin : IContentSourcePlugin, IUiPlugin, KoinComponent {
 
     override fun getKoinModule(): Module = module {
         singleOf(::GamdlService)
+        singleOf(::GamdlSignIn)
     }
 
     override fun getImporter(): IImporter = gamdlService
     override fun getIndexer(): IPluginIndexer = indexer
 
     override fun getUiContributions(): List<UiContribution> =
-        listOf(GamdlCredentialsContribution(gamdlService, credentialProvider))
+        listOf(GamdlCredentialsContribution(gamdlService, credentialProvider, signIn))
 }

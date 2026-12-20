@@ -32,6 +32,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkClass
 import kotlinx.serialization.json.*
+import org.koin.core.component.KoinComponent
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import java.io.File
@@ -40,6 +41,7 @@ import kotlinx.coroutines.runBlocking
 import java.lang.reflect.Modifier
 import java.util.UUID
 import kotlin.reflect.KClass
+import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.jvmErasure
@@ -214,6 +216,11 @@ private fun injectedTypes(plugin: Any): List<KClass<*>> =
         .filter { it.javaField?.type == Lazy::class.java }
         .map { it.returnType.jvmErasure }
 
+private fun injectedInstance(type: KClass<*>): Any =
+    type.takeIf { it.isSubclassOf(KoinComponent::class) }
+        ?.constructors?.singleOrNull { it.parameters.isEmpty() }?.call()
+        ?: mockkClass(type, relaxed = true)
+
 private fun registerPlugin(
     plugin: ISynaraPlugin,
     registry: UiRegistry,
@@ -224,7 +231,7 @@ private fun registerPlugin(
     val koin = startKoin {}.koin
     try {
         injectedTypes(plugin).forEach { type ->
-            koin.declare<Any>(mockkClass(type, relaxed = true), secondaryTypes = listOf(type))
+            koin.declare<Any>(injectedInstance(type), secondaryTypes = listOf(type))
         }
         val context = mockk<PluginContext>(relaxed = true)
         every { context.i18n } returns translations.forSource(plugin.id)

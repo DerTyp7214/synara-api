@@ -329,6 +329,7 @@ class SongServiceTest : KoinTest {
         val flacFallback = tempDir.resolve("song.flac").toFile().apply { writeText("flac bytes") }
         val songId = insertSongWithPath(alac.absolutePath)
         val song = songService.byId(songId)!!
+        assertEquals("alac", song.audio?.codec)
 
         coEvery { transcoder.losslessFlacFallback(any(), alac) } returns
             StreamInfo(flacFallback, LosslessFormat.FLAC.contentType, flacFallback.length(), flacFallback.name)

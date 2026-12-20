@@ -64,4 +64,4 @@ Built-in plugin `gamdl`. Its contributions are registered when the plugin is ena
 
 | Id | Kind | Slot | Access | Title | File |
 |---|---|---|---|---|---|
-| `gamdl.credentials` | `SLOT` | `importer` | admin | Apple Music credentials | [GamdlCredentialsContribution.kt](../server/src/main/kotlin/dev/dertyp/services/gamdl/GamdlCredentialsContribution.kt) |
+| `gamdl.credentials` | `SLOT` | `importer` | admin | Apple Music account | [GamdlCredentialsContribution.kt](../server/src/main/kotlin/dev/dertyp/services/gamdl/GamdlCredentialsContribution.kt) |

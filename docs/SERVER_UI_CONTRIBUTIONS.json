@@ -937,8 +937,8 @@
             "kind": "SLOT",
             "slot": "importer",
             "source": "gamdl",
-            "title": "Apple Music credentials",
-            "description": "Cookies and Widevine device for the gamdl importer",
+            "title": "Apple Music account",
+            "description": "Apple Account sign-in for the gamdl importer",
             "titleKey": "gamdl.credentials.title",
             "descriptionKey": "gamdl.credentials.description",
             "icon": "KEY",
@@ -957,40 +957,40 @@
                     "children": [
                         {
                             "type": "badge",
-                            "text": "Not configured",
+                            "text": "Not signed in",
                             "tone": "WARNING",
                             "icon": null
                         },
                         {
                             "type": "form",
-                            "id": "gamdl",
+                            "id": "gamdl.signIn",
                             "children": [
                                 {
                                     "type": "textField",
-                                    "key": "cookiesTxt",
-                                    "label": "cookies.txt",
+                                    "key": "email",
+                                    "label": "Apple Account email",
                                     "value": null,
                                     "placeholder": null,
-                                    "secret": true,
-                                    "multiline": true,
-                                    "helper": "Netscape cookie export of an Apple Music session. Leave empty to keep the current file.",
+                                    "secret": false,
+                                    "multiline": false,
+                                    "helper": null,
                                     "error": null,
                                     "required": true,
                                     "enabled": true,
-                                    "kind": "TEXT",
+                                    "kind": "EMAIL",
                                     "toolbar": []
                                 },
                                 {
                                     "type": "textField",
-                                    "key": "wvdBase64",
-                                    "label": "Widevine device (.wvd, base64)",
+                                    "key": "password",
+                                    "label": "Password",
                                     "value": null,
                                     "placeholder": null,
                                     "secret": true,
                                     "multiline": false,
-                                    "helper": "Optional; needed for some codecs.",
+                                    "helper": "Only passed to gamdl for this sign-in and never stored.",
                                     "error": null,
-                                    "required": false,
+                                    "required": true,
                                     "enabled": true,
                                     "kind": "TEXT",
                                     "toolbar": []
@@ -998,18 +998,18 @@
                             ],
                             "submit": {
                                 "contributionId": "gamdl.credentials",
-                                "actionId": "save",
+                                "actionId": "signIn",
                                 "params": {},
-                                "formId": "gamdl",
+                                "formId": "gamdl.signIn",
                                 "confirmText": null
                             },
-                            "submitLabel": "Save credentials",
+                            "submitLabel": "Sign in",
                             "cancelLabel": null,
                             "actions": []
                         }
                     ],
-                    "title": "Apple Music credentials",
-                    "subtitle": "Cookies and Widevine device for the gamdl importer",
+                    "title": "Apple Music account",
+                    "subtitle": "Apple Account sign-in for the gamdl importer",
                     "icon": {
                         "type": "named",
                         "name": "KEY"

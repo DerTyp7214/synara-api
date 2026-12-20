@@ -364,12 +364,12 @@ fun ApplicationConfig.toYtdlpConfig(): YtdlpConfig = YtdlpConfig(
     configPath = propertyOrNull("ytdlp.config")?.getString(),
 )
 
-data class GamdlConfig(val cookiesPath: String, val wvdPath: String?, val codecSong: String?)
+data class GamdlConfig(val appleAuthPath: String, val wvdPath: String?)
 
 fun ApplicationConfig.toGamdlConfig(): GamdlConfig = GamdlConfig(
-    cookiesPath = propertyOrNull("gamdl.cookiesPath")?.getString()?.ifBlank { null } ?: "cookies.txt",
+    appleAuthPath = propertyOrNull("gamdl.appleAuthPath")?.getString()?.ifBlank { null }
+        ?: Paths.get(System.getProperty("user.home"), ".gamdl", "apple-auth.json").toString(),
     wvdPath = propertyOrNull("gamdl.wvdPath")?.getString()?.ifBlank { null },
-    codecSong = propertyOrNull("gamdl.codecSong")?.getString()?.ifBlank { null },
 )
 
 data class TranscriberConfig(val url: String?) {

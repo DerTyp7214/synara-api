@@ -98,9 +98,8 @@ tiddl:
 ytdlp:
   config: ${YTDLP_CONFIG_PATH:}
 gamdl:
-  cookiesPath: ${GAMDL_COOKIES_PATH:cookies.txt}
+  appleAuthPath: ${GAMDL_APPLE_AUTH_PATH:}
   wvdPath: ${GAMDL_WVD_PATH:}
-  codecSong: ${GAMDL_CODEC_SONG:}
 podcastIndex:
   apiKey: ${PODCAST_INDEX_API_KEY:}
   apiSecret: ${PODCAST_INDEX_API_SECRET:}

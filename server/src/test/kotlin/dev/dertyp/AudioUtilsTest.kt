@@ -109,6 +109,36 @@ class AudioUtilsTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `getSongsWithTranscodingInfo reports alac as codec for m4a songs and the format otherwise`(dialect: DbDialect): Unit =
+        runBlocking {
+            setupDb(dialect)
+
+            val alacId = UUID.randomUUID()
+            val flacId = UUID.randomUUID()
+            transaction(database) {
+                val albumId = AlbumTable.insert { it[name] = "Album" }[AlbumTable.id]
+                SongTable.insert {
+                    it[id] = alacId
+                    it[title] = "Alac"
+                    it[this.albumId] = albumId
+                    it[filePath] = "alac.m4a"
+                    it[format] = "m4a"
+                }
+                SongTable.insert {
+                    it[id] = flacId
+                    it[title] = "Flac"
+                    it[this.albumId] = albumId
+                    it[filePath] = "flac.flac"
+                    it[format] = "flac"
+                }
+            }
+
+            val codecs = transcodedSongRepository.getSongsWithTranscodingInfo().associate { it.id to it.audio?.codec }
+            assertEquals(mapOf(alacId to "alac", flacId to "flac"), codecs)
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `insertTranscodedSong should add record to DB`(dialect: DbDialect) = runBlocking {
         setupDb(dialect)
         val songId = UUID.randomUUID()

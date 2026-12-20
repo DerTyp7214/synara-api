@@ -45,7 +45,7 @@ class TranscodedSongRepository {
                     trackNumber = it[SongTable.trackNumber],
                     discNumber = it[SongTable.discNumber],
                     audio = AudioInfo(
-                        codec = it[SongTable.format],
+                        codec = LosslessFormat.codecOf(it[SongTable.format]),
                         sampleRate = it[SongTable.sampleRate],
                         bitsPerSample = it[SongTable.bitsPerSample],
                         bitRate = it[SongTable.bitRate],

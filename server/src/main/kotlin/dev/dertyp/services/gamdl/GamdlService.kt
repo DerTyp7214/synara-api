@@ -3,29 +3,34 @@ package dev.dertyp.services.gamdl
 import dev.dertyp.PlatformUUID
 import dev.dertyp.audio.AudioConfig
 import dev.dertyp.audio.LosslessFormat
-import dev.dertyp.audio.losslessFormat
+import dev.dertyp.audio.Transcoder
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.*
+import dev.dertyp.core.process.ExternalTool
 import dev.dertyp.credentials.CredentialFileRoles
 import dev.dertyp.credentials.CredentialNames
 import dev.dertyp.data.User
 import dev.dertyp.data.UserSong
-import dev.dertyp.core.process.ExternalTool
+import dev.dertyp.plugins.ALAC_EXTENSION
 import dev.dertyp.plugins.IPluginIndexer
 import dev.dertyp.plugins.IServerStorageService
+import dev.dertyp.plugins.atmosSibling
+import dev.dertyp.plugins.isAtmosVariant
 import dev.dertyp.services.SongService
 import dev.dertyp.services.import.*
 import dev.dertyp.services.metadata.IMetadataService
 import dev.dertyp.services.metadata.MetadataService
 import dev.dertyp.utils.parsers.ParserFactory
 import io.ktor.server.application.ApplicationEnvironment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.core.component.inject
 import java.io.File
 import java.nio.file.Path
 import java.time.Instant
-import java.util.Base64
 import java.util.UUID
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.*
@@ -46,13 +51,17 @@ class GamdlService(
     private val songService by inject<SongService>()
     private val audioConfig by inject<AudioConfig>()
     private val importService by inject<ImportService>()
+    private val transcoder by inject<Transcoder>()
 
     override val tool = ExternalTool("gamdl", acceptsResolvedPath = true)
-    private val ffmpeg = ExternalTool("ffmpeg")
+
+    internal val processLock = Mutex()
 
     companion object {
         val ID = ImportBackend.Gamdl.id
         private const val STOREFRONT = "us"
+        private const val CODEC_ALAC = "alac"
+        private const val CODEC_ATMOS = "atmos"
     }
 
     override val capabilities: Set<ImporterCapability> = setOf(
@@ -63,14 +72,12 @@ class GamdlService(
         ImporterCapability.CREDENTIALS,
     )
 
-    private val cookiesPath: String
-        get() = serverConfig.importers.gamdl.cookiesPath
+    val appleAuthFile: File
+        get() = File(serverConfig.importers.gamdl.appleAuthPath)
+    internal val signedOutMarker: File
+        get() = File(appleAuthFile.path + ".signed-out")
     private val wvdPath: String?
         get() = serverConfig.importers.gamdl.wvdPath
-    private val codec: String?
-        get() = serverConfig.importers.gamdl.codecSong
-
-    private fun cookiesFile() = File(cookiesPath)
 
     override val loginCommand: MutableList<String> = mutableListOf()
     override val favImportCommand: MutableList<String> = mutableListOf()
@@ -78,26 +85,29 @@ class GamdlService(
     override val importCommand: MutableList<String>
         get() = buildList {
             add("gamdl")
-            add("--no-config-file")
-            add("--cookies-path"); add(cookiesPath)
-            add("--output-path"); add(workingDirectory!!.absolutePath)
-
-            add("--template-folder-album"); add("{album_id}")
-            add("--template-folder-compilation"); add("{album_id}")
-            add("--template-file-single-disc"); add("{title_id}")
-            add("--template-file-multi-disc"); add("{title_id}")
-            wvdPath?.let { add("--wvd-path"); add(it) }
-            codec?.let { add("--codec-song"); add(it) }
+            add("--no-config")
+            add("rip")
+            add("--apple-auth-path"); add(appleAuthFile.absolutePath)
+            add("--album-folder-template"); add("{album_id}")
+            add("--compilation-folder-template"); add("{album_id}")
+            add("--single-disc-file-template"); add("{title_id}")
+            add("--multi-disc-file-template"); add("{title_id}")
+            add("--no-database")
+            add("--no-progress")
+            add("--no-lyrics-file")
+            add("--no-tracebacks")
+            wvdPath?.let { add("--widevine-device-path"); add(it) }
         }.toMutableList()
 
     override fun credentialTargets(): Map<String, File> = buildMap {
-        put(CredentialFileRoles.GAMDL_ACCOUNT, cookiesFile())
+        put(CredentialFileRoles.GAMDL_ACCOUNT, appleAuthFile)
         wvdPath?.let { put(CredentialFileRoles.GAMDL_WVD, File(it)) }
     }
 
     override fun authorizedCheck(result: ProcessExecutionResult): Boolean = tokenFileExists()
 
-    override fun tokenFileExists(): Boolean = credentialPresent(cookiesFile())
+    override fun tokenFileExists(): Boolean =
+        credentialPresent(appleAuthFile) && (credentialManagedRemotely() || !signedOutMarker.exists())
 
     override fun canHandle(url: String): Boolean =
         ParserFactory.getParserForProvider("apple")?.canHandle(url) ?: false
@@ -247,70 +257,121 @@ class GamdlService(
     ): ProcessExecutionResult {
         loggingIn.waitForChange(false)
 
-        val startTime = Instant.now().toEpochMilli()
-        onLiveOutput("Starting gamdl import for ${urls.size} url(s)...")
+        val tracksPath = pluginStorage.tracksPath?.let { Path(it) }
+            ?: return ProcessExecutionResult(-1, "", "No tracks path is configured for gamdl")
+        val staging = tracksPath.resolve(".gamdl-atmos-${UUID.randomUUID()}")
 
-        val result = executeImporter(importCommand + urls, aliveCheck, workingDirectory) {
+        return try {
+            val mainFiles = mutableListOf<Path>()
+            val (alacResult, atmosResult) = processLock.withLock {
+                appleAuthFile.absoluteFile.parentFile?.mkdirs()
+                val startTime = Instant.now().toEpochMilli()
+
+                onLiveOutput("Starting gamdl ALAC pass for ${urls.size} url(s)...")
+                val alac = runPass(CODEC_ALAC, tracksPath, urls, aliveCheck, onLiveOutput)
+                val alacFiles = tracksPath.getModifiedSince(startTime)
+                    .filter { it.extension == ALAC_EXTENSION && !it.isAtmosVariant && !it.startsWith(staging) && it.exists() }
+
+                onLiveOutput("Starting gamdl Dolby Atmos pass for ${urls.size} url(s)...")
+                val atmos = runPass(CODEC_ATMOS, staging, urls, aliveCheck, onLiveOutput)
+                val atmosFiles = staging.takeIf { it.exists() }?.toFile()?.walkTopDown()
+                    ?.map { it.toPath() }
+                    ?.filter { it.isRegularFile() && it.extension == ALAC_EXTENSION }
+                    ?.toList().orEmpty()
+
+                mainFiles += postProcess(tracksPath, staging, alacFiles, atmosFiles, onLiveOutput)
+                alac to atmos
+            }
+
+            val missing = requestedSongIds(urls) - mainFiles.map { it.nameWithoutExtension }.toSet()
+            missing.forEach { onLiveOutput("No ALAC or Dolby Atmos stream was downloaded for $it") }
+
+            onLiveOutput("Queueing ${mainFiles.size} song(s) for indexing...")
+            indexer.queue(
+                songPaths = mainFiles.distinct(),
+                playlistPaths = emptyList(),
+                type = indexer.id,
+                userId = userId,
+                stdout = onLiveOutput,
+            ).await()
+
+            val failed = missing.isNotEmpty() || (mainFiles.isEmpty() && alacResult.exitCode != 0)
+            ProcessExecutionResult(
+                exitCode = if (failed) alacResult.exitCode.takeIf { it != 0 } ?: 1 else 0,
+                fullOutput = alacResult.fullOutput + atmosResult.fullOutput,
+                error = if (missing.isEmpty()) alacResult.error
+                else "No ALAC or Dolby Atmos stream for ${missing.joinToString()}",
+            )
+        } finally {
+            staging.toFile().deleteRecursively()
+        }
+    }
+
+    private suspend fun runPass(
+        codec: String,
+        outputDir: Path,
+        urls: List<String>,
+        aliveCheck: suspend () -> Boolean,
+        onLiveOutput: suspend (String) -> Unit
+    ): ProcessExecutionResult {
+        val command = importCommand + listOf("--song-codec", codec, "--output-dir", outputDir.absolutePathString()) + urls
+        return executeImporter(command, aliveCheck, workingDirectory) {
             if (!aliveCheck()) throw ClientCloseException()
             onLiveOutput(it)
         }
+    }
 
-        val tracksPath = pluginStorage.tracksPath
-        val losslessPaths = mutableListOf<Path>()
-        if (tracksPath != null) {
-            val newFiles = Path(tracksPath).getModifiedSince(startTime)
-            val m4aFiles = newFiles.filter { it.extension == "m4a" && it.exists() }
-            val target = audioConfig.losslessFormat
-            onLiveOutput("gamdl downloaded ${m4aFiles.size} file(s); transcoding to ${target.extension}...")
-            for (m4a in m4aFiles) {
-                transcodeToLossless(m4a, target, aliveCheck, onLiveOutput)?.let { losslessPaths.add(it) }
+    private suspend fun postProcess(
+        tracksPath: Path,
+        staging: Path,
+        alacFiles: List<Path>,
+        atmosFiles: List<Path>,
+        onLiveOutput: suspend (String) -> Unit
+    ): List<Path> {
+        val alacById = alacFiles.associateBy { it.nameWithoutExtension }
+        val atmosById = atmosFiles.associateBy { it.nameWithoutExtension }
+        return (alacById.keys + atmosById.keys).mapNotNull { id ->
+            val alac = alacById[id]
+            val atmos = atmosById[id]
+            when {
+                alac != null -> finishAlac(alac, onLiveOutput)?.also { main ->
+                    atmos?.let {
+                        it.moveTo(main.atmosSibling, overwrite = true)
+                        onLiveOutput("Dolby Atmos: ${main.atmosSibling.name} next to ${main.name}")
+                    }
+                }
+
+                atmos != null -> {
+                    val target = tracksPath.resolve(staging.relativize(atmos))
+                    target.parent.createDirectories()
+                    atmos.moveTo(target, overwrite = true)
+                    atmosProcessor.process(target, onLiveOutput)
+                }
+
+                else -> null
             }
         }
-
-        onLiveOutput("Queueing ${losslessPaths.size} song(s) for indexing...")
-        indexer.queue(
-            songPaths = losslessPaths.distinct(),
-            playlistPaths = emptyList(),
-            type = indexer.id,
-            userId = userId,
-            stdout = onLiveOutput,
-        ).await()
-
-        return result
     }
 
-    internal fun losslessFfmpegArgs(target: LosslessFormat): List<String> = when (target) {
-        LosslessFormat.FLAC -> listOf("-map", "0:a", "-map", "0:v?", "-c:a", "flac", "-c:v", "copy")
-        LosslessFormat.WAV -> listOf("-map", "0:a", "-vn", "-c:a", "pcm_s16le", "-f", "wav")
-        LosslessFormat.AIFF -> listOf("-map", "0:a", "-vn", "-c:a", "pcm_s16be", "-f", "aiff")
-        LosslessFormat.ALAC -> listOf("-map", "0:a", "-map", "0:v?", "-c:a", "alac", "-c:v", "copy", "-f", "ipod")
-    }
-
-    private suspend fun transcodeToLossless(
-        m4a: Path,
-        target: LosslessFormat,
-        aliveCheck: suspend () -> Boolean,
-        onLiveOutput: suspend (String) -> Unit
-    ): Path? {
-        if (!ffmpeg.installed) {
-            onLiveOutput("ffmpeg not found on PATH; cannot transcode ${m4a.absolutePathString()}")
-            return null
-        }
-        if (m4a.losslessFormat == target) return m4a
-        val output = m4a.resolveSibling(m4a.nameWithoutExtension + "." + target.extension)
-        val staging = if (output == m4a) m4a.resolveSibling(m4a.nameWithoutExtension + ".converting." + target.extension) else output
-        val args = listOf("-y", "-i", m4a.absolutePathString()) +
-            losslessFfmpegArgs(target) +
-            listOf("-map_metadata", "0", staging.absolutePathString())
-        val res = ffmpeg.run(args, logger, aliveCheck, workingDirectory) { onLiveOutput(it) } ?: return null
-        return if (res.exitCode == 0 && staging.exists()) {
-            if (staging == output) runCatching { m4a.deleteIfExists() }
-            else staging.moveTo(output, overwrite = true)
+    private suspend fun finishAlac(alac: Path, onLiveOutput: suspend (String) -> Unit): Path? {
+        val target = audioConfig.losslessFormat
+        if (target == LosslessFormat.ALAC) return alac
+        val output = alac.resolveSibling(alac.nameWithoutExtension + "." + target.extension)
+        return try {
+            transcoder.convertLossless(alac.toFile(), output.toFile(), target)
+            alac.deleteIfExists()
             output
-        } else {
-            if (staging != output) runCatching { staging.deleteIfExists() }
-            onLiveOutput("Transcode failed for ${m4a.absolutePathString()} (exit ${res.exitCode}); keeping source.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Converting ${alac.absolutePathString()} to ${target.extension} failed", e)
+            onLiveOutput("Converting ${alac.name} to ${target.extension} failed, the song is not imported: ${e.message}")
+            output.deleteIfExists()
+            alac.deleteIfExists()
             null
         }
     }
+
+    private suspend fun requestedSongIds(urls: List<String>): Set<String> =
+        urls.mapNotNull { url -> parseUrl(url)?.takeIf { it.second == Type.SONG }?.first }.toSet()
 }
