@@ -123,7 +123,7 @@ class CustomAudioService(
         return try {
             val grabber = FFmpegFrameGrabber(file)
             grabber.start()
-            val format = LosslessFormat.fromFfmpegFormat(grabber.format)
+            val format = LosslessFormat.fromFfmpegFormat(grabber.format, grabber.audioCodec)
             grabber.stop()
             grabber.release()
             format

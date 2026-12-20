@@ -329,9 +329,10 @@ class Transcoder(private val storageService: StorageService) {
                 recorder.videoCodec = avcodec.AV_CODEC_ID_NONE
                 recorder.format = target.ffmpegFormat
                 recorder.audioCodec = losslessCodec(target, bitDepth)
-                recorder.sampleFormat = if (bitDepth > 16) avutil.AV_SAMPLE_FMT_S32 else AV_SAMPLE_FMT_S16
+                recorder.sampleFormat = losslessSampleFormat(target, bitDepth)
                 recorder.sampleRate = grabber.sampleRate
                 recorder.frameRate = 1.0
+                if (target == LosslessFormat.ALAC) recorder.setOption("movflags", "+faststart")
                 inputMetadata.forEach { (key, value) -> recorder.setMetadata(key.lowercase(), value) }
                 recorder.start()
 
@@ -343,6 +344,12 @@ class Transcoder(private val storageService: StorageService) {
                 recorder.stop()
             } finally {
                 recorder.release()
+            }
+
+            try {
+                AudioTagCopier.copyTagsAndArtwork(input, workFile)
+            } catch (e: Exception) {
+                logger.warn("Copying tags from ${input.absolutePath} to the $target rendition failed: ${e.message}")
             }
 
             output.parentFile?.mkdirs()
@@ -472,6 +479,15 @@ class Transcoder(private val storageService: StorageService) {
                 LosslessFormat.FLAC -> avcodec.AV_CODEC_ID_FLAC
                 LosslessFormat.WAV -> if (highRes) avcodec.AV_CODEC_ID_PCM_S24LE else avcodec.AV_CODEC_ID_PCM_S16LE
                 LosslessFormat.AIFF -> if (highRes) avcodec.AV_CODEC_ID_PCM_S24BE else avcodec.AV_CODEC_ID_PCM_S16BE
+                LosslessFormat.ALAC -> avcodec.AV_CODEC_ID_ALAC
+            }
+        }
+
+        internal fun losslessSampleFormat(target: LosslessFormat, bitDepth: Int): Int {
+            val highRes = bitDepth > 16
+            return when (target) {
+                LosslessFormat.ALAC -> if (highRes) avutil.AV_SAMPLE_FMT_S32P else avutil.AV_SAMPLE_FMT_S16P
+                else -> if (highRes) avutil.AV_SAMPLE_FMT_S32 else AV_SAMPLE_FMT_S16
             }
         }
     }

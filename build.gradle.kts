@@ -183,7 +183,7 @@ tasks.register("generateEnvDocs") {
             ),
             "AUDIO_CUSTOM_PATH" to mapOf("desc" to "Path for custom uploaded audio.", "cat" to "Storage & Paths"),
             "AUDIO_LOSSLESS_FORMAT" to mapOf(
-                "desc" to "Lossless container for audio the server produces (custom uploads, downloader imports): FLAC, WAV or AIFF.",
+                "desc" to "Lossless container for audio the server produces (custom uploads, downloader imports): FLAC, WAV, AIFF or ALAC (Apple Lossless in an m4a file).",
                 "cat" to "Storage & Paths"
             ),
             "PODCASTS_LIBRARY_PATH" to mapOf(

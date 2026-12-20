@@ -3,6 +3,7 @@ package dev.dertyp.plugins
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
+import org.jaudiotagger.tag.TagTextField
 import org.jaudiotagger.tag.aiff.AiffTag
 import org.jaudiotagger.tag.flac.FlacTag
 import org.jaudiotagger.tag.id3.AbstractID3v2Tag
@@ -11,10 +12,21 @@ import org.jaudiotagger.tag.id3.ID3v24Tag
 import org.jaudiotagger.tag.id3.framebody.FrameBodyTXXX
 import org.jaudiotagger.tag.id3.framebody.FrameBodyWXXX
 import org.jaudiotagger.tag.images.StandardArtwork
+import org.jaudiotagger.tag.mp4.Mp4Tag
+import org.jaudiotagger.tag.mp4.field.Mp4TagReverseDnsField
 import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import org.jaudiotagger.tag.wav.WavTag
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
+
+private const val MP4_CUSTOM_ISSUER = "com.apple.iTunes"
+
+private fun mp4CustomId(key: String): String = "${Mp4TagReverseDnsField.IDENTIFIER}:$MP4_CUSTOM_ISSUER:$key"
+
+fun Tag.customField(key: String): String = when (this) {
+    is Mp4Tag -> (getFields(mp4CustomId(key)).firstOrNull() as? TagTextField)?.content.orEmpty()
+    else -> getFirst(key)
+}
 
 fun artistSplitter(input: String, delimiter: String = ";"): List<String> {
     return input.split(delimiter).map { it.replace("\\p{Cf}".toRegex(), "").trim() }.filter { it.length > 1 }
@@ -61,6 +73,7 @@ val AudioFile.originalUrl: String?
             is FlacTag -> t.vorbisCommentTag.getFirst("URL")
             is ID3v24Tag -> t.getCustomField("URL")
             is WavTag, is AiffTag -> t.id3v24Tag(create = false)?.getCustomField("URL")
+            is Mp4Tag -> t.customField("URL").ifEmpty { null }
             else -> null
         }
     }
@@ -108,6 +121,7 @@ fun AudioFile.setOriginalUrl(url: String) {
         is FlacTag -> t.vorbisCommentTag.setField("URL", url)
         is ID3v24Tag -> t.setCustomField("URL", url)
         is WavTag, is AiffTag -> t.id3v24Tag()?.setCustomField("URL", url)
+        is Mp4Tag -> t.setCustomField("URL", url)
     }
 }
 
@@ -127,7 +141,7 @@ val AudioFile.isExplicit: Boolean
         val explicitTags = listOf("ADVISORY", "ITUNESADVISORY", "EXPLICIT", "CONTENTRATING", "KEYWORDS")
 
         return explicitTags.any { key ->
-            val value = t.getFirst(key).lowercase()
+            val value = t.customField(key).lowercase()
             when (key) {
                 "ADVISORY", "ITUNESADVISORY", "EXPLICIT" -> (value == "1") || (value == "true")
                 "CONTENTRATING", "KEYWORDS" -> value.contains("explicit")
@@ -144,7 +158,7 @@ fun AudioFile.setExplicit(explicit: Boolean) {
         t.setCustomField("ITUNESADVISORY", "1")
         t.setCustomField("EXPLICIT", "1")
 
-        val keywords = t.getFirst("KEYWORDS")
+        val keywords = t.customField("KEYWORDS")
         if (!keywords.lowercase().contains("explicit")) {
             val newKeywords = if (keywords.isBlank()) "explicit" else "$keywords, explicit"
             t.setCustomField("KEYWORDS", newKeywords)
@@ -154,7 +168,7 @@ fun AudioFile.setExplicit(explicit: Boolean) {
         t.setCustomField("ITUNESADVISORY", "2")
         t.deleteCustomField("EXPLICIT")
 
-        val keywords = t.getFirst("KEYWORDS")
+        val keywords = t.customField("KEYWORDS")
         if (keywords.lowercase().contains("explicit")) {
             val newKeywords = keywords.split(",")
                 .map { it.trim() }
@@ -177,6 +191,7 @@ fun Tag.setCustomField(key: String, value: String) {
         }
 
         is WavTag, is AiffTag -> id3v24Tag()?.setCustomField(key, value)
+        is Mp4Tag -> setField(Mp4TagReverseDnsField(mp4CustomId(key), MP4_CUSTOM_ISSUER, key, value))
     }
 }
 
@@ -197,6 +212,7 @@ fun Tag.deleteCustomField(key: String) {
         }
 
         is WavTag, is AiffTag -> id3v24Tag(create = false)?.deleteCustomField(key)
+        is Mp4Tag -> deleteField(mp4CustomId(key))
     }
 }
 

@@ -2,6 +2,8 @@ package dev.dertyp.services
 
 import dev.dertyp.DbDialect
 import dev.dertyp.TestDatabase
+import dev.dertyp.audio.LosslessFixture
+import dev.dertyp.audio.LosslessFormat
 import dev.dertyp.audio.TranscodedSongRepository
 import dev.dertyp.audio.Transcoder
 import dev.dertyp.core.ClientFeature
@@ -170,6 +172,27 @@ class SongServiceDownloadSizesTest {
             result
         )
         assertEquals(emptyList<SongDownloadSize>(), songService.getDownloadSizes(emptyList(), 128))
+        verifyNoTranscoding()
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `source quality hides alac for clients without alac support`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val wavSource = LosslessFixture.pcmWav(tempDir.resolve("alac-source.wav"), 16)
+        val alacFile = tempDir.resolve("s.m4a").toFile()
+        Transcoder(mockk(relaxed = true)).convertLossless(wavSource.toFile(), alacFile, LosslessFormat.ALAC)
+        val flac = insertSongAt(writeFile("s.flac", 3000).absolutePath)
+        val alac = insertSongAt(alacFile.absolutePath)
+
+        assertEquals(
+            listOf(SongDownloadSize(flac, 3000)),
+            songService.getDownloadSizes(listOf(flac, alac), 0, client = wavClient)
+        )
+        assertEquals(
+            listOf(SongDownloadSize(flac, 3000), SongDownloadSize(alac, alacFile.length())),
+            songService.getDownloadSizes(listOf(flac, alac), 0, client = ClientInfo(ClientFeature.LOSSLESS_ALAC.minApiVersion))
+        )
         verifyNoTranscoding()
     }
 }

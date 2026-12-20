@@ -11,6 +11,7 @@ import io.ktor.server.application.ApplicationEnvironment
 import io.ktor.server.config.MapApplicationConfig
 import io.mockk.*
 import kotlinx.coroutines.runBlocking
+import org.bytedeco.ffmpeg.global.avutil
 import org.bytedeco.javacv.FFmpegFrameGrabber
 import org.bytedeco.javacv.FFmpegFrameRecorder
 import org.bytedeco.javacv.Frame
@@ -330,13 +331,14 @@ class AudioUtilsTest {
 
             assertTrue(output.length() > 0)
             val grabber = FFmpegFrameGrabber(output.absolutePath).apply { start() }
-            assertEquals(target.ffmpegFormat, grabber.format)
+            assertEquals(target, LosslessFormat.fromFfmpegFormat(grabber.format, grabber.audioCodec))
             assertEquals(44100, grabber.sampleRate)
             assertEquals(2, grabber.audioChannels)
             val expectedCodec = when (target) {
                 LosslessFormat.FLAC -> org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_FLAC
                 LosslessFormat.WAV -> org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_PCM_S16LE
                 LosslessFormat.AIFF -> org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_PCM_S16BE
+                LosslessFormat.ALAC -> org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_ALAC
             }
             assertEquals(expectedCodec, grabber.audioCodec)
             grabber.stop()
@@ -404,6 +406,22 @@ class AudioUtilsTest {
             org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_FLAC,
             Transcoder.losslessCodec(LosslessFormat.FLAC, 24)
         )
+        assertEquals(
+            org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_ALAC,
+            Transcoder.losslessCodec(LosslessFormat.ALAC, 16)
+        )
+        assertEquals(
+            org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_ALAC,
+            Transcoder.losslessCodec(LosslessFormat.ALAC, 24)
+        )
+    }
+
+    @Test
+    fun `losslessSampleFormat uses planar formats for alac`() {
+        assertEquals(avutil.AV_SAMPLE_FMT_S16P, Transcoder.losslessSampleFormat(LosslessFormat.ALAC, 16))
+        assertEquals(avutil.AV_SAMPLE_FMT_S32P, Transcoder.losslessSampleFormat(LosslessFormat.ALAC, 24))
+        assertEquals(avutil.AV_SAMPLE_FMT_S16, Transcoder.losslessSampleFormat(LosslessFormat.FLAC, 16))
+        assertEquals(avutil.AV_SAMPLE_FMT_S32, Transcoder.losslessSampleFormat(LosslessFormat.WAV, 24))
     }
 
     @Test

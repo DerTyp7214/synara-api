@@ -15,6 +15,7 @@ import io.mockk.mockkConstructor
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import org.bytedeco.ffmpeg.global.avcodec
 import org.bytedeco.javacv.FFmpegFrameGrabber
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.api.io.TempDir
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -129,5 +131,43 @@ class CustomAudioServiceTest {
 
         assertNotNull(uuid)
         assertEquals("fake wav data", File(customPath, "$uuid.wav").readText())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `uploadCustomAudio copies alac m4a and converts aac m4a when ALAC is configured`(
+        copied: Boolean
+    ): Unit = runBlocking {
+        val audioCodec = if (copied) avcodec.AV_CODEC_ID_ALAC else avcodec.AV_CODEC_ID_AAC
+        val indexer = mockk<Indexer>(relaxed = true)
+        val storageService = mockk<StorageService>()
+        val customPath = File(tempDir.toFile(), "custom").apply { mkdirs() }
+        every { storageService.customAudioPath } returns customPath.absolutePath
+        justRun { storageService.invalidate(any()) }
+
+        mockkConstructor(FFmpegFrameGrabber::class)
+        every { anyConstructed<FFmpegFrameGrabber>().start() } just Runs
+        every { anyConstructed<FFmpegFrameGrabber>().format } returns "mov,mp4,m4a,3gp,3g2,mj2"
+        every { anyConstructed<FFmpegFrameGrabber>().audioCodec } returns audioCodec
+        every { anyConstructed<FFmpegFrameGrabber>().stop() } just Runs
+        every { anyConstructed<FFmpegFrameGrabber>().release() } just Runs
+
+        val transcoder = mockk<Transcoder>()
+        coEvery { transcoder.convertLossless(any(), any(), LosslessFormat.ALAC) } answers {
+            secondArg<File>().writeText("converted data")
+        }
+        startKoin { modules(module { single { transcoder } }) }
+
+        val deferred = CompletableDeferred<Unit>()
+        deferred.complete(Unit)
+        coEvery { indexer.queue(any(), any(), any(), any(), any()) } returns deferred
+
+        val service = CustomAudioService(indexer, storageService, AudioConfig(losslessFormat = LosslessFormat.ALAC))
+        val uuid = service.uploadCustomAudio("m4a data".toByteArray(), "test.m4a", null)
+
+        assertNotNull(uuid)
+        val targetFile = File(customPath, "$uuid.m4a")
+        assertEquals(if (copied) "m4a data" else "converted data", targetFile.readText())
+        coVerify(exactly = if (copied) 0 else 1) { transcoder.convertLossless(any(), targetFile, LosslessFormat.ALAC) }
     }
 }

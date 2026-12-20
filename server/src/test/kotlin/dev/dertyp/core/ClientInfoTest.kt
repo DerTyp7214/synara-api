@@ -37,6 +37,13 @@ class ClientInfoTest {
     }
 
     @Test
+    fun `alac streaming requires api version 13`() {
+        assertFalse(ClientInfo.LEGACY.supports(ClientFeature.LOSSLESS_ALAC))
+        assertFalse(ClientInfo(12).supports(ClientFeature.LOSSLESS_ALAC))
+        assertTrue(ClientInfo(13).supports(ClientFeature.LOSSLESS_ALAC))
+    }
+
+    @Test
     fun `dolby atmos requires api version 3`() {
         assertFalse(ClientInfo.LEGACY.supports(ClientFeature.DOLBY_ATMOS))
         assertFalse(ClientInfo(2).supports(ClientFeature.DOLBY_ATMOS))
