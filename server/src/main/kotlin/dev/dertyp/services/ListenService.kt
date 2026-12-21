@@ -9,6 +9,8 @@ import dev.dertyp.data.ListenGroupSource
 import dev.dertyp.data.ListenedAlbum
 import dev.dertyp.data.ListenedArtist
 import dev.dertyp.data.ListenedSong
+import dev.dertyp.data.PaginatedResponse
+import dev.dertyp.data.UnmatchedListenGroup
 import dev.dertyp.db.*
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.plugins.HookBus
@@ -44,6 +46,7 @@ data class IncomingListen(
 class ListenService : Service() {
     companion object {
         const val SUPER_LIKE_SEED_BONUS = 2f
+        private const val MAX_UNMATCHED_PAGE_SIZE = 500
     }
 
     private val hooks by inject<HookBus>()
@@ -314,6 +317,74 @@ class ListenService : Service() {
             it[createdAt] = System.currentTimeMillis()
         }
         return oldSongIds
+    }
+
+    suspend fun unmatchedGroups(
+        userId: PlatformUUID,
+        page: Int,
+        pageSize: Int,
+    ): PaginatedResponse<UnmatchedListenGroup> {
+        val pageIndex = page.coerceAtLeast(0)
+        val size = pageSize.coerceIn(1, MAX_UNMATCHED_PAGE_SIZE)
+        val offset = pageIndex.toLong() * size
+
+        val rows = dbQuery {
+            ListenTable
+                .select(
+                    ListenTable.recordingMbid,
+                    ListenTable.recordingMsid,
+                    ListenTable.trackName,
+                    ListenTable.artistName,
+                    ListenTable.releaseName,
+                    ListenTable.listenedAt,
+                    ListenTable.msPlayed,
+                )
+                .where { listenOwnerPredicate(userId, ListenScope.OWN) }
+                .andWhere { ListenTable.songId.isNull() }
+                .orderBy(ListenTable.listenedAt to SortOrder.DESC, ListenTable.id to SortOrder.ASC)
+                .toList()
+        }
+
+        val groups = rows
+            .groupBy { row ->
+                val mbid = row[ListenTable.recordingMbid]
+                val msid = row[ListenTable.recordingMsid]
+                when {
+                    mbid != null -> "mbid:$mbid"
+                    msid != null -> "msid:$msid"
+                    else -> listOf(row[ListenTable.trackName], row[ListenTable.artistName])
+                        .joinToString("\u0000", prefix = "name:") { it.orEmpty().trim().lowercase() }
+                }
+            }
+            .map { (key, groupRows) ->
+                val newest = groupRows.first()
+                key to UnmatchedListenGroup(
+                    recordingMbid = newest[ListenTable.recordingMbid],
+                    recordingMsid = groupRows.firstNotNullOfOrNull { it[ListenTable.recordingMsid] },
+                    trackName = newest[ListenTable.trackName],
+                    artistName = newest[ListenTable.artistName],
+                    releaseName = newest[ListenTable.releaseName],
+                    listenCount = groupRows.size.toLong(),
+                    listenedMs = groupRows.sumOf { ListenTable.playedMs(it[ListenTable.msPlayed], null) },
+                    lastListenedAt = newest[ListenTable.listenedAt],
+                )
+            }
+            .sortedWith(
+                compareByDescending<Pair<String, UnmatchedListenGroup>> { it.second.listenCount }
+                    .thenByDescending { it.second.lastListenedAt }
+                    .thenBy { it.first }
+            )
+
+        return PaginatedResponse(
+            data = groups
+                .drop(offset.coerceAtMost(groups.size.toLong()).toInt())
+                .take(size)
+                .map { it.second },
+            page = pageIndex,
+            total = groups.size,
+            pageSize = size,
+            hasNextPage = offset + size < groups.size,
+        )
     }
 
     suspend fun linkedGroups(userId: PlatformUUID, songId: PlatformUUID): List<LinkedListenGroup> =

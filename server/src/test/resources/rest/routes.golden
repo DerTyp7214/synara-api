@@ -186,6 +186,7 @@ GET /listeningStats/linkedListenGroups/{songId} IListeningStatsService.getLinked
 GET /listeningStats/stats IListeningStatsService.getStats [q:range q:timezone q:topLimit q:topOrder?] JSON
 GET /listeningStats/statsForPeriod IListeningStatsService.getStatsForPeriod [q:period q:timezone q:topLimit q:topOrder?] JSON
 GET /listeningStats/topSongs IListeningStatsService.getTopSongs [q:range q:timezone q:limit q:order?] JSON
+GET /listeningStats/unmatchedListenGroups IListeningStatsService.getUnmatchedListenGroups [q:page q:pageSize] JSON
 POST /listeningStats/linkUnmatchedTrack IListeningStatsService.linkUnmatchedTrack [b:request] JSON
 POST /listeningStats/relinkSong/{fromSongId} IListeningStatsService.relinkSong [p:fromSongId q:toSongId b:groups?] JSON
 GET /lyrics/syncedLyrics/{songId} ILyricsService.getSyncedLyrics [p:songId] JSON

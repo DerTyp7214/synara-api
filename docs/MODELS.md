@@ -252,6 +252,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [Cron](#devdertypdatatriggerdefinitioncron)
 - [Interval](#devdertypdatatriggerdefinitioninterval)
 - [Manual](#devdertypdatatriggerdefinitionmanual)
+- [UnmatchedListenGroup](#devdertypdataunmatchedlistengroup)
 - [User](#devdertypdatauser)
 - [UserCapability](#devdertypdatausercapability)
 - [UserInfo](#devdertypdatauserinfo)
@@ -3090,6 +3091,20 @@ A trigger that only executes when manually requested.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
+
+### UnmatchedListenGroup <a name="devdertypdataunmatchedlistengroup"></a>
+A group of the user's listens of one track that is not linked to a library song. Listens are grouped by recording MBID, by recording MSID when there is no MBID, or by track and artist name when there is neither.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `recordingMbid` | `PlatformUUID`? | The MusicBrainz recording MBID of the group, or null. When recordingMbid and recordingMsid are both null the group cannot be linked. |
+| `recordingMsid` | `PlatformUUID`? | The ListenBrainz recording MSID of the group, or null. For a group with a recording MBID this is the MSID of the most recent listen that has one. |
+| `trackName` | `String`? | The track name of the most recent listen in the group, or null if unknown. |
+| `artistName` | `String`? | The artist name of the most recent listen in the group, or null if unknown. |
+| `releaseName` | `String`? | The release name of the most recent listen in the group, or null if unknown. |
+| `listenCount` | `Long` | Number of listens in the group, including short plays. |
+| `listenedMs` | `Long` | Total milliseconds listened across the group. Listens without a known played duration add 0. |
+| `lastListenedAt` | `Long` | Time of the most recent listen in the group (epoch milliseconds). |
 
 ### User <a name="devdertypdatauser"></a>
 Contains core identity and profile data for a Synara user.

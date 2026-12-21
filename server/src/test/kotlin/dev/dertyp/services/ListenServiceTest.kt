@@ -6,6 +6,7 @@ import dev.dertyp.core.ChangeNotifier
 import dev.dertyp.data.ChangeTopic
 import dev.dertyp.data.ListenGroupSource
 import dev.dertyp.data.LinkedListenGroupKey
+import dev.dertyp.data.UnmatchedListenGroup
 import dev.dertyp.data.UserSong
 import dev.dertyp.db.*
 import dev.dertyp.plugins.HookBus
@@ -207,12 +208,18 @@ class ListenServiceTest : KoinTest {
         recordingMbid: UUID? = null,
         recordingMsid: UUID? = null,
         trackName: String? = null,
+        artistName: String? = null,
+        releaseName: String? = null,
+        msPlayed: Long? = null,
     ) {
         ListenTable.insert {
             it[listenBrainzUserId] = lbUserId
             it[ListenTable.recordingMbid] = recordingMbid
             it[ListenTable.recordingMsid] = recordingMsid
             it[ListenTable.trackName] = trackName
+            it[ListenTable.artistName] = artistName
+            it[ListenTable.releaseName] = releaseName
+            it[ListenTable.msPlayed] = msPlayed
             it[listenedAt] = at
             it[listenSource] = ListenSource.LISTENBRAINZ
         }
@@ -1363,5 +1370,165 @@ class ListenServiceTest : KoinTest {
         service.ingestLocal(partner, song, 600, 250)
         verify(exactly = 2) { changeNotifier.notify(user, ChangeTopic.LISTENS) }
         verify(exactly = 2) { changeNotifier.notify(partner, ChangeTopic.LISTENS) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `unmatchedGroups groups by MBID, then MSID, then track and artist name`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val mbid = UUID.randomUUID()
+        val olderMsid = UUID.randomUUID()
+        val newerMsid = UUID.randomUUID()
+        val msid = UUID.randomUUID()
+        val user = transaction(database) {
+            val u = insertUser()
+            val lb = insertLbUser()
+            linkListenBrainzUser(u, lb)
+            insertUnmatchedLb(lb, 100, mbid, olderMsid, "Old", "Old Artist", "Old Release", msPlayed = 1_000)
+            insertUnmatchedLb(lb, 300, mbid, null, "New", "New Artist", "New Release", msPlayed = 5)
+            insertUnmatchedLb(lb, 200, mbid, newerMsid, "Middle", "Middle Artist", "Middle Release")
+            insertUnmatchedLb(lb, 210, mbid, null, "Middle")
+            insertUnmatchedLb(lb, 400, recordingMsid = msid, trackName = "By msid")
+            insertUnmatchedLb(lb, 410, recordingMsid = msid, trackName = "By msid, renamed", msPlayed = 70)
+            insertUnmatchedLb(lb, 420, recordingMsid = msid, trackName = "By msid, renamed")
+            insertUnmatchedLb(lb, 500, trackName = " Named ", artistName = "Artist")
+            insertUnmatchedLb(lb, 510, trackName = "NAMED", artistName = "artist ")
+            insertUnmatchedLb(lb, 520, trackName = "Named", artistName = "Other Artist")
+            u
+        }
+
+        val result = service.unmatchedGroups(user, 0, 50)
+
+        assertEquals(
+            listOf(
+                UnmatchedListenGroup(mbid, newerMsid, "New", "New Artist", "New Release", 4, 1_005, 300),
+                UnmatchedListenGroup(null, msid, "By msid, renamed", null, null, 3, 70, 420),
+                UnmatchedListenGroup(null, null, "NAMED", "artist ", null, 2, 0, 510),
+                UnmatchedListenGroup(null, null, "Named", "Other Artist", null, 1, 0, 520),
+            ),
+            result.data,
+        )
+        assertEquals(4, result.total)
+        assertFalse(result.hasNextPage)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `unmatchedGroups holds only the user's own listens without a song`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val matched = UUID.randomUUID()
+        val shared = UUID.randomUUID()
+        val foreign = UUID.randomUUID()
+        val local = UUID.randomUUID()
+        val user = transaction(database) {
+            val u = insertUser()
+            val lb = insertLbUser()
+            linkListenBrainzUser(u, lb)
+            val partner = insertUser()
+            val partnerAccount = insertLbUser()
+            linkListenBrainzUser(partner, partnerAccount)
+            linkListenShare(u, partner)
+            val song = insertSong(insertAlbum())
+            insertLb(lb, song, 100, recordingMbid = matched)
+            insertLocal(u, song, 110, recordingMbid = matched)
+            insertUnmatchedLb(lb, 200, recordingMbid = shared)
+            insertUnmatchedLb(partnerAccount, 210, recordingMbid = shared)
+            insertUnmatchedLb(partnerAccount, 220, recordingMbid = foreign)
+            ListenTable.insert {
+                it[ListenTable.userId] = u
+                it[recordingMbid] = local
+                it[trackName] = "Deleted song"
+                it[msPlayed] = 1_234
+                it[listenedAt] = 300
+                it[listenSource] = ListenSource.LOCAL
+            }
+            u
+        }
+
+        val result = service.unmatchedGroups(user, 0, 50)
+
+        assertEquals(
+            listOf(
+                UnmatchedListenGroup(local, null, "Deleted song", null, null, 1, 1_234, 300),
+                UnmatchedListenGroup(shared, null, null, null, null, 1, 0, 200),
+            ),
+            result.data,
+        )
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `unmatchedGroups orders by count, recency and key and cuts pages`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val first = UUID(0, 1)
+        val second = UUID(0, 2)
+        val newer = UUID(0, 3)
+        val frequent = UUID(0, 4)
+        val oldest = UUID(0, 5)
+        val user = transaction(database) {
+            val u = insertUser()
+            val lb = insertLbUser()
+            linkListenBrainzUser(u, lb)
+            insertUnmatchedLb(lb, 10, recordingMbid = frequent)
+            insertUnmatchedLb(lb, 20, recordingMbid = frequent)
+            insertUnmatchedLb(lb, 5, recordingMbid = oldest)
+            ListenTable.insert {
+                it[ListenTable.userId] = u
+                it[recordingMbid] = second
+                it[listenedAt] = 100
+                it[listenSource] = ListenSource.LOCAL
+            }
+            insertUnmatchedLb(lb, 100, recordingMbid = first)
+            insertUnmatchedLb(lb, 200, recordingMbid = newer)
+            u
+        }
+
+        val pages = (0..3).map { service.unmatchedGroups(user, it, 2) }
+
+        assertEquals(
+            listOf(listOf(frequent, newer), listOf(first, second), listOf(oldest), emptyList()),
+            pages.map { page -> page.data.map { it.recordingMbid } },
+        )
+        assertEquals(listOf(true, true, false, false), pages.map { it.hasNextPage })
+        assertEquals(listOf(0, 1, 2, 3), pages.map { it.page })
+        assertTrue(pages.all { it.total == 5 && it.pageSize == 2 })
+
+        val clampedLow = service.unmatchedGroups(user, -1, 0)
+        assertEquals(listOf(frequent), clampedLow.data.map { it.recordingMbid })
+        assertEquals(0, clampedLow.page)
+        assertEquals(1, clampedLow.pageSize)
+
+        val beyond = service.unmatchedGroups(user, Int.MAX_VALUE, Int.MAX_VALUE)
+        assertTrue(beyond.data.isEmpty())
+        assertEquals(500, beyond.pageSize)
+        assertEquals(5, beyond.total)
+        assertFalse(beyond.hasNextPage)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a group from unmatchedGroups disappears once it is linked`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val mbid = UUID.randomUUID()
+        val msid = UUID.randomUUID()
+        val (user, song) = transaction(database) {
+            val u = insertUser()
+            val lb = insertLbUser()
+            linkListenBrainzUser(u, lb)
+            insertUnmatchedLb(lb, 100, recordingMbid = mbid, recordingMsid = UUID.randomUUID())
+            insertUnmatchedLb(lb, 200, recordingMbid = mbid)
+            insertUnmatchedLb(lb, 300, recordingMsid = msid)
+            u to insertSong(insertAlbum())
+        }
+
+        val (byMbid, byMsid) = service.unmatchedGroups(user, 0, 50).data
+        assertEquals(mbid, byMbid.recordingMbid)
+        assertEquals(msid, byMsid.recordingMsid)
+
+        assertEquals(2, service.linkUnmatched(user, song, byMbid.recordingMsid, byMbid.recordingMbid).linkedListens)
+        assertEquals(listOf(byMsid), service.unmatchedGroups(user, 0, 50).data)
+
+        assertEquals(1, service.linkUnmatched(user, song, byMsid.recordingMsid, byMsid.recordingMbid).linkedListens)
+        assertEquals(0, service.unmatchedGroups(user, 0, 50).total)
     }
 }

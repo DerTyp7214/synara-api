@@ -28,6 +28,13 @@ class ListeningStatsService : Service() {
         return submitLink(userId, request.songId, link)
     }
 
+    suspend fun unmatchedGroups(
+        userId: PlatformUUID,
+        page: Int,
+        pageSize: Int,
+    ): PaginatedResponse<UnmatchedListenGroup> =
+        listenService.unmatchedGroups(userId, page, pageSize)
+
     suspend fun linkedGroups(userId: PlatformUUID, songId: PlatformUUID): List<LinkedListenGroup> =
         listenService.linkedGroups(userId, songId)
 
@@ -947,6 +954,9 @@ class RpcListeningStatsService(
 
     override suspend fun linkUnmatchedTrack(request: LinkUnmatchedTrackRequest): LinkUnmatchedTrackResult =
         service.linkUnmatched(user.id, request)
+
+    override suspend fun getUnmatchedListenGroups(page: Int, pageSize: Int): PaginatedResponse<UnmatchedListenGroup> =
+        service.unmatchedGroups(user.id, page, pageSize)
 
     override suspend fun getLinkedListenGroups(songId: PlatformUUID): List<LinkedListenGroup> =
         service.linkedGroups(user.id, songId)
