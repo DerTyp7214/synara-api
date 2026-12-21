@@ -9,6 +9,7 @@ import dev.dertyp.data.CollectionSearchResults
 import dev.dertyp.data.CollectionSongMatch
 import dev.dertyp.data.ListenedAlbum
 import dev.dertyp.data.ListenedSong
+import dev.dertyp.data.ListeningStats
 import dev.dertyp.data.NowPlaying
 import dev.dertyp.data.PaginatedResponse
 import dev.dertyp.data.PlaybackState
@@ -17,6 +18,7 @@ import dev.dertyp.data.RadioChannelSearchResults
 import dev.dertyp.data.RadioChannelSongMatch
 import dev.dertyp.data.RecentListens
 import dev.dertyp.data.Song
+import dev.dertyp.data.TopSongEntry
 import dev.dertyp.data.User
 import dev.dertyp.data.UserSong
 import dev.dertyp.services.BackupResult
@@ -127,6 +129,10 @@ open class ResponseShaper(
             is ArtistTopSong -> value.copy(song = userSong(value.song))
             is AppleChart -> value.copy(entries = value.entries.map { shape(it) as AppleChartEntry })
             is AppleChartEntry -> value.copy(song = value.song?.let(::userSong), album = value.album?.let(::shapeAlbum))
+            is ListeningStats -> value.copy(
+                topSongs = shapeTopSongs(value.topSongs),
+                discoveries = value.discoveries.copy(songs = shapeTopSongs(value.discoveries.songs)),
+            )
             else -> value
         }
 
@@ -145,6 +151,9 @@ open class ResponseShaper(
 
     protected open fun shapeRecentReleases(releases: List<RecentRelease>): List<RecentRelease> =
         activeRules.fold(releases) { shaped, rule -> rule.shapeRecentReleases(shaped) }
+
+    protected open fun shapeTopSongs(entries: List<TopSongEntry>): List<TopSongEntry> =
+        activeRules.fold(entries) { shaped, rule -> rule.shapeTopSongs(shaped) }
 
     protected open fun shapeAlbums(albums: List<Album>): List<Album> =
         activeRules.fold(albums) { shaped, rule -> rule.shapeAlbums(shaped) }

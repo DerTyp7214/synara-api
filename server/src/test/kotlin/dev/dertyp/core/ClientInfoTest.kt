@@ -155,6 +155,13 @@ class ClientInfoTest {
     }
 
     @Test
+    fun `listen song groups require api version 14`() {
+        assertFalse(ClientInfo.LEGACY.supports(ClientFeature.LISTEN_SONG_GROUPS))
+        assertFalse(ClientInfo(13).supports(ClientFeature.LISTEN_SONG_GROUPS))
+        assertTrue(ClientInfo(14).supports(ClientFeature.LISTEN_SONG_GROUPS))
+    }
+
+    @Test
     fun `wire formats are shared by clients with the same legacy rules and plain from api version 11`() {
         assertSame(jsonFor(ClientInfo.LEGACY), jsonFor(ClientInfo(7)))
         assertNotSame(jsonFor(ClientInfo(7)), jsonFor(ClientInfo(8)))

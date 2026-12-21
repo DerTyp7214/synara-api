@@ -10,7 +10,7 @@ Guides: [API_VERSIONING.md](API_VERSIONING.md) · [AUTHENTICATION.md](AUTHENTICA
 |---|---|
 | `ApiVersion.HEADER` | `X-Api-Version` |
 | `ApiVersion.LEGACY` | `1` |
-| `ApiVersion.CURRENT` | `13` |
+| `ApiVersion.CURRENT` | `14` |
 
 ## Features
 
@@ -29,6 +29,7 @@ Guides: [API_VERSIONING.md](API_VERSIONING.md) · [AUTHENTICATION.md](AUTHENTICA
 | 11 | `LYRICS_SERVICE` | `lyricsInfo` on [Song](MODELS.md#devdertypdatasong) and [UserSong](MODELS.md#devdertypdatausersong). The `lyrics` field is gone, lyrics are read through [ILyricsCandidateService](RPC_SERVICES.md#devdertypservicesilyricscandidateservice). | Songs carry `lyrics` with the stored plain or line-synced text and no `lyricsInfo`. | - |
 | 12 | `BACKUP_AS_TASK` | `createBackup` on [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) starts the backup as a background task and returns null once it has started. Progress and outcome appear in the scheduled task logs. | The call waits for that backup run to finish and returns its [BackupResult](MODELS.md#devdertypservicesbackupresult), or fails if the run fails. Cancelling the call leaves the backup running. | - |
 | 13 | `LOSSLESS_ALAC` | Streaming ALAC (Apple Lossless in an m4a file) source files as they are. | The server transcodes the file to FLAC before streaming it. | - |
+| 14 | `LISTEN_SONG_GROUPS` | `versions` on [TopSongEntry](MODELS.md#devdertypdatatopsongentry): library songs sharing an ISRC are ranked as one entry with summed counts, each song listed with its own counts. | Every song is its own entry with its own counts, in the place of the entry it was folded into, and `versions` is empty. | - |
 
 ## UI schema version
 

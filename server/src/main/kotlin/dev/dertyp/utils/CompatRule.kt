@@ -8,6 +8,7 @@ import dev.dertyp.data.Album
 import dev.dertyp.data.Song
 import dev.dertyp.data.TaskKeys
 import dev.dertyp.data.TaskStatus
+import dev.dertyp.data.TopSongEntry
 import dev.dertyp.data.User
 import dev.dertyp.data.UserSong
 import dev.dertyp.services.models.RecentRelease
@@ -51,6 +52,7 @@ interface CompatRule {
     suspend fun interceptCreateBackup(scope: CompatScope, start: suspend () -> Unit): BackupResult? = null
     fun shapeAlbums(albums: List<Album>): List<Album> = albums
     fun shapeRecentReleases(releases: List<RecentRelease>): List<RecentRelease> = releases
+    fun shapeTopSongs(entries: List<TopSongEntry>): List<TopSongEntry> = entries
     suspend fun prefetch(songIds: Set<UUID>) {}
 }
 
@@ -92,6 +94,13 @@ object AlbumVersionsCompat : CompatRule {
 
     override fun shapeAlbums(albums: List<Album>): List<Album> =
         albums.flatMap { album -> listOf(album.copy(versions = emptyList())) + album.versions.map { it.copy(versions = emptyList()) } }
+}
+
+object ListenSongGroupsCompat : CompatRule {
+    override val feature = ClientFeature.LISTEN_SONG_GROUPS
+
+    override fun shapeTopSongs(entries: List<TopSongEntry>): List<TopSongEntry> =
+        entries.flatMap { entry -> entry.versions.ifEmpty { listOf(entry) }.map { it.copy(versions = emptyList()) } }
 }
 
 object LegacyLyricsCompat : CompatRule, KoinComponent {
@@ -137,6 +146,7 @@ object CompatRules {
         AlbumVersionsCompat,
         LegacyLyricsCompat,
         BackupAsTaskCompat,
+        ListenSongGroupsCompat,
         UiSchemaCompat(),
     )
 }

@@ -93,6 +93,12 @@ enum class ClientFeature(val minApiVersion: Int, val maxApiVersion: Int? = null)
         fallback = "The server transcodes the file to FLAC before streaming it.",
     )
     LOSSLESS_ALAC(13),
+
+    @FeatureDoc(
+        introduces = "`versions` on @TopSongEntry: library songs sharing an ISRC are ranked as one entry with summed counts, each song listed with its own counts.",
+        fallback = "Every song is its own entry with its own counts, in the place of the entry it was folded into, and `versions` is empty.",
+    )
+    LISTEN_SONG_GROUPS(14),
 }
 
 data class ClientInfo(

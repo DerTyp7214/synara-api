@@ -3050,6 +3050,7 @@ A song ranked by listen count or time listened. Fallback entries for listens not
 | `recordingMsid` | `PlatformUUID`? | A representative ListenBrainz recording MSID of an unmatched entry, or null. When recordingMbid and recordingMsid are both null the entry cannot be linked. |
 | `listenedMs` | `Long` | Total milliseconds listened to this song in the range, including plays too short to count as a listen. |
 | `firstListenedAt` | `Long`? | Time of the first counted listen of this song (epoch milliseconds). Set in discovery lists, null elsewhere. |
+| `versions` | `List`<[TopSongEntry](#devdertypdatatopsongentry)> | The library songs folded into this entry because they share an ISRC, each with its own counts, ordered by the requested metric. The entry itself shows the first of them with the summed counts. Empty when the entry stands for a single song. |
 
 ### TranscodedVersion <a name="devdertypdatatranscodedversion"></a>
 Represents a transcoded version of a song.

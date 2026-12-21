@@ -5,6 +5,10 @@ import dev.dertyp.core.ClientInfo
 import dev.dertyp.core.wire.fixtures.LegacyLyricsFixture
 import dev.dertyp.data.Album
 import dev.dertyp.data.ApiVersion
+import dev.dertyp.data.Discoveries
+import dev.dertyp.data.ListenClock
+import dev.dertyp.data.ListeningStats
+import dev.dertyp.data.ListeningStreaks
 import dev.dertyp.data.ListenedSong
 import dev.dertyp.data.NowPlaying
 import dev.dertyp.data.PaginatedResponse
@@ -17,6 +21,7 @@ import dev.dertyp.data.RepeatMode
 import dev.dertyp.data.Song
 import dev.dertyp.data.TitleTag
 import dev.dertyp.data.TitleTagKind
+import dev.dertyp.data.TopSongEntry
 import dev.dertyp.data.UserSong
 import dev.dertyp.services.models.LyricsSyncLevel
 import dev.dertyp.services.models.RecentRelease
@@ -368,6 +373,79 @@ class ClientCompatTest {
     @Test
     fun `current clients keep the folded editions`() = runBlocking {
         assertEquals(foldedReleases, ResponseShaper(ClientInfo(ApiVersion.CURRENT)).shape(foldedReleases))
+    }
+
+    interface StatsApi {
+        suspend fun stats(): ListeningStats
+    }
+
+    private fun topSong(title: String, listenCount: Long, firstListenedAt: Long? = null) = TopSongEntry(
+        songId = UUID.randomUUID(),
+        title = title,
+        artistName = "Artist",
+        albumName = title,
+        coverId = null,
+        listenCount = listenCount,
+        listenedMs = listenCount * 1000,
+        firstListenedAt = firstListenedAt,
+    )
+
+    private fun songGroup(title: String, vararg members: TopSongEntry) = members.first().copy(
+        title = title,
+        listenCount = members.sumOf { it.listenCount },
+        listenedMs = members.sumOf { it.listenedMs },
+        firstListenedAt = members.mapNotNull { it.firstListenedAt }.minOrNull(),
+        versions = members.toList(),
+    )
+
+    private val single = topSong("Single", 3)
+    private val albumTrack = topSong("Album Track", 2)
+    private val solo = topSong("Solo", 4)
+    private val newSingle = topSong("New Single", 2, firstListenedAt = 200)
+    private val newAlbumTrack = topSong("New Album Track", 1, firstListenedAt = 100)
+    private val newSolo = topSong("New Solo", 1, firstListenedAt = 300)
+
+    private val groupedStats = ListeningStats(
+        range = null,
+        timezone = "UTC",
+        rangeStart = 0,
+        rangeEnd = 1000,
+        listenCount = 9,
+        comparison = null,
+        uniqueSongs = 2,
+        uniqueArtists = 1,
+        uniqueAlbums = 2,
+        topSongs = listOf(songGroup("Single", single, albumTrack), solo),
+        topArtists = emptyList(),
+        topAlbums = emptyList(),
+        listenClock = ListenClock(hourOfDay = emptyList(), dayOfWeek = emptyList()),
+        streaks = ListeningStreaks(currentStreakDays = 0, longestStreakDays = 0),
+        discoveries = Discoveries(
+            songs = listOf(songGroup("New Single", newSingle, newAlbumTrack), newSolo),
+            artists = emptyList(),
+            discoveredSongCount = 2,
+        ),
+    )
+
+    @Test
+    fun `clients below api version 14 get every song of an ISRC group as its own entry`(): Unit = runBlocking {
+        val api = object : StatsApi {
+            override suspend fun stats(): ListeningStats = groupedStats
+        }
+
+        val v13 = api.withClientCompat(StatsApi::class.java, ResponseShaper(ClientInfo(13))).stats()
+
+        assertEquals(listOf(single, albumTrack, solo), v13.topSongs)
+        assertEquals(listOf(newSingle, newAlbumTrack, newSolo), v13.discoveries.songs)
+        assertTrue((v13.topSongs + v13.discoveries.songs).all { it.versions.isEmpty() })
+        assertEquals(listOf(200L, 100L, 300L), v13.discoveries.songs.map { it.firstListenedAt })
+        assertEquals(groupedStats.copy(topSongs = v13.topSongs, discoveries = v13.discoveries), v13)
+    }
+
+    @Test
+    fun `clients at api version 14 keep ISRC groups`(): Unit = runBlocking {
+        assertEquals(groupedStats, ResponseShaper(ClientInfo(14)).shape(groupedStats))
+        assertEquals(groupedStats, ResponseShaper(ClientInfo(ApiVersion.CURRENT)).shape(groupedStats))
     }
 
     @Test

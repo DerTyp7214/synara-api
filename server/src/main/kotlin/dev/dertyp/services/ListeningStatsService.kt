@@ -75,20 +75,33 @@ class ListeningStatsService : Service() {
         nowMs: Long = System.currentTimeMillis(),
     ): List<UserSong> {
         val (zone, rangeStart, rangeEnd, previousStart) = rangeWindow(range, timezone, nowMs)
-        val pass = dbQuery { runPass(userId, rangeStart, rangeEnd, previousStart, zone) }
+        val (pass, isrcs) = dbQuery {
+            val pass = runPass(userId, rangeStart, rangeEnd, previousStart, zone)
+            val songIds = (pass.songCounts.keys + pass.songPlayed.keys).filterIsInstance<SongKey.Matched>()
+                .map { it.songId }.distinct()
+            pass to songIsrcs(songIds)
+        }
 
         val (metric, secondary) = when (order) {
             TopOrder.LISTENED_MS -> pass.songPlayed to pass.songCounts
             TopOrder.LISTEN_COUNT -> pass.songCounts to pass.songPlayed
         }
-        val rankedIds = metric.entries
-            .filter { (key, value) -> key is SongKey.Matched && value > 0 }
-            .map { (key, value) -> Triple((key as SongKey.Matched).songId, value, secondary[key] ?: 0L) }
-            .sortedWith(
-                compareByDescending<Triple<PlatformUUID, Long, Long>> { it.second }
-                    .thenByDescending { it.third }
-                    .thenBy { it.first.toString() }
-            )
+        val ranking = compareByDescending<Triple<PlatformUUID, Long, Long>> { it.second }
+            .thenByDescending { it.third }
+            .thenBy { it.first.toString() }
+        val rankedIds = metric.keys
+            .filterIsInstance<SongKey.Matched>()
+            .groupBy<SongKey.Matched, Any> { key -> isrcs[key.songId] ?: key.songId }
+            .values
+            .map { members ->
+                val head = members
+                    .map { Triple(it.songId, metric[it] ?: 0L, secondary[it] ?: 0L) }
+                    .sortedWith(ranking)
+                    .first()
+                Triple(head.first, members.sumOf { metric[it] ?: 0L }, members.sumOf { secondary[it] ?: 0L })
+            }
+            .filter { it.second > 0 }
+            .sortedWith(ranking)
             .map { it.first }
 
         val songs = ArrayList<UserSong>()
@@ -155,6 +168,26 @@ class ListeningStatsService : Service() {
             (key as? AlbumKey.Mbid)?.let { m -> library.albumIdByReleaseMbid[m.mbid]?.let { AlbumKey.Matched(it) } }
                 ?: key
 
+        val isrcMembers = HashMap<String, MutableList<PlatformUUID>>()
+        for (songId in allSongIds) {
+            library.songIsrcs[songId]?.let { isrcMembers.getOrPut(it) { mutableListOf() }.add(songId) }
+        }
+
+        fun canonSong(key: SongKey): SongKey =
+            (key as? SongKey.Matched)?.let { m ->
+                library.songIsrcs[m.songId]?.takeIf { (isrcMembers[it]?.size ?: 0) >= 2 }?.let { SongKey.Isrc(it) }
+            } ?: key
+
+        fun groupSongs(source: Map<SongKey, Long>, merge: (Long, Long) -> Long): LinkedHashMap<SongKey, Long> {
+            val grouped = LinkedHashMap<SongKey, Long>()
+            source.forEach { (key, value) -> grouped.merge(canonSong(key), value, merge) }
+            return grouped
+        }
+
+        val groupedCounts = groupSongs(pass.songCounts, Long::plus)
+        val groupedPlayed = groupSongs(pass.songPlayed, Long::plus)
+        val groupedFirstSeen = groupSongs(pass.songFirstSeen, ::minOf)
+
         fun artistTotals(unmatched: Map<ArtistKey, Long>, songs: Map<SongKey, Long>): LinkedHashMap<ArtistKey, Long> {
             val totals = LinkedHashMap<ArtistKey, Long>()
             unmatched.forEach { (key, value) -> totals.merge(canonArtist(key), value, Long::plus) }
@@ -202,7 +235,28 @@ class ListeningStatsService : Service() {
         val albumArtistDisplay = HashMap<AlbumKey, String>()
         pass.albumArtistDisplay.forEach { (key, name) -> albumArtistDisplay.putIfAbsent(canonAlbum(key), name) }
 
+        val (songMetric, songSecondary) = when (topOrder) {
+            TopOrder.LISTENED_MS -> pass.songPlayed to pass.songCounts
+            TopOrder.LISTEN_COUNT -> pass.songCounts to pass.songPlayed
+        }
+        val memberOrder = compareByDescending<SongKey.Matched> { songMetric[it] ?: 0L }
+            .thenByDescending { songSecondary[it] ?: 0L }
+            .thenBy { it.songId.toString() }
+
         fun songEntry(key: SongKey, count: Long): TopSongEntry = when (key) {
+            is SongKey.Isrc -> {
+                val members = isrcMembers[key.isrc].orEmpty()
+                    .map { SongKey.Matched(it) }
+                    .filter { it in pass.songCounts || it in pass.songPlayed }
+                    .sortedWith(memberOrder)
+                    .map { songEntry(it, pass.songCounts[it] ?: 0L) }
+                members.first().copy(
+                    listenCount = count,
+                    listenedMs = groupedPlayed[key] ?: 0L,
+                    versions = members.takeIf { it.size >= 2 }.orEmpty(),
+                )
+            }
+
             is SongKey.Matched -> {
                 val meta = library.songMeta[key.songId]
                 val album = meta?.let { library.albumNames[it.albumId] }
@@ -291,9 +345,9 @@ class ListeningStatsService : Service() {
                 .map { it.key to (counts[it.key] ?: 0L) }
         }
 
-        val discoveredSongKeys = pass.songFirstSeen.filterValues { it in rangeStart..<rangeEnd }.keys
+        val discoveredSongKeys = groupedFirstSeen.filterValues { it in rangeStart..<rangeEnd }.keys
         val discoveredArtistKeys = artistFirstSeen.filterValues { it in rangeStart..<rangeEnd }.keys
-        val discoverySongs = top(pass.songCounts, pass.songPlayed) { it in discoveredSongKeys }
+        val discoverySongs = top(groupedCounts, groupedPlayed) { it in discoveredSongKeys }
         val discoveryArtists = top(artistCounts, artistPlayed) { it in discoveredArtistKeys }
 
         val months = window.calendarYear?.let { year ->
@@ -354,10 +408,10 @@ class ListeningStatsService : Service() {
             listenCount = pass.listenCount,
             listenedMs = pass.listenedMs,
             comparison = comparison,
-            uniqueSongs = pass.songCounts.size,
+            uniqueSongs = groupedCounts.size,
             uniqueArtists = artistCounts.size,
             uniqueAlbums = albumCounts.size,
-            topSongs = top(pass.songCounts, pass.songPlayed).map { (key, count) -> songEntry(key, count) },
+            topSongs = top(groupedCounts, groupedPlayed).map { (key, count) -> songEntry(key, count) },
             topArtists = top(artistCounts, artistPlayed).map { (key, count) -> artistEntry(key, count) },
             topAlbums = top(albumCounts, albumPlayed).map { (key, count) -> albumEntry(key, count) },
             listenClock = ListenClock(
@@ -368,7 +422,14 @@ class ListeningStatsService : Service() {
             streaks = streaks(pass.daysWithListens, pass.daysWithListensInRange, today.toEpochDay()),
             discoveries = Discoveries(
                 songs = discoverySongs.map { (key, count) ->
-                    songEntry(key, count).copy(firstListenedAt = pass.songFirstSeen[key])
+                    songEntry(key, count).let { entry ->
+                        entry.copy(
+                            firstListenedAt = groupedFirstSeen[key],
+                            versions = entry.versions.map { member ->
+                                member.copy(firstListenedAt = member.songId?.let { pass.songFirstSeen[SongKey.Matched(it)] })
+                            },
+                        )
+                    }
                 },
                 artists = discoveryArtists.map { (key, count) ->
                     artistEntry(key, count).copy(firstListenedAt = artistFirstSeen[key])
@@ -585,6 +646,8 @@ class ListeningStatsService : Service() {
             coverByGroup[groupId]?.let { library.coverByReleaseMbid[releaseMbid] = it }
         }
 
+        library.songIsrcs.putAll(songIsrcs(allSongIds))
+
         allSongIds.chunked(CHUNK_SIZE).forEach { chunk ->
             SongArtistTable
                 .select(SongArtistTable.songId, SongArtistTable.artistId)
@@ -694,6 +757,19 @@ class ListeningStatsService : Service() {
         return library
     }
 
+    private fun songIsrcs(songIds: List<PlatformUUID>): Map<PlatformUUID, String> {
+        val isrcs = HashMap<PlatformUUID, String>()
+        songIds.chunked(CHUNK_SIZE).forEach { chunk ->
+            SongTable
+                .select(SongTable.id, SongTable.isrc)
+                .where { (SongTable.id inList chunk) and SongTable.isrc.isNotNull() }
+                .forEach { row ->
+                    row[SongTable.isrc]?.trim()?.uppercase()?.ifBlank { null }?.let { isrcs[row[SongTable.id].value] = it }
+                }
+        }
+        return isrcs
+    }
+
     private fun artistKeyOf(artistMbids: String?, artistName: String?): ArtistKey? {
         val mbid = artistMbids?.split(',')?.firstNotNullOfOrNull {
             runCatching { PlatformUUID.fromString(it.trim()) }.getOrNull()
@@ -754,6 +830,7 @@ class ListeningStatsService : Service() {
         data class Matched(val songId: PlatformUUID) : SongKey
         data class Mbid(val mbid: PlatformUUID) : SongKey
         data class Named(val track: String, val artist: String) : SongKey
+        data class Isrc(val isrc: String) : SongKey
     }
 
     private sealed interface ArtistKey {
@@ -900,6 +977,7 @@ class ListeningStatsService : Service() {
 
     private class Library {
         val songMeta = HashMap<PlatformUUID, SongMeta>()
+        val songIsrcs = HashMap<PlatformUUID, String>()
         val songArtists = HashMap<PlatformUUID, MutableList<PlatformUUID>>()
         val creditNames = HashMap<PlatformUUID, String>()
         val artistNames = HashMap<PlatformUUID, String>()

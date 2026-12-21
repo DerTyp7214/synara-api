@@ -19,6 +19,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -341,6 +342,30 @@ class ListeningStatsTopSongsTest : KoinTest {
 
         assertEquals(listOf(twice, copied), topSongs(user, order = TopOrder.LISTEN_COUNT))
         assertEquals(listOf(twice, copied), topSongs(user, order = TopOrder.LISTENED_MS))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `songs sharing an ISRC take one slot ranked by their summed listens`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        val user = transaction(database) { insertUser() }
+        val (head, version, solo, rare) = transaction(database) {
+            val album = insertAlbum()
+            val head = insertSong(album, durationMs = 240_000, isrc = "USAAA2500001")
+            val version = insertSong(album, durationMs = 240_000, isrc = "usaaa2500001")
+            val solo = insertSong(album, durationMs = 240_000)
+            val rare = insertSong(album, durationMs = 240_000, isrc = "USAAA2500002")
+            repeat(4) { insertListen(at(1L + it), userId = user, songId = head) }
+            repeat(2) { insertListen(at(10L + it), userId = user, songId = version) }
+            repeat(5) { insertListen(at(20L + it), userId = user, songId = solo) }
+            insertListen(at(30), userId = user, songId = rare)
+            listOf(head, version, solo, rare)
+        }
+
+        assertEquals(listOf(head, solo), topSongs(user, limit = 2, order = TopOrder.LISTEN_COUNT))
+        assertEquals(listOf(head, solo, rare), topSongs(user, order = TopOrder.LISTEN_COUNT))
+        assertEquals(listOf(head, solo, rare), topSongs(user, order = TopOrder.LISTENED_MS))
+        assertFalse(version in requestedChunks.flatten())
     }
 
     @Test
