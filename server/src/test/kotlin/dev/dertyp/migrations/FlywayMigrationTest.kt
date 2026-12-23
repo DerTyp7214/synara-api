@@ -176,6 +176,9 @@ class FlywayMigrationTest {
             if (dialect == DbDialect.POSTGRES) "serversetting" else "serverSetting",
             "quiz",
             "quiz_result",
+            "import_queue",
+            "playlist_import",
+            "playlist_import_track",
         )
         assertEquals(createdByLaterMigrations, after.tables - before.tables)
         assertEquals(before.copy(tables = before.tables + createdByLaterMigrations, history = history), after)

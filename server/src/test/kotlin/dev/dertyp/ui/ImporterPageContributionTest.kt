@@ -32,6 +32,7 @@ import dev.dertyp.services.ui.ImporterPageContribution
 import dev.dertyp.services.ui.ImporterQueuePageContribution
 import dev.dertyp.services.ui.ImporterSettingsPageContribution
 import dev.dertyp.services.ui.ImporterState
+import dev.dertyp.services.ui.PlaylistImportPageContribution
 import dev.dertyp.services.ui.PluginSettingsService
 import dev.dertyp.services.ui.ServerUiRenderScope
 import dev.dertyp.services.ui.TranslationService
@@ -245,19 +246,22 @@ class ImporterPageContributionTest {
     }
 
     @Test
-    fun `toolbar is queue, sync favorites and settings`() = runBlocking {
+    fun `toolbar is playlist import, queue, sync favorites and settings`() = runBlocking {
         val toolbar = page.toolbar(scope()).map { it as UiComponent.Button }
-        assertEquals(listOf("Queue", "Sync Favorites", "Importer settings"), toolbar.map { it.label })
-        assertEquals(UiAction.OpenPage(ImporterQueuePageContribution.ID, modal = true), toolbar[0].action)
+        assertEquals(
+            listOf("Import playlist", "Queue", "Sync Favorites", "Importer settings"),
+            toolbar.map { it.label })
+        assertEquals(UiAction.OpenPage(PlaylistImportPageContribution.ID), toolbar[0].action)
+        assertEquals(UiAction.OpenPage(ImporterQueuePageContribution.ID, modal = true), toolbar[1].action)
         assertEquals(
             "Are you sure you want to synchronize your favorites?",
-            (toolbar[1].action as UiAction.Invoke).confirmText
+            (toolbar[2].action as UiAction.Invoke).confirmText
         )
-        assertEquals(UiAction.OpenPage(ImporterSettingsPageContribution.ID, modal = true), toolbar[2].action)
+        assertEquals(UiAction.OpenPage(ImporterSettingsPageContribution.ID, modal = true), toolbar[3].action)
 
         every { tidal.canHandle(any()) } returns false
         assertEquals(
-            listOf("Queue", "Importer settings"),
+            listOf("Import playlist", "Queue", "Importer settings"),
             page.toolbar(scope()).map { (it as UiComponent.Button).label })
     }
 
@@ -412,7 +416,7 @@ class ImporterPageContributionTest {
         every { pluginManager.getAllImporters() } returns listOf(tidalImporter)
 
         val toolbar = page.toolbar(scope())
-        assertEquals(listOf("Queue", "Importer settings"), toolbar.map { (it as UiComponent.Button).label })
+        assertEquals(listOf("Import playlist", "Queue", "Importer settings"), toolbar.map { (it as UiComponent.Button).label })
     }
 
     @Test

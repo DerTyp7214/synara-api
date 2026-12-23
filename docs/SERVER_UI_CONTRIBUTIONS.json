@@ -250,6 +250,22 @@
                 "toolbar": [
                     {
                         "type": "button",
+                        "label": "Import playlist",
+                        "action": {
+                            "type": "openPage",
+                            "pageId": "core.importer.playlist",
+                            "params": {},
+                            "modal": false
+                        },
+                        "style": "TEXT",
+                        "icon": {
+                            "type": "named",
+                            "name": "PLAYLIST"
+                        },
+                        "enabled": true
+                    },
+                    {
+                        "type": "button",
                         "label": "Queue",
                         "action": {
                             "type": "openPage",
@@ -261,6 +277,556 @@
                         "icon": {
                             "type": "named",
                             "name": "QUEUE"
+                        },
+                        "enabled": true
+                    }
+                ],
+                "error": null
+            }
+        },
+        {
+            "id": "core.importer.playlist",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Import playlist",
+            "description": "Paste a YouTube Music playlist link. Synara looks for every song in your library and in the sources it can import from.",
+            "titleKey": "playlistImport.title",
+            "descriptionKey": "playlistImport.description",
+            "icon": "PLAYLIST",
+            "order": 0,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": false,
+                "capabilities": [
+                    "IMPORT"
+                ]
+            },
+            "className": "dev.dertyp.services.ui.PlaylistImportPageContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "column",
+                    "children": [
+                        {
+                            "type": "text",
+                            "text": "Paste a YouTube Music playlist link. Synara looks for every song in your library and in the sources it can import from.",
+                            "style": "BODY",
+                            "tone": "MUTED",
+                            "emphasis": "MEDIUM"
+                        },
+                        {
+                            "type": "form",
+                            "id": "playlistImport",
+                            "children": [
+                                {
+                                    "type": "textField",
+                                    "key": "link",
+                                    "label": "Playlist link",
+                                    "value": null,
+                                    "placeholder": "https://music.youtube.com/playlist?list=…",
+                                    "secret": false,
+                                    "multiline": false,
+                                    "helper": null,
+                                    "error": null,
+                                    "required": true,
+                                    "enabled": true,
+                                    "kind": "URL",
+                                    "toolbar": []
+                                }
+                            ],
+                            "submit": {
+                                "contributionId": "core.importer.playlist",
+                                "actionId": "find",
+                                "params": {},
+                                "formId": "playlistImport",
+                                "confirmText": null
+                            },
+                            "submitLabel": "Find songs",
+                            "cancelLabel": null,
+                            "actions": []
+                        },
+                        {
+                            "type": "section",
+                            "children": [
+                                {
+                                    "type": "listItem",
+                                    "title": "Late Night Drive",
+                                    "subtitle": "In review · 1 song needs a look",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "PLAYLIST"
+                                    },
+                                    "trailing": null,
+                                    "action": {
+                                        "type": "openPage",
+                                        "pageId": "core.importer.playlist.review",
+                                        "params": {
+                                            "import": "00000000-0000-0000-0000-000000000005"
+                                        },
+                                        "modal": false
+                                    },
+                                    "image": null
+                                }
+                            ],
+                            "title": "Your playlist imports",
+                            "collapsible": true,
+                            "collapsed": false
+                        }
+                    ],
+                    "spacing": "LARGE",
+                    "align": "STRETCH",
+                    "weights": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.importer.playlist.match",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Choose a song",
+            "description": null,
+            "titleKey": "playlistImport.search.title",
+            "descriptionKey": null,
+            "icon": "SEARCH",
+            "order": 0,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": false,
+                "capabilities": [
+                    "IMPORT"
+                ]
+            },
+            "className": "dev.dertyp.services.ui.PlaylistImportMatchPageContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "column",
+                    "children": [
+                        {
+                            "type": "text",
+                            "text": "For: Paper Lanterns · Mira Voss · 3:41",
+                            "style": "CAPTION",
+                            "tone": "MUTED",
+                            "emphasis": "MEDIUM"
+                        },
+                        {
+                            "type": "form",
+                            "id": "playlistImport.match",
+                            "children": [
+                                {
+                                    "type": "searchField",
+                                    "key": "song",
+                                    "label": "Song",
+                                    "value": null,
+                                    "placeholder": "Title and artist",
+                                    "helper": null,
+                                    "error": null,
+                                    "required": true,
+                                    "enabled": true,
+                                    "minChars": 2,
+                                    "toolbar": []
+                                }
+                            ],
+                            "submit": {
+                                "contributionId": "core.importer.playlist.match",
+                                "actionId": "use",
+                                "params": {},
+                                "formId": "playlistImport.match",
+                                "confirmText": null
+                            },
+                            "submitLabel": "Use this song",
+                            "cancelLabel": null,
+                            "actions": []
+                        }
+                    ],
+                    "spacing": "MEDIUM",
+                    "align": "STRETCH",
+                    "weights": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.importer.playlist.review",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Playlist import",
+            "description": null,
+            "titleKey": "playlistImport.review.title",
+            "descriptionKey": null,
+            "icon": "PLAYLIST",
+            "order": 0,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": false,
+                "capabilities": [
+                    "IMPORT"
+                ]
+            },
+            "className": "dev.dertyp.services.ui.PlaylistImportReviewPageContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "column",
+                    "children": [
+                        {
+                            "type": "column",
+                            "children": [
+                                {
+                                    "type": "text",
+                                    "text": "Late Night Drive",
+                                    "style": "TITLE",
+                                    "tone": "DEFAULT",
+                                    "emphasis": "MEDIUM"
+                                },
+                                {
+                                    "type": "text",
+                                    "text": "YouTube Music · 3 songs",
+                                    "style": "CAPTION",
+                                    "tone": "MUTED",
+                                    "emphasis": "MEDIUM"
+                                }
+                            ],
+                            "spacing": "SMALL",
+                            "align": "STRETCH",
+                            "weights": null
+                        },
+                        {
+                            "type": "row",
+                            "children": [
+                                {
+                                    "type": "stat",
+                                    "label": "Matched",
+                                    "value": "1",
+                                    "unit": null,
+                                    "icon": null,
+                                    "tone": "SUCCESS"
+                                },
+                                {
+                                    "type": "stat",
+                                    "label": "Needs review",
+                                    "value": "1",
+                                    "unit": null,
+                                    "icon": null,
+                                    "tone": "WARNING"
+                                },
+                                {
+                                    "type": "stat",
+                                    "label": "No match",
+                                    "value": "1",
+                                    "unit": null,
+                                    "icon": null,
+                                    "tone": "MUTED"
+                                }
+                            ],
+                            "spacing": "MEDIUM",
+                            "align": "CENTER",
+                            "weights": null
+                        },
+                        {
+                            "type": "section",
+                            "children": [
+                                {
+                                    "type": "listItem",
+                                    "title": "Paper Lanterns",
+                                    "subtitle": "Mira Voss · 3:41\nTidal: Paper Lanterns · 3:41",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "MUSIC"
+                                    },
+                                    "trailing": null,
+                                    "action": {
+                                        "type": "openMenu",
+                                        "items": [
+                                            {
+                                                "label": "Use this match: Paper Lanterns, Tidal, 3:41",
+                                                "action": {
+                                                    "type": "invoke",
+                                                    "contributionId": "core.importer.playlist.review",
+                                                    "actionId": "confirm",
+                                                    "params": {
+                                                        "track": {
+                                                            "text": "00000000-0000-0001-0000-000000000001",
+                                                            "number": null,
+                                                            "flag": null,
+                                                            "items": null
+                                                        }
+                                                    },
+                                                    "formId": null,
+                                                    "confirmText": null
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "CHECK"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "confirm"
+                                            },
+                                            {
+                                                "label": "Search for another song",
+                                                "action": {
+                                                    "type": "openPage",
+                                                    "pageId": "core.importer.playlist.match",
+                                                    "params": {
+                                                        "track": "00000000-0000-0001-0000-000000000001"
+                                                    },
+                                                    "modal": true
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "SEARCH"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "search"
+                                            },
+                                            {
+                                                "label": "Leave this song out",
+                                                "action": {
+                                                    "type": "invoke",
+                                                    "contributionId": "core.importer.playlist.review",
+                                                    "actionId": "skip",
+                                                    "params": {
+                                                        "track": {
+                                                            "text": "00000000-0000-0001-0000-000000000001",
+                                                            "number": null,
+                                                            "flag": null,
+                                                            "items": null
+                                                        }
+                                                    },
+                                                    "formId": null,
+                                                    "confirmText": null
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "CLOSE"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "skip"
+                                            }
+                                        ],
+                                        "title": "Paper Lanterns"
+                                    },
+                                    "image": null
+                                }
+                            ],
+                            "title": "Needs review (1)",
+                            "collapsible": true,
+                            "collapsed": false
+                        },
+                        {
+                            "type": "section",
+                            "children": [
+                                {
+                                    "type": "listItem",
+                                    "title": "Rooftop session, June",
+                                    "subtitle": "Mira Voss · 3:41\nNot found in any source",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "MUSIC"
+                                    },
+                                    "trailing": null,
+                                    "action": {
+                                        "type": "openMenu",
+                                        "items": [
+                                            {
+                                                "label": "Search for another song",
+                                                "action": {
+                                                    "type": "openPage",
+                                                    "pageId": "core.importer.playlist.match",
+                                                    "params": {
+                                                        "track": "00000000-0000-0001-0000-000000000002"
+                                                    },
+                                                    "modal": true
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "SEARCH"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "search"
+                                            },
+                                            {
+                                                "label": "Leave this song out",
+                                                "action": {
+                                                    "type": "invoke",
+                                                    "contributionId": "core.importer.playlist.review",
+                                                    "actionId": "skip",
+                                                    "params": {
+                                                        "track": {
+                                                            "text": "00000000-0000-0001-0000-000000000002",
+                                                            "number": null,
+                                                            "flag": null,
+                                                            "items": null
+                                                        }
+                                                    },
+                                                    "formId": null,
+                                                    "confirmText": null
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "CLOSE"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "skip"
+                                            }
+                                        ],
+                                        "title": "Rooftop session, June"
+                                    },
+                                    "image": null
+                                }
+                            ],
+                            "title": "No match (1)",
+                            "collapsible": true,
+                            "collapsed": false
+                        },
+                        {
+                            "type": "section",
+                            "children": [
+                                {
+                                    "type": "listItem",
+                                    "title": "Slow Signal",
+                                    "subtitle": "Mira Voss · 3:41\nTidal: Slow Signal · 3:41",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "MUSIC"
+                                    },
+                                    "trailing": null,
+                                    "action": {
+                                        "type": "openMenu",
+                                        "items": [
+                                            {
+                                                "label": "Search for another song",
+                                                "action": {
+                                                    "type": "openPage",
+                                                    "pageId": "core.importer.playlist.match",
+                                                    "params": {
+                                                        "track": "00000000-0000-0001-0000-000000000000"
+                                                    },
+                                                    "modal": true
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "SEARCH"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "search"
+                                            },
+                                            {
+                                                "label": "Leave this song out",
+                                                "action": {
+                                                    "type": "invoke",
+                                                    "contributionId": "core.importer.playlist.review",
+                                                    "actionId": "skip",
+                                                    "params": {
+                                                        "track": {
+                                                            "text": "00000000-0000-0001-0000-000000000000",
+                                                            "number": null,
+                                                            "flag": null,
+                                                            "items": null
+                                                        }
+                                                    },
+                                                    "formId": null,
+                                                    "confirmText": null
+                                                },
+                                                "icon": {
+                                                    "type": "named",
+                                                    "name": "CLOSE"
+                                                },
+                                                "tone": "DEFAULT",
+                                                "enabled": true,
+                                                "id": "skip"
+                                            }
+                                        ],
+                                        "title": "Slow Signal"
+                                    },
+                                    "image": null
+                                }
+                            ],
+                            "title": "Matched (1)",
+                            "collapsible": true,
+                            "collapsed": true
+                        },
+                        {
+                            "type": "form",
+                            "id": "playlistImport.submit",
+                            "children": [
+                                {
+                                    "type": "textField",
+                                    "key": "name",
+                                    "label": "Playlist name",
+                                    "value": "Late Night Drive",
+                                    "placeholder": null,
+                                    "secret": false,
+                                    "multiline": false,
+                                    "helper": "1 will be imported.",
+                                    "error": null,
+                                    "required": true,
+                                    "enabled": true,
+                                    "kind": "TEXT",
+                                    "toolbar": []
+                                }
+                            ],
+                            "submit": {
+                                "contributionId": "core.importer.playlist.review",
+                                "actionId": "submit",
+                                "params": {
+                                    "import": {
+                                        "text": "00000000-0000-0000-0000-000000000005",
+                                        "number": null,
+                                        "flag": null,
+                                        "items": null
+                                    }
+                                },
+                                "formId": "playlistImport.submit",
+                                "confirmText": "Import 1 song and create the playlist with 1 song? 2 songs are left out: 1 not confirmed, 1 without a match."
+                            },
+                            "submitLabel": "Import 1 song",
+                            "cancelLabel": null,
+                            "actions": []
+                        }
+                    ],
+                    "spacing": "LARGE",
+                    "align": "STRETCH",
+                    "weights": null
+                },
+                "toolbar": [
+                    {
+                        "type": "button",
+                        "label": "Discard import",
+                        "action": {
+                            "type": "invoke",
+                            "contributionId": "core.importer.playlist.review",
+                            "actionId": "discard",
+                            "params": {
+                                "import": {
+                                    "text": "00000000-0000-0000-0000-000000000005",
+                                    "number": null,
+                                    "flag": null,
+                                    "items": null
+                                }
+                            },
+                            "formId": null,
+                            "confirmText": "Discard this playlist import? Your choices are lost."
+                        },
+                        "style": "TEXT",
+                        "icon": {
+                            "type": "named",
+                            "name": "CLOSE"
                         },
                         "enabled": true
                     }

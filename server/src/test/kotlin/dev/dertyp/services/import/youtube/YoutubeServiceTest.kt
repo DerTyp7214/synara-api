@@ -3,20 +3,26 @@ package dev.dertyp.services.import.youtube
 import dev.dertyp.audio.AudioConfig
 import dev.dertyp.Indexer
 import dev.dertyp.core.process.findInPath
+import dev.dertyp.data.User
+import dev.dertyp.plugins.IPluginIndexer
+import dev.dertyp.plugins.IServerStorageService
 import dev.dertyp.services.LrcLibService
 import dev.dertyp.services.SongService
 import dev.dertyp.services.StorageService
 import dev.dertyp.services.UserPlaylistService
-import dev.dertyp.services.import.ImportService
-import dev.dertyp.services.import.Type
+import dev.dertyp.services.import.*
+import dev.dertyp.services.metadata.IMetadataService
 import dev.dertyp.services.metadata.MusicBrainzService
 import dev.dertyp.services.youtube.YoutubeApiService
 import dev.dertyp.services.youtube.YoutubeService
 import io.ktor.server.application.ApplicationEnvironment
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
@@ -26,6 +32,7 @@ import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.test.KoinTest
+import java.util.UUID
 
 class YoutubeServiceTest : KoinTest {
 
@@ -99,5 +106,44 @@ class YoutubeServiceTest : KoinTest {
             musicBrainzService
         )
         assertFalse(serviceNoYtdlp.enabled)
+    }
+
+    @Test
+    fun `playlist import queues the tracks with their playlist slots`(): Unit = runBlocking {
+        val user = User(UUID.randomUUID(), "test")
+        val playlistId = UUID.randomUUID()
+        val group = IdsGroup(
+            "list",
+            flowOf(5L to "abc", 6L to "def", 7L to "abc"),
+            IMetadataService.FlowPlaylist(id = "list", name = "List", description = "", images = emptyList())
+        )
+        val importer = PlaylistYoutubeService(
+            group, indexer, storageService, youtubeApiService, lrcLibService, musicBrainzService
+        )
+        coEvery { userPlaylistService.getOrAddPlaylist(user.id, "list", any()) } returns playlistId
+
+        importer.importIds(listOf("list"), Type.PLAYLIST, user) {}
+
+        val urls = listOf("abc", "def", "abc").map { "https://www.youtube.com/watch?v=$it" }
+        coVerify(exactly = 1) {
+            importService.addToQueue(
+                match { it is UrlImportQueueEntry && it.urls == urls && it.byUser == user.id },
+                ImportCompletion.AddToPlaylist(
+                    playlistId,
+                    urls.zip(5L..7L) { url, addedAt -> ImportCompletion.AddToPlaylist.Slot(url, addedAt) }
+                )
+            )
+        }
+    }
+
+    private class PlaylistYoutubeService(
+        private val group: IdsGroup,
+        indexer: IPluginIndexer,
+        storageService: IServerStorageService,
+        youtubeApiService: YoutubeApiService,
+        lrcLibService: LrcLibService,
+        musicBrainzService: MusicBrainzService,
+    ) : YoutubeService(indexer, storageService, youtubeApiService, lrcLibService, musicBrainzService) {
+        override suspend fun getWrapper(type: Type, ids: List<String>, user: User) = IdsWrapper(type, flowOf(group))
     }
 }

@@ -132,14 +132,20 @@ class MockUiService : IUiService {
             true,
             requiresAdmin = true
         ),
-    )
+    ) + MockPlaylistImports.contributions
 
-    private fun render(id: String, root: UiComponent) = UiRender(
+    private fun page(id: String, context: UiContext) = UiRender(
         id,
-        root,
+        tree(id, context),
         contributions.first { it.id == id }.title,
         revision = revision.incrementAndGet(),
         toolbar = if (id == "core.importer") listOf(
+            UiComponent.Button(
+                "Import playlist",
+                UiAction.OpenPage(MockPlaylistImports.LINK_PAGE),
+                UiButtonStyle.TEXT,
+                UiIcon(UiIconName.PLAYLIST)
+            ),
             UiComponent.Button(
                 "Queue",
                 UiAction.OpenPage("core.importer.queue", modal = true),
@@ -162,7 +168,7 @@ class MockUiService : IUiService {
                 UiButtonStyle.TEXT,
                 UiIcon(UiIconName.SETTINGS)
             ),
-        ) else emptyList(),
+        ) else MockPlaylistImports.toolbar(id, context),
     )
 
     private fun tree(id: String, context: UiContext): UiComponent = when (id) {
@@ -240,6 +246,9 @@ class MockUiService : IUiService {
                 ),
             ),
         )
+
+        MockPlaylistImports.LINK_PAGE, MockPlaylistImports.REVIEW_PAGE, MockPlaylistImports.MATCH_PAGE ->
+            MockPlaylistImports.render(id, context)
 
         else -> throw IllegalArgumentException("Unknown UI contribution: $id")
     }
@@ -382,10 +391,10 @@ class MockUiService : IUiService {
         contributions.filter { (kind == null || it.kind == kind) && (slot == null || it.slot == slot) }
 
     override suspend fun renderSlot(slot: String, context: UiContext): UiSlotRender =
-        UiSlotRender(slot, contributions.filter { it.slot == slot }.map { render(it.id, tree(it.id, context)) })
+        UiSlotRender(slot, contributions.filter { it.slot == slot }.map { page(it.id, context) })
 
     override suspend fun render(contributionId: String, context: UiContext): UiRender =
-        render(contributionId, tree(contributionId, context))
+        page(contributionId, context)
 
     override fun subscribe(contributionId: String, entityId: UUID?): Flow<UiRender> =
         subscribeWithContext(contributionId, UiContext(entityId = entityId))
@@ -411,6 +420,9 @@ class MockUiService : IUiService {
     }
 
     override suspend fun invoke(contributionId: String, actionId: String, payload: UiInvokePayload): UiInvokeResult {
+        if (MockPlaylistImports.contributions.any { it.id == contributionId }) {
+            return MockPlaylistImports.invoke(contributionId, actionId, payload)
+        }
         val values = payload.values
         return when (contributionId to actionId) {
             "core.importer" to "import" -> {
@@ -498,7 +510,8 @@ class MockUiService : IUiService {
     }
 
     override suspend fun search(contributionId: String, key: String, query: String, context: UiContext): List<UiOption> =
-        listOf("alice", "bob", "bobby", "carol")
+        if (contributionId == MockPlaylistImports.MATCH_PAGE) MockPlaylistImports.search(query)
+        else listOf("alice", "bob", "bobby", "carol")
             .filter { it.contains(query, ignoreCase = true) }
             .map { UiOption(it, it) }
 

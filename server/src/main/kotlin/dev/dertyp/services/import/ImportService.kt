@@ -308,19 +308,24 @@ class ImportService(
     val imageService: ImageService,
     val pluginManager: PluginManager,
     val jobService: JobService,
+    private val queueStore: ImportQueueStore,
+    private val userPlaylistService: UserPlaylistService,
 ) : IPluginImportService, Service() {
     private val maxLogLength: Int = 1000
 
     private val syncMutex = Mutex()
     private val finishedMutex = Mutex()
+    private val queueMutex = Mutex()
 
     private val syncMap = ConcurrentHashMap<UUID, AtomicBoolean>()
 
-    private val finishedImports: MutableList<FinishedImportQueueEntry> = arrayListOf()
+    private val finishedImports: MutableList<FinishedImport> = arrayListOf()
 
     val queueChanges: Flow<Unit> = jobService.changes
 
     private val stopped: AtomicBoolean = AtomicBoolean(true)
+
+    private val stopping: AtomicBoolean = AtomicBoolean(false)
 
     private val internalLog: MutableStateFlow<String?> = MutableStateFlow(null)
     val log = internalLog.asSharedFlow()
@@ -330,69 +335,123 @@ class ImportService(
 
     class ImportJob(val info: JobInfo, val entry: ImportQueueEntry)
 
+    private class QueuedImport(val entry: ImportQueueEntry, val completion: ImportCompletion?)
+
+    private class FinishedImport(val finished: FinishedImportQueueEntry, val completion: ImportCompletion?)
+
     init {
         jobService.pause(JOB_KIND)
     }
 
     override suspend fun startService() {
+        stopping.store(false)
+        try {
+            restoreQueue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Failed to restore the import queue", e)
+        }
         stopped.store(false)
         jobService.resume(JOB_KIND)
     }
 
     override suspend fun stopService() {
+        stopping.store(true)
         stopped.store(true)
         jobService.pause(JOB_KIND)
+        scope.coroutineContext.job.children.toList().joinAll()
+    }
+
+    private suspend fun restoreQueue() = queueMutex.withLock {
+        val restored = queueStore.load()
+            .filter { jobService.get(it.jobId) == null }
+            .mapNotNull { stored ->
+                if (stored.attempts >= MAX_ATTEMPTS) {
+                    logger.warn("Dropping import '${titleOf(stored.entry)}', it was interrupted ${stored.attempts} times")
+                    queueStore.delete(stored.jobId)
+                    return@mapNotNull null
+                }
+                val entry = withoutExistingUrls(stored.entry)
+                if (entry is UrlImportQueueEntry && entry.urls.isEmpty() && stored.completion == null) {
+                    queueStore.delete(stored.jobId)
+                    return@mapNotNull null
+                }
+                stored.jobId to QueuedImport(entry, stored.completion)
+            }
+        restored.asReversed().forEach { (jobId, import) -> enqueueJob(jobId, import, first = true) }
+        if (restored.isNotEmpty()) logger.info("Restored ${restored.size} imports from the last run")
+    }
+
+    private suspend fun withoutExistingUrls(entry: ImportQueueEntry): ImportQueueEntry {
+        val userId = entry.byUser
+        if (entry !is UrlImportQueueEntry || userId == null) return entry
+        val existing = songService.byOriginalUrls(entry.urls, userId).filterValues { it != null }.keys
+        return entry.copy(urls = entry.urls.filterNot { it in existing }.toMutableList())
     }
 
     private fun importJobsRaw(): List<JobService.Job> = jobService.jobsOf(JOB_KIND)
 
     fun importJobs(user: User? = null): List<ImportJob> = importJobsRaw()
         .filter { user == null || user.isAdmin || it.info.user == user.id }
-        .mapNotNull { job -> (job.payload as? ImportQueueEntry)?.let { ImportJob(job.info, it) } }
+        .mapNotNull { job -> (job.payload as? QueuedImport)?.let { ImportJob(job.info, it.entry) } }
 
-    private fun pendingEntries(): List<ImportQueueEntry> =
-        importJobsRaw().filter { it.info.status == JobStatus.PENDING }.mapNotNull { it.payload as? ImportQueueEntry }
+    private fun entriesWith(vararg statuses: JobStatus): List<ImportQueueEntry> =
+        importJobs().filter { it.info.status in statuses }.map { it.entry }
 
-    override suspend fun addToQueue(vararg importEntries: ImportQueueEntry) {
-        val pending = pendingEntries()
-        val existingUrls = pending.filterIsInstance<UrlImportQueueEntry>().flatMap { it.urls }.toMutableList()
-        val existingTypes =
-            pending.filterIsInstance<FavouriteImportQueueEntry>().map { it.favoriteType }.toMutableList()
+    override suspend fun addToQueue(vararg importEntries: ImportQueueEntry) =
+        queueImports(importEntries.map { QueuedImport(it, null) })
 
-        currentImport?.let {
-            when (val entry = it.importQueueEntry) {
-                is UrlImportQueueEntry -> existingUrls.addAll(entry.urls)
-                is FavouriteImportQueueEntry -> existingTypes.add(entry.favoriteType)
-            }
-        }
+    suspend fun addToQueue(entry: ImportQueueEntry, completion: ImportCompletion?) =
+        queueImports(listOf(QueuedImport(entry, completion)))
 
-        val entries = importEntries.filter {
-            when (it) {
+    private suspend fun queueImports(imports: List<QueuedImport>) = queueMutex.withLock {
+        val queued = entriesWith(JobStatus.PENDING, JobStatus.RUNNING)
+        val existingUrls = queued.filterIsInstance<UrlImportQueueEntry>().flatMap { it.urls }.toSet()
+        val existingTypes = queued.filterIsInstance<FavouriteImportQueueEntry>().map { it.favoriteType }.toSet()
+
+        val accepted = imports.mapNotNull { import ->
+            when (val entry = import.entry) {
                 is UrlImportQueueEntry -> {
-                    it.urls.removeAll(existingUrls)
-                    it.urls.isNotEmpty()
+                    val urls = entry.urls.filterNot { it in existingUrls }
+                    if (urls.isEmpty() && import.completion == null) null
+                    else QueuedImport(entry.copy(urls = urls.toMutableList()), import.completion)
                 }
 
-                is FavouriteImportQueueEntry -> !existingTypes.contains(it.favoriteType)
+                is FavouriteImportQueueEntry ->
+                    import.takeIf { it.completion != null || entry.favoriteType !in existingTypes }
             }
         }
 
         logger.info(
-            "Adding ${entries.size} to queue (${
-                entries.sumOf {
-                    if (it is UrlImportQueueEntry) it.urls.size
-                    else 1
-                }
+            "Adding ${accepted.size} to queue (${
+                accepted.sumOf { (it.entry as? UrlImportQueueEntry)?.urls?.size ?: 1 }
             } urls)"
         )
 
-        entries.forEach { entry ->
-            jobService.enqueue(JOB_KIND, titleOf(entry), entry.byUser, summaryOf(entry), payload = entry) {
-                runEntry(
-                    entry,
-                    this
-                )
-            }
+        accepted.forEach { import ->
+            val jobId = UUID.randomUUID()
+            queueStore.insert(jobId, import.entry, import.completion)
+            enqueueJob(jobId, import)
+        }
+    }
+
+    private fun enqueueJob(jobId: UUID, import: QueuedImport, first: Boolean = false) {
+        val entry = import.entry
+        jobService.enqueue(
+            kind = JOB_KIND,
+            title = titleOf(entry),
+            user = entry.byUser,
+            summary = summaryOf(entry),
+            payload = import,
+            id = jobId,
+            first = first,
+            onFinish = {
+                if (!stopping.load()) scope.launch { queueStore.delete(jobId) }
+            },
+        ) {
+            queueStore.startAttempt(jobId)
+            runImport(import, this)
         }
     }
 
@@ -406,7 +465,7 @@ class ImportService(
         is FavouriteImportQueueEntry -> entry.favoriteType.name
     }
 
-    fun queueSize(): Int = pendingEntries().size
+    fun queueSize(): Int = entriesWith(JobStatus.PENDING).size
 
     fun logs(): Flow<LogLine> = flow {
         val oldLogs = currentImport?.logs ?: emptyList()
@@ -432,31 +491,32 @@ class ImportService(
     }
 
     suspend fun importQueue(user: User? = null): List<ImportQueueEntry> =
-        pendingEntries().filter { user == null || user.isAdmin || it.byUser == user.id }
+        entriesWith(JobStatus.PENDING).filter { user == null || user.isAdmin || it.byUser == user.id }
 
     suspend fun finishedImports(user: User? = null): List<FinishedImportQueueEntry> {
         return finishedMutex.withLock {
-            finishedImports.toList().filter { user == null || user.isAdmin || it.importQueueEntry.byUser == user.id }
+            finishedImports.map { it.finished }.filter { user == null || user.isAdmin || it.importQueueEntry.byUser == user.id }
         }
     }
 
     suspend fun clearErrors() {
         finishedMutex.withLock {
             finishedImports.removeIf {
-                !it.result.successful()
+                !it.finished.result.successful()
             }
         }
     }
 
     suspend fun retryErrors() {
-        val errors = finishedImports.filter { it.result.failed() }.map { it.importQueueEntry }
+        val errors = finishedMutex.withLock { finishedImports.filter { it.finished.result.failed() } }
 
-        addToQueue(*errors.toTypedArray())
+        errors.forEach { addToQueue(it.finished.importQueueEntry, it.completion) }
 
         clearErrors()
     }
 
-    private suspend fun runEntry(entry: ImportQueueEntry, context: JobContext) {
+    private suspend fun runImport(import: QueuedImport, context: JobContext) {
+        val entry = import.entry
         val logs = mutableListOf<String>()
         val running = FinishedImportQueueEntry(
             importQueueEntry = entry,
@@ -476,43 +536,81 @@ class ImportService(
             if (logs.size > maxLogLength) logs.removeFirst()
         }
 
-        val result = try {
-            when (entry) {
-                is UrlImportQueueEntry -> importerProxy.importContent(
-                    urls = entry.urls,
-                    maxRetries = entry.maxRetries,
-                    aliveCheck = aliveCheck,
-                    userId = entry.byUser,
-                    service = entry.importer,
-                    metadata = entry.metadata,
-                    onLiveOutput = logUnit
-                )
+        try {
+            val outcome = runCatchingCancellable { importEntry(entry, aliveCheck, logUnit) }
+            if (import.completion != null && aliveCheck()) complete(import.completion)
 
-                is FavouriteImportQueueEntry -> importerProxy.importFavoriteCollection(
-                    type = entry.favoriteType,
-                    maxRetries = entry.maxRetries,
-                    aliveCheck = aliveCheck,
-                    userId = entry.byUser,
-                    service = entry.importer ?: importerProxy.defaultService,
-                    onLiveOutput = logUnit
-                )
+            val result = outcome.getOrThrow()
+            running.result = result
+            if (result.successful()) entry.callback()
+
+            finishedMutex.withLock {
+                finishedImports.add(FinishedImport(running, import.completion))
+                if (finishedImports.count { it.finished.result.successful() } > 100) finishedImports.removeIf {
+                    it.finished.result.successful()
+                }
+            }
+
+            if (result.failed()) {
+                throw IllegalStateException(result.error.ifBlank { "Import failed (exit ${result.exitCode})" })
             }
         } finally {
-            internalLog.emit(null)
+            currentImport = null
         }
+    }
 
-        running.result = result
-        if (result.successful()) entry.callback()
+    private suspend fun importEntry(
+        entry: ImportQueueEntry,
+        aliveCheck: suspend () -> Boolean,
+        onLiveOutput: suspend (String) -> Unit,
+    ): ProcessExecutionResult = try {
+        when (entry) {
+            is UrlImportQueueEntry -> if (entry.urls.isEmpty()) ProcessExecutionResult(0, "", "")
+            else importerProxy.importContent(
+                urls = entry.urls,
+                maxRetries = entry.maxRetries,
+                aliveCheck = aliveCheck,
+                userId = entry.byUser,
+                service = entry.importer,
+                metadata = entry.metadata,
+                onLiveOutput = onLiveOutput
+            )
 
-        finishedMutex.withLock {
-            finishedImports.add(running)
-            if (finishedImports.count { it.result.successful() } > 100) finishedImports.removeIf {
-                it.result.successful()
+            is FavouriteImportQueueEntry -> importerProxy.importFavoriteCollection(
+                type = entry.favoriteType,
+                maxRetries = entry.maxRetries,
+                aliveCheck = aliveCheck,
+                userId = entry.byUser,
+                service = entry.importer ?: importerProxy.defaultService,
+                onLiveOutput = onLiveOutput
+            )
+        }
+    } finally {
+        internalLog.emit(null)
+    }
+
+    private suspend fun complete(completion: ImportCompletion) {
+        when (completion) {
+            is ImportCompletion.AddToPlaylist -> {
+                val playlist = userPlaylistService.byId(completion.playlistId) ?: return
+                val songs = songService.byOriginalUrls(completion.slots.map { it.url }, playlist.creator)
+                val songIds = completion.slots.mapNotNull { slot -> songs[slot.url]?.let { slot.addedAt to it.id } }
+                if (songIds.isNotEmpty()) userPlaylistService.addToPlaylist(playlist.id, songIds)
+            }
+
+            is ImportCompletion.LikeSongs -> {
+                val songs = songService.byOriginalUrls(completion.songs.map { it.url }, completion.userId)
+                completion.songs.forEach { liked ->
+                    val song = songs[liked.url]?.takeUnless { it.isFavourite == true } ?: return@forEach
+                    songService.setLikedReturning(
+                        song.id,
+                        completion.userId,
+                        true,
+                        liked.likedAt?.let(Instant::ofEpochMilli)
+                    )
+                }
             }
         }
-
-        currentImport = null
-        if (result.failed()) throw IllegalStateException(result.error.ifBlank { "Import failed (exit ${result.exitCode})" })
     }
 
     fun getAllImportServices(): List<ImportBackend> =
@@ -576,35 +674,40 @@ class ImportService(
             try {
                 val latestFavSync = favSyncService.getLatestFavSync(user, ISyncService.SyncServiceType.tidal)
 
-                val idMap = ConcurrentHashMap<String, ISyncService.LikedSong>()
-
                 val songs = service.getLikedSongs { songs ->
                     latestFavSync == null || songs.none { it.addedAt < latestFavSync.syncedAt }
                 }
                     .filter { song -> latestFavSync == null || song.addedAt > latestFavSync.syncedAt }
-                    .onEach { idMap[it.id] = it }
+                    .toList()
+                    .associateBy { "https://tidal.com/track/${it.id}" }
 
-                val idsToFetch = songs.map { it.id }
                 val tidalImporter =
                     pluginManager.getAllImporters().find { it.id == "tidal" } ?: pluginManager.getAllImporters()
                         .find { it.canHandle("https://tidal.com") }
-                val (_, songsToLike) = importIds(
-                    ids = idsToFetch,
-                    type = Type.SONG,
-                    user = user,
-                    importerId = tidalImporter?.id
-                ) {
-                    for (song in songService.byOriginalIds(it, user.id)) {
-                        if (!(song.isFavourite ?: false)) {
-                            val addedAt = idMap[song.originalUrl.tidalId()]?.addedAt?.toInstant()
-                            songService.setLikedReturning(song.id, user.id, true, addedAt)
-                        }
+                val importer = importerProxy.getImporter(tidalImporter?.let { ImportBackend(it.id) } ?: importerProxy.defaultService)
+                val existing = songService.byOriginalUrls(songs.keys, user.id)
+
+                if (importer.enabled) {
+                    songs.filterKeys { existing[it] == null }.entries.chunked(FAVOURITES_CHUNK_SIZE).forEach { chunk ->
+                        addToQueue(
+                            UrlImportQueueEntry(
+                                urls = chunk.map { it.key }.toMutableList(),
+                                ids = chunk.map { it.value.id },
+                                byUser = user.id,
+                                type = Type.SONG,
+                                importer = ImportBackend(importer.id)
+                            ),
+                            ImportCompletion.LikeSongs(
+                                user.id,
+                                chunk.map { (url, song) -> ImportCompletion.LikeSongs.LikedUrl(url, song.addedAt.time) }
+                            )
+                        )
                     }
                 }
 
                 logger.info("[${user.username}] Liking existing songs")
 
-                for (song in songsToLike) {
+                for (song in existing.values.filterNotNull().distinctBy { it.id }) {
                     songService.setLikedReturning(song.id, user.id, true)
                 }
 
@@ -659,5 +762,7 @@ class ImportService(
     companion object {
         const val JOB_KIND = "import"
         const val FAVOURITES_KIND = "favourites"
+        const val MAX_ATTEMPTS = 3
+        private const val FAVOURITES_CHUNK_SIZE = 20
     }
 }

@@ -133,28 +133,21 @@ class SoundcloudService(
 
                     idGroup.ids.buffer(100).chunked(50).collect { trackChunk ->
                         contentToImport = true
+                        val slots = trackChunk.map { (addedAt, trackId) ->
+                            ImportCompletion.AddToPlaylist.Slot(
+                                url = if (trackId.startsWith("http")) trackId else "https://soundcloud.com/$trackId",
+                                addedAt = addedAt
+                            )
+                        }
                         importService.addToQueue(
                             UrlImportQueueEntry(
-                                urls = trackChunk.map { if (it.second.startsWith("http")) it.second else "https://soundcloud.com/${it.second}" }
-                                    .toMutableList(),
+                                urls = slots.map { it.url }.toMutableList(),
                                 ids = trackChunk.map { it.second },
                                 byUser = user.id,
                                 type = Type.SONG,
                                 importer = ImportBackend(id)
-                            ) {
-                                val songs = songService.byOriginalIds(
-                                    trackChunk.map { if (it.second.startsWith("http")) it.second else "https://soundcloud.com/${it.second}" },
-                                    user.id
-                                )
-                                val songIds = trackChunk.mapNotNull { entry ->
-                                    val songId = songs.find {
-                                        it.originalUrl == entry.second || it.originalUrl.endsWith("/${entry.second}")
-                                    }?.id
-                                    if (songId != null) entry.first to songId else null
-                                }
-
-                                if (playlistId != null) userPlaylistService.addToPlaylist(playlistId, songIds)
-                            }
+                            ),
+                            playlistId?.let { ImportCompletion.AddToPlaylist(it, slots) }
                         )
                     }
                 }

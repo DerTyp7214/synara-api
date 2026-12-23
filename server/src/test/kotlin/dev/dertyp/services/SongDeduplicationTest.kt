@@ -59,7 +59,7 @@ class SongDeduplicationTest : KoinTest {
         SyncedLyricsTable, ImageMetadataTable, RecentReleaseTable,
         FollowedArtistTable, TranscodedSongTable, CustomMigrationTable,
         ScheduledTaskLogTable, ArtistSplitAliasTable, SyncServiceTable,
-        SongProviderTable,
+        SongProviderTable, TimecodeTagTable,
         CollectionTable, CollectionSongTable, CollectionAlbumTable, CollectionArtistTable, CollectionPlaylistTable,
         *allMusicBrainzTables
     )
@@ -268,6 +268,10 @@ class SongDeduplicationTest : KoinTest {
         transaction(database) {
             assertEquals(1L, SongTable.selectAll().count(), "Should not have inserted a second song when ISRC matches")
         }
+
+        val byUrl = songService.byOriginalUrls(listOf(song1.originalUrl, song2.originalUrl), UUID.randomUUID())
+        val songId = transaction(database) { SongTable.selectAll().single()[SongTable.id].value }
+        assertEquals(listOf(songId, songId), listOf(song1, song2).map { byUrl[it.originalUrl]?.id })
     }
 
     @ParameterizedTest

@@ -6,6 +6,7 @@ import dev.dertyp.ApiClient
 import dev.dertyp.PlatformUUID
 import dev.dertyp.core.HttpClientPriority
 import dev.dertyp.core.process.ExternalTool
+import dev.dertyp.core.safeGetImage
 import dev.dertyp.data.*
 import dev.dertyp.plugins.IPluginIndexer
 import dev.dertyp.plugins.IServerStorageService
@@ -17,12 +18,14 @@ import dev.dertyp.services.import.*
 import dev.dertyp.services.metadata.IMetadataService
 import dev.dertyp.services.metadata.IMusicBrainzService
 import dev.dertyp.services.metadata.MetadataService
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationEnvironment
 import io.mockk.*
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
@@ -43,6 +46,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -423,6 +427,63 @@ class TidalMetadataEnrichmentTest : KoinTest {
         coVerify(exactly = 1) { importService.addToQueue(*anyVararg()) }
         val entry = entries.filterIsInstance<UrlImportQueueEntry>().single()
         assertTrue(entry.ids.contains("track-1"), "expected the track to be queued, got ${entry.ids}")
+    }
+
+    @Test
+    fun `playlist import queues the missing tracks with their playlist slots`(): Unit = runBlocking {
+        val user = User(UUID.randomUUID(), "test")
+        val playlistId = UUID.randomUUID()
+        val mockTidalService = mockk<MetadataService>(relaxed = true)
+        every {
+            MetadataService.getMetadataService(IMetadataService.MetadataType.tidal, any())
+        } returns mockTidalService
+        fun track(id: String, addedAt: OffsetDateTime?) = IMetadataService.Track(
+            id = id,
+            title = "Track $id",
+            artists = listOf("Daft Punk"),
+            duration = 4.minutes,
+            images = emptyList(),
+            addedAt = addedAt
+        )
+        coEvery { mockTidalService.getPlaylistsByIds(any(), any(), any(), any()) } returns flowOf(
+            IMetadataService.FlowPlaylist(
+                id = "mix",
+                name = "Mix",
+                description = "",
+                tracks = flowOf(
+                    track("2", OffsetDateTime.parse("1970-01-01T00:00:02Z")),
+                    track("1", OffsetDateTime.parse("1970-01-01T00:00:01Z")),
+                    track("3", null)
+                ),
+                images = listOf(IMetadataService.Image("cover", 100, 100))
+            )
+        )
+        every { ApiClient.instance } returns mockk()
+        mockkStatic(HttpClient::safeGetImage)
+        coEvery { any<HttpClient>().safeGetImage(any()) } returns null
+        coEvery { songService.byOriginalIds(any(), any()) } returns emptyList()
+        coEvery { songService.byOriginalTracks(any(), any()) } returns emptyList()
+        coEvery { userPlaylistService.getOrAddPlaylist(user.id, "mix", any()) } returns playlistId
+
+        downloader = TestTidalImporter(indexer, storageService, emptyList())
+        try {
+            downloader.importIds(listOf("mix"), Type.PLAYLIST, user) {}
+        } finally {
+            unmockkStatic(HttpClient::safeGetImage)
+        }
+
+        coVerify(exactly = 1) {
+            importService.addToQueue(
+                match { it is UrlImportQueueEntry && it.ids == listOf("2", "1", "3") },
+                ImportCompletion.AddToPlaylist(
+                    playlistId,
+                    listOf(
+                        ImportCompletion.AddToPlaylist.Slot("https://tidal.com/track/2", 2_000),
+                        ImportCompletion.AddToPlaylist.Slot("https://tidal.com/track/1", 1_000)
+                    )
+                )
+            )
+        }
     }
 
     private suspend fun importSingleTrack(

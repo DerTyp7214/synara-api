@@ -81,6 +81,38 @@ class AppleMusicService(
         }
     }
 
+    override suspend fun searchSongs(
+        query: String,
+        limit: Int,
+        priority: HttpClientPriority
+    ): List<IMetadataService.Track> {
+        val catalog = catalogGet("/v1/catalog/$storefront/search", priority) {
+            parameter("term", query)
+            parameter("types", "songs")
+            parameter("limit", limit.coerceAtMost(CATALOG_SEARCH_LIMIT))
+        }
+        if (catalog != null) {
+            return catalog["results"]?.jsonObject?.get("songs")?.jsonObject?.let(::catalogTracksFrom) ?: emptyList()
+        }
+
+        val body = ApiClient.queueInstance.safeQueuedGet<String>("https://itunes.apple.com/search", priority) {
+            parameter("term", query)
+            parameter("entity", "song")
+            parameter("limit", limit)
+        } ?: throw MetadataUnavailableException("Apple Music did not answer the song search")
+        return songsFrom(ApplicationScope.json.decodeFromString<ITunesSearchResponse<ITunesAlbum>>(body.trim()).results)
+    }
+
+    override suspend fun getSongById(songId: String, priority: HttpClientPriority): IMetadataService.Track? {
+        catalogGet("/v1/catalog/$storefront/songs/$songId", priority)
+            ?.let { return catalogTracksFrom(it).firstOrNull() }
+        return songsFrom(lookup(songId, "song", priority)).firstOrNull { it.id == songId }
+    }
+
+    private fun songsFrom(results: List<ITunesAlbum>): List<IMetadataService.Track> = results
+        .filter { it.wrapperType == "track" && it.trackId != null }
+        .map { it.toTrack().copy(explicit = explicitFromRating(it.trackExplicitness)) }
+
     override suspend fun getTrackByIsrc(
         isrc: String,
         priority: HttpClientPriority
@@ -299,6 +331,8 @@ class AppleMusicService(
         private val ARTWORK_SIZE_TAIL = Regex("""/(?:\{w}|\d+)x(?:\{h}|\d+)[^/]*$""")
 
         private const val CATALOG_ID_CHUNK = 100
+
+        private const val CATALOG_SEARCH_LIMIT = 25
 
         private const val CATALOG_MAX_PAGES = 20
 

@@ -155,6 +155,23 @@ class GamdlIndexerTest {
         assertEquals(isrc, song.isrc)
     }
 
+    @Test
+    fun `insertableSongFromFile links a file named by its song id to Apple Music`(): Unit = runBlocking {
+        val album = InsertableAlbum(name = "Album", artists = listOf("Artist"), songCount = 1)
+        suspend fun originalUrl(relative: String, taggedUrl: String = ""): String {
+            val file = flacAt(relative)
+            val audio = mockAudio(file, emptyMap())
+            every { audio.file } returns file.toFile()
+            every { audio.audioHeader } returns mockk(relaxed = true)
+            every { audio.tag.getFirst("URL") } returns taggedUrl
+            return indexer.insertableSongFromFile(audio, album).originalUrl
+        }
+
+        assertEquals("https://music.apple.com/us/song/456", originalUrl("55/456.flac"))
+        assertEquals("https://music.apple.com/us/song/9", originalUrl("55/457.flac", "https://music.apple.com/us/song/9"))
+        assertEquals("", originalUrl("55/name.flac"))
+    }
+
     private fun completeTags(extra: Map<FieldKey, String> = emptyMap()) = mapOf(
         FieldKey.ALBUM to "Album",
         FieldKey.YEAR to "2020-01-01",

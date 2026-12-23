@@ -142,28 +142,21 @@ open class YoutubeService(
 
                     idGroup.ids.buffer(100).chunked(50).collect { trackChunk ->
                         contentToImport = true
+                        val slots = trackChunk.map { (addedAt, trackId) ->
+                            ImportCompletion.AddToPlaylist.Slot(
+                                url = "https://www.youtube.com/watch?v=$trackId",
+                                addedAt = addedAt
+                            )
+                        }
                         importService.addToQueue(
                             UrlImportQueueEntry(
-                                urls = trackChunk.map { "https://www.youtube.com/watch?v=${it.second}" }
-                                    .toMutableList(),
+                                urls = slots.map { it.url }.toMutableList(),
                                 ids = trackChunk.map { it.second },
                                 byUser = user.id,
                                 type = Type.SONG,
                                 importer = ImportBackend(id)
-                            ) {
-                                val songs = songService.byOriginalIds(
-                                    trackChunk.map { "https://www.youtube.com/watch?v=${it.second}" },
-                                    user.id
-                                )
-                                val songIds = trackChunk.mapNotNull { entry ->
-                                    val songId = songs.find {
-                                        it.originalUrl.endsWith("v=${entry.second}") || it.originalUrl.contains("/${entry.second}")
-                                    }?.id
-                                    if (songId != null) entry.first to songId else null
-                                }
-
-                                if (playlistId != null) userPlaylistService.addToPlaylist(playlistId, songIds)
-                            }
+                            ),
+                            playlistId?.let { ImportCompletion.AddToPlaylist(it, slots) }
                         )
                     }
                 }

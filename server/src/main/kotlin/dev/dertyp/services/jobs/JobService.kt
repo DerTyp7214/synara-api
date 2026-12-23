@@ -35,6 +35,7 @@ class JobService {
         val source: String,
         val payload: Any?,
         internal val run: suspend JobContext.() -> Unit,
+        internal val onFinish: (JobStatus) -> Unit,
         @Volatile var info: JobInfo,
     ) {
         internal val logLines = ArrayDeque<String>()
@@ -52,16 +53,17 @@ class JobService {
         internal var cancelled = false
     }
 
-    private inner class KindQueue {
-        val channel = Channel<Job>(Channel.UNLIMITED)
+    private inner class KindQueue(kind: String) {
+        val signals = Channel<Unit>(Channel.UNLIMITED)
         val pending = ArrayDeque<Job>()
 
         @Volatile
         var running: Job? = null
         val finished = ArrayDeque<Job>()
         val worker = ApplicationScope.scope.launch {
-            for (job in channel) {
-                pausedKinds.first { job.kind !in it }
+            for (signal in signals) {
+                pausedKinds.first { kind !in it }
+                val job = synchronized(this@KindQueue) { pending.removeFirstOrNull()?.also { running = it } } ?: continue
                 runJob(this@KindQueue, job)
             }
         }
@@ -84,7 +86,7 @@ class JobService {
 
     val changes: Flow<Unit> = changeFlow.asSharedFlow()
 
-    private fun queue(kind: String) = queues.getOrPut(kind) { KindQueue() }
+    private fun queue(kind: String) = queues.getOrPut(kind) { KindQueue(kind) }
 
     fun enqueue(
         kind: String,
@@ -93,15 +95,18 @@ class JobService {
         summary: String = "",
         source: String = SERVER_SOURCE,
         payload: Any? = null,
+        id: UUID = UUID.randomUUID(),
+        first: Boolean = false,
+        onFinish: (JobStatus) -> Unit = {},
         run: suspend JobContext.() -> Unit,
     ): Job {
-        val id = UUID.randomUUID()
         val job = Job(
             id = id,
             kind = kind,
             source = source,
             payload = payload,
             run = run,
+            onFinish = onFinish,
             info = JobInfo(
                 id = id,
                 kind = kind,
@@ -118,20 +123,18 @@ class JobService {
             ),
         )
         val queue = queue(kind)
-        synchronized(queue) { queue.pending.addLast(job) }
         byId[id] = job
-        queue.channel.trySend(job)
+        synchronized(queue) { if (first) queue.pending.addFirst(job) else queue.pending.addLast(job) }
+        queue.signals.trySend(Unit)
         changeFlow.tryEmit(Unit)
         return job
     }
 
     private suspend fun runJob(queue: KindQueue, job: Job) {
-        val wasPending = synchronized(queue) { queue.pending.remove(job) }
         if (job.cancelled) {
-            if (wasPending) finish(queue, job, JobStatus.CANCELLED, null)
+            finish(queue, job, JobStatus.CANCELLED, null)
             return
         }
-        queue.running = job
         job.info = job.info.copy(status = JobStatus.RUNNING, startedAt = System.currentTimeMillis())
         changeFlow.tryEmit(Unit)
         val context = object : JobContext {
@@ -178,6 +181,11 @@ class JobService {
             if (queue.running === job) queue.running = null
             queue.finished.addLast(job)
             while (queue.finished.size > FINISHED_RETENTION) byId.remove(queue.finished.removeFirst().id)
+        }
+        try {
+            job.onFinish(status)
+        } catch (e: Exception) {
+            logger.error("Finish handler of job ${job.info.title} (${job.kind}) failed", e)
         }
         changeFlow.tryEmit(Unit)
     }

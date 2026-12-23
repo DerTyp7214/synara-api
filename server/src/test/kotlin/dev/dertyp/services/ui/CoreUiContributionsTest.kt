@@ -20,6 +20,7 @@ class CoreUiContributionsTest {
             translationService = TranslationService(registry),
             uiService = mockk(relaxed = true),
             importerState = mockk(relaxed = true),
+            playlistImportService = mockk(relaxed = true),
             userService = mockk(relaxed = true),
             jobService = mockk(relaxed = true),
             coverGenerationService = mockk(relaxed = true),

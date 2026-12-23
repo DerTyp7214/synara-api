@@ -65,6 +65,7 @@ Services whose responses need to be coherent rather than random are implemented 
   - a `library` slot tile
   - the `core.importer` page (toolbar, URL form with scanner portal, live log pane)
   - the modal `core.importer.queue` and `core.importer.settings` pages
+  - the `core.importer.playlist` pages. The link page lists one playlist import per state (reading, matching, review, library only, failed source, importing, done, failed, not found), so every state of the review page can be opened. A link containing `private` shows the error at the link field
   - the `core.importer.card` home card with pin/unpin state kept in memory
   - `invoke` handlers that validate the importer form
   - `intake`/`resolveIntake` (Tidal links and ids → `OK`, Apple Music links → `NEEDS_CHOICE` between Tidal and gamdl, text → the external-search handler; a `resolverId` resolves the choice)

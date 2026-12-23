@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS import_queue (id uuid PRIMARY KEY, "position" BIGINT NOT NULL, "user" uuid NULL, entry TEXT NOT NULL, "maxRetries" INT NOT NULL, tracks TEXT NULL, completion TEXT NULL, attempts INT DEFAULT 0 NOT NULL, "createdAt" BIGINT NOT NULL, CONSTRAINT fk_import_queue_user__id FOREIGN KEY ("user") REFERENCES "user"(id) ON DELETE CASCADE ON UPDATE RESTRICT);

@@ -14,11 +14,14 @@ import dev.dertyp.plugins.PluginManager
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.credentials.*
+import dev.dertyp.services.import.playlist.*
 import dev.dertyp.services.settings.QuizSettings
 import dev.dertyp.services.settings.ServerSetting
 import dev.dertyp.services.settings.ServerSettingsRegistry
 import dev.dertyp.services.settings.ServerSettingsService
 import dev.dertyp.services.ui.CoreUiContributions
+import dev.dertyp.services.ui.PlaylistImportMatchPageContribution
+import dev.dertyp.services.ui.PlaylistImportReviewPageContribution
 import dev.dertyp.services.ui.RegisteredContribution
 import dev.dertyp.services.ui.ServerUiRenderScope
 import dev.dertyp.services.ui.TranslationService
@@ -26,6 +29,7 @@ import dev.dertyp.services.ui.UiRegistry
 import dev.dertyp.services.ui.credentialserver.CREDENTIAL_SERVER_UI_SOURCE
 import dev.dertyp.services.ui.credentialserver.CredentialServerPages
 import dev.dertyp.services.ui.credentialserver.InMemoryPluginSettings
+import dev.dertyp.services.youtube.YoutubeMusicTrack
 import dev.dertyp.ui.*
 import io.mockk.coEvery
 import io.mockk.every
@@ -128,7 +132,55 @@ private val EXAMPLE_CLIENT = ClientSummary(
     grants = listOf(GrantInfo(EXAMPLE_CREDENTIAL.name, EXAMPLE_CREDENTIAL.kind)),
 )
 
+private val EXAMPLE_IMPORT_ID = UUID(0, 5)
+
+private fun exampleTrack(position: Int, title: String, state: PlaylistImportTrackState): PlaylistImportTrack {
+    val source = YoutubeMusicTrack("example$position", title, listOf("Mira Voss"), 221_000L)
+    val candidate = PlaylistMatchCandidate(
+        source = PlaylistMatchSource.TIDAL,
+        sourceId = position.toString(),
+        title = title,
+        artists = source.artists,
+        durationMs = source.durationMs,
+        url = "https://tidal.com/track/$position",
+        importerId = "tidal",
+        rating = PlaylistMatchRating.UNCERTAIN,
+    )
+    return PlaylistImportTrack(
+        id = UUID(1, position.toLong()),
+        importId = EXAMPLE_IMPORT_ID,
+        position = position,
+        source = source,
+        state = state,
+        chosen = candidate.takeIf { state == PlaylistImportTrackState.CLEAR },
+        candidates = if (state == PlaylistImportTrackState.NONE) emptyList() else listOf(candidate),
+        failedSources = emptyList(),
+    )
+}
+
+private val EXAMPLE_IMPORT = PlaylistImport(
+    id = EXAMPLE_IMPORT_ID,
+    user = ADMIN.id,
+    sourceUrl = "https://music.youtube.com/playlist?list=PLexample",
+    name = "Late Night Drive",
+    description = null,
+    status = PlaylistImportStatus.REVIEW,
+    failure = null,
+    libraryOnly = false,
+    playlistId = null,
+    createdAt = EXAMPLE_TIME,
+    tracks = listOf(
+        exampleTrack(0, "Slow Signal", PlaylistImportTrackState.CLEAR),
+        exampleTrack(1, "Paper Lanterns", PlaylistImportTrackState.UNCERTAIN),
+        exampleTrack(2, "Rooftop session, June", PlaylistImportTrackState.NONE),
+    ),
+)
+
 private val EXAMPLE_PARAMS: Map<String, Map<String, String>> = mapOf(
+    PlaylistImportReviewPageContribution.ID to
+        mapOf(PlaylistImportReviewPageContribution.PARAM_IMPORT to EXAMPLE_IMPORT_ID.toString()),
+    PlaylistImportMatchPageContribution.ID to
+        mapOf(PlaylistImportMatchPageContribution.PARAM_TRACK to EXAMPLE_IMPORT.tracks[1].id.toString()),
     CredentialServerPages.LOCAL to mapOf(CredentialServerPages.PARAM_NAME to EXAMPLE_LOCAL_CREDENTIAL),
     CredentialServerPages.CLIENT to mapOf(CredentialServerPages.PARAM_ID to EXAMPLE_CLIENT.id),
     CredentialServerPages.CREDENTIAL to mapOf(CredentialServerPages.PARAM_NAME to EXAMPLE_CREDENTIAL.name),
@@ -280,6 +332,11 @@ private fun buildCatalogue(): Catalogue {
         translationService = translations,
         uiService = mockk(relaxed = true),
         importerState = mockk(relaxed = true),
+        playlistImportService = mockk(relaxed = true) {
+            coEvery { recent(any()) } returns listOf(EXAMPLE_IMPORT)
+            coEvery { find(any(), EXAMPLE_IMPORT_ID) } returns EXAMPLE_IMPORT
+            coEvery { track(any(), EXAMPLE_IMPORT.tracks[1].id) } returns EXAMPLE_IMPORT.tracks[1]
+        },
         userService = mockk(relaxed = true),
         jobService = mockk(relaxed = true),
         coverGenerationService = mockk<CoverGenerationService>(relaxed = true) {

@@ -31,6 +31,9 @@ The slot constants of `UiSlots` and the contributions shown in each, in render o
 | Id | Kind | Slot | Access | Title | File |
 |---|---|---|---|---|---|
 | `core.importer` | `PAGE` | - | `IMPORT` | Importer | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
+| `core.importer.playlist` | `PAGE` | - | `IMPORT` | Import playlist | [PlaylistImportContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt) |
+| `core.importer.playlist.match` | `PAGE` | - | `IMPORT` | Choose a song | [PlaylistImportContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt) |
+| `core.importer.playlist.review` | `PAGE` | - | `IMPORT` | Playlist import | [PlaylistImportContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/PlaylistImportContributions.kt) |
 | `core.importer.queue` | `PAGE` | - | `IMPORT` | Queue | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
 | `core.importer.settings` | `PAGE` | - | `IMPORT` | Importer settings | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
 | `core.serversettings.admin` | `PAGE` | - | admin | Server settings | [ServerSettingsContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ServerSettingsContributions.kt) |

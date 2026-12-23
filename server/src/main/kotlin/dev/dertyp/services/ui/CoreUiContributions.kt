@@ -12,6 +12,7 @@ import dev.dertyp.services.credentials.admin.CredentialServerAdminClient
 import dev.dertyp.services.credentials.remote.RemoteCredentialProvider
 import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.hue.HueService
+import dev.dertyp.services.import.playlist.PlaylistImportService
 import dev.dertyp.services.jobs.JobService
 import dev.dertyp.services.settings.ServerSettingsRegistry
 import dev.dertyp.services.settings.ServerSettingsService
@@ -23,6 +24,7 @@ class CoreUiContributions(
     private val translationService: TranslationService,
     private val uiService: UiService,
     private val importerState: ImporterState,
+    private val playlistImportService: PlaylistImportService,
     private val userService: UserService,
     private val jobService: JobService,
     private val coverGenerationService: CoverGenerationService,
@@ -42,6 +44,9 @@ class CoreUiContributions(
         ImporterPageContribution(importerState, uiService),
         ImporterSettingsPageContribution(importerState, uiService),
         ImporterQueuePageContribution(importerState, userService),
+        PlaylistImportPageContribution(playlistImportService),
+        PlaylistImportReviewPageContribution(playlistImportService, importerState),
+        PlaylistImportMatchPageContribution(playlistImportService),
         ImporterLibraryEntryContribution(),
         ImporterHomeCardContribution(importerState),
         PlaylistCoverContribution(coverGenerationService, jobService),

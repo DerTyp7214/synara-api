@@ -2531,7 +2531,8 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
         val id: UUID,
         val title: String,
         val explicit: Boolean,
-        val tags: List<TitleTag>
+        val tags: List<TitleTag>,
+        val unlinkedUrl: Boolean
     )
 
     private fun sameEdition(row: ResultRow, incoming: InsertableAlbum): Boolean {
@@ -2658,7 +2659,8 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                             id = songId,
                             title = row[SongTable.title],
                             explicit = row[SongTable.explicit],
-                            tags = row.titleTags()
+                            tags = row.titleTags(),
+                            unlinkedUrl = isrcMatch && song.originalUrl.isNotBlank() && !legacyMatch && !providerMatch
                         )
                         return@firstOrNull true
                     }
@@ -2777,6 +2779,10 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                     entityEvents.updated(EntityType.SONG, dirtySongs.values.map { it.id })
                 }
                 logBlock("Dirty song updates")
+            }
+
+            existingSongMap.filterValues { it.unlinkedUrl }.forEach { (song, existing) ->
+                addProviderUrl(existing.id, song.originalUrl)
             }
 
             val atmosSongs = existingSongMap.filter { (song, _) -> song.atmosPath != null }

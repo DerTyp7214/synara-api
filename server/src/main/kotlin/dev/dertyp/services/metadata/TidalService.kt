@@ -50,6 +50,16 @@ class TidalService(
             maxDelay = MAX_RETRY_DELAY,
             onError = RetryOnError.THROW,
         )
+
+        private val SONG_SEARCH_RETRY_POLICY = RetryPolicy(
+            maxAttempts = 2,
+            isSuccess = { it == HttpStatusCode.OK },
+            retryOn = ::isRetryable,
+            backoff = { _, _ -> BASE_RETRY_DELAY },
+            honorRetryAfter = true,
+            maxDelay = MAX_RETRY_DELAY,
+            onError = RetryOnError.THROW,
+        )
     }
 
     private val jedisConfig by inject<RedisCacheProvider.Config>()
@@ -140,8 +150,9 @@ class TidalService(
         operation: String,
         priority: HttpClientPriority,
         user: User? = null,
+        policy: RetryPolicy = RETRY_POLICY,
     ): HttpResponse? = retryingGet(
-        policy = RETRY_POLICY,
+        policy = policy,
         label = "[$operation]",
         logger = logger,
         request = { makeRequest(url, user, priority) },
@@ -189,7 +200,28 @@ class TidalService(
         query: String,
         limit: Int,
         priority: HttpClientPriority
+    ): List<IMetadataService.Track> =
+        searchTrackIds(query, "search", priority)?.let { getTracksByIds(it) } ?: emptyList()
+
+    override suspend fun searchSongs(
+        query: String,
+        limit: Int,
+        priority: HttpClientPriority
     ): List<IMetadataService.Track> {
+        val ids = searchTrackIds(query, "searchSongs", priority, SONG_SEARCH_RETRY_POLICY)?.take(limit)
+            ?: throw MetadataUnavailableException("Tidal did not answer the song search")
+        if (ids.isEmpty()) return emptyList()
+        val tracks = getTracksByIds(ids, priority).associateBy { it.id }
+        if (tracks.isEmpty()) throw MetadataUnavailableException("Tidal did not return the found songs")
+        return ids.mapNotNull { tracks[it] }
+    }
+
+    private suspend fun searchTrackIds(
+        query: String,
+        operation: String,
+        priority: HttpClientPriority,
+        policy: RetryPolicy = RETRY_POLICY,
+    ): List<String>? {
         val url = getUrl("searchResults") {
             encodedPath += "/" + query.encodeURLParameter()
 
@@ -199,12 +231,12 @@ class TidalService(
             }
         }
 
-        val response = tidalGet(url, "search", priority) ?: return emptyList()
+        val response = tidalGet(url, operation, priority, policy = policy) ?: return null
 
         val searchResponse =
             response.body<SearchResultsSingleResourceDataDocument<TracksAttributes, TracksRelationships>>()
 
-        return getTracksByIds(searchResponse.included.map { it.id })
+        return searchResponse.included.map { it.id }
     }
 
     override suspend fun searchAlbums(

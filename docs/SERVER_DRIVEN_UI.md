@@ -277,6 +277,7 @@ Navigate to your generic page screen and `subscribe("core.importer")`. The first
 {
   "contributionId": "core.importer", "title": "Importer", "revision": 1,
   "toolbar": [
+    {"type": "button", "label": "Import playlist", "style": "TEXT", "icon": {"type": "named", "name": "PLAYLIST"}, "action": {"type": "openPage", "pageId": "core.importer.playlist"}},
     {"type": "button", "label": "Queue", "style": "TEXT", "icon": {"type": "named", "name": "QUEUE"}, "action": {"type": "openPage", "pageId": "core.importer.queue", "modal": true}},
     {"type": "button", "label": "Sync Favorites", "style": "TEXT", "icon": {"type": "named", "name": "SYNC"},
      "action": {"type": "invoke", "contributionId": "core.importer", "actionId": "syncFavourites", "confirmText": "Are you sure you want to synchronize your favorites?"}},
@@ -365,7 +366,37 @@ The settings gear opens `core.importer.settings` (modal): an "Importers" section
 
 Perform `next` (open the browser). When the login completes, both the settings page and the main page re-render with the importer marked "Authorized" and the login card gone.
 
-### 7. Share intent
+### 7. Playlist import
+
+The toolbar's "Import playlist" button opens `core.importer.playlist`. Three pages, all built from the vocabulary above, take a YouTube Music playlist from its link to a finished user playlist:
+
+| Page | Params | Content |
+|---|---|---|
+| `core.importer.playlist` | | A form with the link field and, below it, the user's recent playlist imports. |
+| `core.importer.playlist.review` | `import` | One playlist import in its current state. Its title is always "Playlist import", the name of the playlist is the first text of the body. |
+| `core.importer.playlist.match` (modal) | `track` | A `searchField` over the library and the signed-in sources to pick another song. |
+
+**Link page.** The form's `find` action answers with `next` = `openPage` of the review page. A link that is no playlist link, or a playlist that is private, unknown or empty, comes back as a `VALIDATION_ERROR` for the field `link`. The server reads the playlist before it answers, so the call can take several seconds.
+
+**Review page.** Subscribe with the `import` param. The page changes its body with the state of the import:
+
+| State | Body | Toolbar |
+|---|---|---|
+| Reading and matching | `progress` (indeterminate while the playlist is read) and the songs found so far. The search continues without the page. | |
+| Review | Three `stat`s, the sections "Needs review", "No match", "Matched" and "Left out", and a form with the playlist name. A warning `card` appears when only the library was searched or a source did not answer. | Discard |
+| Importing | `progress`, "Open playlist" (`openEntity`), the songs that are still queued and the ones left out. | Queue |
+| Done | A `card` with "Open playlist", then the failed and the left-out songs with their reason. | |
+| Failed | An error `card` with "Try again". | Discard |
+
+- A song is a `listItem` with a two-line `subtitle`: artist and length, then the match. Render the line break.
+- Its action is an `openMenu`: confirm the match, take another candidate, search, use the YouTube video or leave the song out. Every item has an `id`. After an item was chosen the page re-renders with the new state.
+- Matched songs of playlists with more than 50 songs come in collapsed sections of 50 places each, so a client that does not render lazily stays fast.
+- The form's submit has a `confirmText` that says how many songs are imported and how many are left out. Only confirmed and clearly matched songs are imported.
+- While songs are matched or imported the page re-emits about once per second.
+
+**Match page.** `search` returns options such as `tidal:123`, and the picked one is submitted with the form's `use` action. The sheet stays open, the chosen song is then the value of the field.
+
+### 8. Share intent
 
 A URL shared to the app:
 

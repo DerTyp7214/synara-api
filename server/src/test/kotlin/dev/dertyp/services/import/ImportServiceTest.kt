@@ -20,9 +20,12 @@ class ImportServiceTest {
     private val favSyncService = mockk<FavSyncService>()
     private val imageService = mockk<ImageService>()
     private val pluginManager = mockk<PluginManager>()
+    private val queueStore = mockk<ImportQueueStore>(relaxed = true) {
+        coEvery { load() } returns emptyList()
+    }
 
     private val service = ImportService(
-        importerProxy, songService, favSyncService, imageService, pluginManager, JobService()
+        importerProxy, songService, favSyncService, imageService, pluginManager, JobService(), queueStore, mockk()
     )
 
     @Test

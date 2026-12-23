@@ -137,6 +137,30 @@ Services are plain classes extending `services/Service.kt` (`startService`/`stop
 
 `SearchIndexWorker` is started only on PostgreSQL. `ServiceLifecycle` remembers every started service so `configureShutdown()` can stop them all. Most services are otherwise just called synchronously from RPC/REST handlers.
 
+## Import queue
+
+`JobService` runs every import as a job of the kind `import`, one after the other, and keeps its jobs in memory only. `ImportService` therefore writes each entry to `import_queue` (`ImportQueueTable`, read and written by `ImportQueueStore`) before it enqueues the job, under the id of the job.
+
+- **Removal:** the row is deleted when the job succeeds, fails or is cancelled by a user. It stays when the job ends because the server stops.
+- **Restore:** `ImportService.startService()` loads the rows by `position`, leaves out jobs `JobService` already knows and puts the rest in front of entries that were queued since the process started. Songs that reached the library in the meantime are not imported again.
+- **Attempts:** `attempts` counts how often an entry started. An entry that was interrupted three times is dropped with a log line, so an entry that brings the server down cannot do so forever.
+- **Follow-up work:** what happens after an import is data, an `ImportCompletion` passed to `ImportService.addToQueue(entry, completion)`: `AddToPlaylist` fills playlist slots and `LikeSongs` likes songs with their original date. It runs when the importer is done, also after a failed import, with the songs the library has by then. It can run twice without a second effect. It does not run for an import a user cancelled.
+- **Duplicates:** URLs that another queued entry already imports are removed from a new entry. An entry with a completion stays in the queue even without URLs and then only runs its completion.
+
+The `callback` of a queue entry still works for plugins, but it is not stored and is lost on a restart.
+
+## Playlist import
+
+`PlaylistImportService` (`services/import/playlist/`) turns a YouTube Music playlist into a user playlist. Each import is a draft in `playlist_import` with one `playlist_import_track` row per song, read and written by `PlaylistImportStore`. A row keeps the song as YouTube Music describes it, the candidates, the chosen one and the sources that did not answer.
+
+- **Reading and matching:** one job of the kind `playlistImport` reads the playlist (`YoutubeMusicPlaylistService`) and looks up every song (`PlaylistTrackMatcher`), first in the library, then in the signed-in Tidal and Apple Music importers. The result is saved after each song. A draft that is still in `MATCHING` on startup continues with its open songs. An error or a cancelled job ends in `FAILED`, where a retry continues as well.
+- **Review:** clear matches are chosen, uncertain ones wait for the user. Candidate ids sent by a client are looked up again. Only the owner can read or change a draft.
+- **Submit:** the switch from `REVIEW` to `SUBMITTING` is one conditional update, so a draft is submitted once. The service creates the playlist with the link as `origin` and gives song *i* the time `base + i` as `addedAt`. Playlists are sorted by `addedAt`, so songs that arrive late still get their place. Songs of the library are added at once, the rest is queued per importer in entries of 20 URLs with an `AddToPlaylist` completion.
+- **Failure:** when the submit fails, or the server stops in the middle of it, the playlist is deleted and the draft returns to `REVIEW`. Imports that were queued by then still reach the library.
+- **Result:** which songs arrived, wait or failed is not stored. It is derived from the library and the import queue.
+
+Drafts older than 30 days are deleted when a new one is created. The pages are in `services/ui/PlaylistImportContributions.kt`.
+
 ## Workers and task logs
 
 Recurring jobs are `Worker` subclasses (`services/schedule/Worker.kt`) annotated with `@WorkerTask(key, name)` (`services/schedule/WorkerTask.kt`); keys are mirrored in `common-rpc`'s `data/TaskKeys.kt`. `Worker.run` guards against overlapping runs, logs start/finish, and dynamically shares CPU threads across concurrently active workers (`runParallel`, thread grants scaled by `workers.threadMultiplier`).

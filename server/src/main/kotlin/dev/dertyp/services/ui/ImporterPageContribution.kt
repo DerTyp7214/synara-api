@@ -375,6 +375,12 @@ class ImporterPageContribution(
         val server = scope as? ServerUiRenderScope
         val items = mutableListOf<UiComponent>(
             UiComponent.Button(
+                scope.t("playlistImport.title"),
+                UiAction.OpenPage(PlaylistImportPageContribution.ID),
+                UiButtonStyle.TEXT,
+                icon = UiIcon(UiIconName.PLAYLIST)
+            ),
+            UiComponent.Button(
                 scope.t("importer.queue.title"),
                 UiAction.OpenPage(ImporterQueuePageContribution.ID, modal = true),
                 UiButtonStyle.TEXT,
@@ -655,11 +661,11 @@ class ImporterQueuePageContribution(
                     )
                 )
                 body = UiComponent.ListItem(
-                    title = entry.urls.joinToString(", "),
+                    title = entry.urls.joinToString(", ").ifEmpty { job.info.title },
                     action = UiAction.OpenMenu(
                         title = scope.t("importer.queue.type.urls"),
                         items = entry.urls.map { UiMenuItem(it, UiAction.OpenUrl(it), icon = UiIcon(UiIconName.LINK)) },
-                    ),
+                    ).takeIf { entry.urls.isNotEmpty() },
                 )
             }
 

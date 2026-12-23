@@ -193,4 +193,32 @@ class TidalServiceRetryTest : KoinTest {
         assertEquals(listOf("Artist 1"), album?.artists)
         assertEquals(5, apiRequests.get())
     }
+
+    @Test
+    fun `a song search that is not answered fails after one retry`(): Unit = runBlocking {
+        useEngine { _, _ -> respondRetryLater(HttpStatusCode.ServiceUnavailable) }
+
+        assertTrue(runCatching { tidalService.searchSongs("test") }.exceptionOrNull() is MetadataUnavailableException)
+        assertEquals(2, apiRequests.get())
+    }
+
+    @Test
+    fun `a song search without results is empty and not a failure`(): Unit = runBlocking {
+        useEngine { _, _ ->
+            respond(
+                content = """
+                    {
+                      "data": {"id": "test", "type": "searchResults", "attributes": {"trackingId": "x"}},
+                      "links": {"self": "/v2/searchResults/test"},
+                      "included": []
+                    }
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/vnd.api+json")
+            )
+        }
+
+        assertEquals(emptyList<IMetadataService.Track>(), tidalService.searchSongs("test"))
+        assertEquals(1, apiRequests.get())
+    }
 }

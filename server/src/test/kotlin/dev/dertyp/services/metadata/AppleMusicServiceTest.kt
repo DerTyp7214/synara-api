@@ -909,4 +909,98 @@ class AppleMusicServiceTest : KoinTest {
         assertEquals(LocalDate.of(2019, 6, 21), albums[0].releaseDate)
         assertEquals("https://example.com/10000x0w-999.jpg", albums[0].images[0].url)
     }
+
+    @Test
+    fun `searchSongs returns the song id and not the album id`(): Unit = runBlocking {
+        val requests = mutableListOf<String>()
+        useEngine { request ->
+            requests += "${request.url.host}${request.url.encodedPath}?${request.url.parameters["entity"]}"
+            respondJson("""{"resultCount": 2, "results": [${itunesSong()}, ${itunesSong(trackId = null)}]}""")
+        }
+
+        val song = appleMusicService.searchSongs("Test Song").single()
+
+        assertEquals("777", song.id)
+        assertEquals("67890", song.albumId)
+        assertEquals("Test Song", song.title)
+        assertEquals(listOf("Test Artist"), song.artists)
+        assertEquals(215_000L, song.duration.inWholeMilliseconds)
+        assertEquals(true, song.explicit)
+        assertEquals(listOf("itunes.apple.com/search?song"), requests)
+    }
+
+    @Test
+    fun `searchSongs uses the catalog when a developer token is available`(): Unit = runBlocking {
+        enableCatalog()
+        useEngine { request ->
+            assertEquals("/v1/catalog/us/search", request.url.encodedPath)
+            assertEquals("songs", request.url.parameters["types"])
+            assertEquals("Test Song", request.url.parameters["term"])
+            respondJson("""{"results": {"songs": {"data": [${catalogSong()}]}}}""")
+        }
+
+        val song = appleMusicService.searchSongs("Test Song").single()
+
+        assertEquals("777", song.id)
+        assertEquals("Test Song", song.title)
+        assertEquals("Test Album", song.albumTitle)
+    }
+
+    @Test
+    fun `searchSongs without catalog results is empty and does not ask iTunes`(): Unit = runBlocking {
+        enableCatalog()
+        useEngine { respondJson("""{"results": {}}""") }
+
+        assertTrue(appleMusicService.searchSongs("Nothing").isEmpty())
+        assertEquals(1, mockEngine.requestHistory.size)
+    }
+
+    @Test
+    fun `searchSongs falls back to iTunes and fails when that does not answer either`(): Unit = runBlocking {
+        enableCatalog()
+        useEngine { request ->
+            if (request.url.host == "itunes.apple.com") respondJson("""{"resultCount": 1, "results": [${itunesSong()}]}""")
+            else respondError(HttpStatusCode.Forbidden)
+        }
+        assertEquals("777", appleMusicService.searchSongs("Test Song").single().id)
+
+        useEngine { respondError(HttpStatusCode.Forbidden) }
+        assertTrue(runCatching { appleMusicService.searchSongs("Test Song") }.exceptionOrNull() is MetadataUnavailableException)
+    }
+
+    @Test
+    fun `getSongById finds the song by its own id`(): Unit = runBlocking {
+        useEngine { request ->
+            assertEquals("/lookup", request.url.encodedPath)
+            respondJson("""{"resultCount": 1, "results": [${itunesSong()}]}""")
+        }
+        assertEquals("777", appleMusicService.getSongById("777")?.id)
+        assertNull(appleMusicService.getSongById("67890"))
+
+        enableCatalog()
+        useEngine { request ->
+            assertEquals("/v1/catalog/us/songs/777", request.url.encodedPath)
+            respondJson("""{"data": [${catalogSong()}]}""")
+        }
+        assertEquals("777", appleMusicService.getSongById("777")?.id)
+    }
+
+    private fun itunesSong(trackId: Long? = 777): String = """
+        {
+          "wrapperType": "track",
+          ${trackId?.let { """"trackId": $it,""" }.orEmpty()}
+          "collectionId": 67890,
+          "artistName": "Test Artist",
+          "collectionName": "Test Album",
+          "trackName": "Test Song",
+          "trackTimeMillis": 215000,
+          "trackExplicitness": "explicit",
+          "artworkUrl100": "https://example.com/100x100bb.jpg"
+        }
+    """.trimIndent()
+
+    private fun catalogSong(): String = """
+        {"id": "777", "type": "songs", "attributes": {
+          "name": "Test Song", "artistName": "Test Artist", "albumName": "Test Album", "durationInMillis": 215000}}
+    """.trimIndent()
 }

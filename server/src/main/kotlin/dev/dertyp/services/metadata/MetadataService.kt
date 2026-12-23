@@ -17,6 +17,8 @@ import java.util.UUID
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
+class MetadataUnavailableException(message: String) : Exception(message)
+
 @OptIn(ExperimentalAtomicApi::class)
 abstract class MetadataService(
     private val providerName: String,
@@ -83,6 +85,17 @@ abstract class MetadataService(
         limit: Int = 50,
         priority: HttpClientPriority = HttpClientPriority.NORMAL
     ): List<IMetadataService.Track> = emptyList()
+
+    open suspend fun searchSongs(
+        query: String,
+        limit: Int = 25,
+        priority: HttpClientPriority = HttpClientPriority.NORMAL
+    ): List<IMetadataService.Track> = search(query, limit, priority)
+
+    open suspend fun getSongById(
+        songId: String,
+        priority: HttpClientPriority = HttpClientPriority.NORMAL
+    ): IMetadataService.Track? = getTrackById(songId, priority)
 
     override suspend fun searchAlbums(
         type: MetadataType,

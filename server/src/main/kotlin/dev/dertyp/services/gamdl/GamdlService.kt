@@ -62,6 +62,8 @@ class GamdlService(
         private const val STOREFRONT = "us"
         private const val CODEC_ALAC = "alac"
         private const val CODEC_ATMOS = "atmos"
+
+        fun songUrl(id: String) = "https://music.apple.com/$STOREFRONT/song/$id"
     }
 
     override val capabilities: Set<ImporterCapability> = setOf(
@@ -129,8 +131,6 @@ class GamdlService(
         onLiveOutput: suspend (String) -> Unit
     ): ProcessExecutionResult =
         ProcessExecutionResult(-1, "gamdl does not support favorite imports.", "")
-
-    private fun songUrl(id: String) = "https://music.apple.com/$STOREFRONT/song/$id"
 
     override suspend fun getWrapper(type: Type, ids: List<String>, user: User): IdsWrapper {
         val meta = MetadataService.getMetadataService(IMetadataService.MetadataType.appleMusic, environment)

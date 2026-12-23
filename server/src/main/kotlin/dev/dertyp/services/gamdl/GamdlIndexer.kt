@@ -188,7 +188,11 @@ class GamdlIndexer(context: PluginContext) : BaseIndexer(context, IMetadataServi
         }
 
     public override suspend fun insertableSongFromFile(audioFile: AudioFile, album: InsertableAlbum): InsertableSong {
-        val base = super.insertableSongFromFile(audioFile, album)
+        val indexed = super.insertableSongFromFile(audioFile, album)
+        val songId = audioFile.file.nameWithoutExtension
+        val base = if (indexed.originalUrl.isBlank() && songId.isNotEmpty() && songId.all { it.isDigit() }) {
+            indexed.copy(originalUrl = GamdlService.songUrl(songId))
+        } else indexed
         if (base.musicBrainzId != null) return base
         val isrc = base.isrc ?: return base
         return try {

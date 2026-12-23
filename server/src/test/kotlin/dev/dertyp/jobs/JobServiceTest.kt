@@ -1,6 +1,7 @@
 package dev.dertyp.jobs
 
 import dev.dertyp.data.UserInfo
+import dev.dertyp.plugins.JobContext
 import dev.dertyp.plugins.JobStatus
 import dev.dertyp.services.jobs.JobService
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +17,7 @@ import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.util.Collections
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
@@ -130,5 +132,46 @@ class JobServiceTest {
                 .toList()
         }
         assertEquals(listOf("one", "two"), lines)
+    }
+
+    @Test
+    fun `a job enqueued first runs before the waiting ones and keeps its id`() = runBlocking {
+        service.pause("o")
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val id = UUID.randomUUID()
+        val last = service.enqueue("o", "a", userId) { order += "a" }
+        val first = service.enqueue("o", "b", userId, id = id, first = true) { order += "b" }
+        assertEquals(id, first.id)
+        assertEquals(listOf("b", "a"), service.snapshot("o").map { it.title })
+        service.resume("o")
+        await(last.id, JobStatus.SUCCEEDED)
+        assertEquals(listOf("b", "a"), order)
+    }
+
+    @Test
+    fun `the finish handler gets every outcome once`() = runBlocking {
+        val outcomes = Collections.synchronizedList(mutableListOf<Pair<String, JobStatus>>())
+        val started = CompletableDeferred<Unit>()
+        fun enqueue(title: String, run: suspend JobContext.() -> Unit) =
+            service.enqueue("h", title, userId, onFinish = { outcomes += title to it }, run = run)
+
+        enqueue("ok") { }
+        enqueue("broken") { throw IllegalStateException("kaput") }
+        val running = enqueue("running") { started.complete(Unit); awaitCancellation() }
+        val pending = enqueue("pending") { }
+        started.await()
+        service.cancel(pending.id)
+        service.cancel(running.id)
+        withTimeout(5.seconds) { while (outcomes.size < 4) yield() }
+
+        assertEquals(
+            listOf(
+                "ok" to JobStatus.SUCCEEDED,
+                "broken" to JobStatus.FAILED,
+                "pending" to JobStatus.CANCELLED,
+                "running" to JobStatus.CANCELLED,
+            ),
+            outcomes
+        )
     }
 }

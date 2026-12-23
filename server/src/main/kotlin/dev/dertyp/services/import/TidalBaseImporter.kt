@@ -707,22 +707,18 @@ abstract class TidalBaseImporter(
                                             maxRetries = trackChunk.size,
                                             type = Type.SONG,
                                             importer = ImportBackend(id)
-                                        ) {
-                                            val songs = songService.byOriginalIds(
-                                                trackChunk.map { it.id },
-                                                user.id
-                                            )
-                                            val songIds = trackChunk.map { track ->
-                                                track.addedAt?.toInstant()
-                                                    ?.toEpochMilli() to songs.find {
-                                                    it.originalUrl.endsWith(
-                                                        "/${track.id}"
-                                                    )
-                                                }?.id
-                                            }.filterNotNull()
-                                            if (playlistId != null) userPlaylistService.addToPlaylist(
-                                                playlistId,
-                                                songIds
+                                        ),
+                                        playlistId?.let {
+                                            ImportCompletion.AddToPlaylist(
+                                                it,
+                                                trackChunk.mapNotNull { track ->
+                                                    track.addedAt?.let { addedAt ->
+                                                        ImportCompletion.AddToPlaylist.Slot(
+                                                            url = "https://tidal.com/track/${track.id}",
+                                                            addedAt = addedAt.toInstant().toEpochMilli()
+                                                        )
+                                                    }
+                                                }
                                             )
                                         }
                                     )

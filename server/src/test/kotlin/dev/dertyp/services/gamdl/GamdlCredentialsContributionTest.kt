@@ -20,7 +20,6 @@ import dev.dertyp.ui.UiAction
 import dev.dertyp.ui.UiTone
 import io.mockk.*
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -28,7 +27,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class GamdlCredentialsContributionTest {
@@ -219,7 +217,7 @@ class GamdlCredentialsContributionTest {
     @Test
     fun `sign-in state changes refresh the contribution`(): Unit = runBlocking {
         val changes = async { contribution.changes(scope()).first() }
-        delay(300.milliseconds)
+        withTimeout(5.seconds) { state.subscriptionCount.first { it > 0 } }
         state.value = State.AwaitingCode
         withTimeout(5.seconds) { changes.await() }
     }
