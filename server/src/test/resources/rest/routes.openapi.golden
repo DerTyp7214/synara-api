@@ -146,6 +146,7 @@ POST /image/generateMosaicImage IImageService.generateMosaicImage | Generate a m
 POST /image/image IImageService.createImage | Store a new image on the server. | image | - | origin:query | body:yes
 GET /image/imageData/{id} IImageService.getImageData | Retrieve the raw binary data of an image. | image | - | id:path,size:query | body:no
 POST /image/moveImages IImageService.moveImages | Batch update image file paths. | image | - | oldPath:query,newPath:query | body:no
+GET /import/albums IImportService.searchAlbums | Search for albums directly. Import a hit with its id as an album, e.g. IntakeItem.Id with contentType ALBUM or importIds with type ALBUM; IAlbumService.byOriginalIds tells which hits are already in the library. | import | UserAuth,ApiKeyAuth | query:query,title:query,artist:query,count:query | body:no
 GET /import/allImportServices IImportService.allImportServices | Get all available importer backends. | import | UserAuth,ApiKeyAuth | - | body:no
 GET /import/authUrl IImportService.getAuthUrl | Get the Tidal OAuth authorization URL. | import | UserAuth,ApiKeyAuth | - | body:no
 GET /import/currentImport IImportService.currentImport | Get the currently active import task. | import | UserAuth,ApiKeyAuth | - | body:no

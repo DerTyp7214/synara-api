@@ -297,6 +297,15 @@ class ImportRpcService(
     ): List<ImportSong> {
         return importService.search(call, query, title, artist, count)
     }
+
+    override suspend fun searchAlbums(
+        query: String?,
+        title: String?,
+        artist: String?,
+        count: Int
+    ): List<ImportAlbum> {
+        return importService.searchAlbums(call, query, title, artist, count)
+    }
 }
 
 @Suppress("unused")
@@ -755,6 +764,38 @@ class ImportService(
                 artists = it.artists,
                 cover = it.images.associate { image -> image.width to image.url },
                 explicit = it.explicit,
+            )
+        }
+    }
+
+    suspend fun searchAlbums(
+        call: ApplicationCall,
+        query: String?,
+        title: String?,
+        artist: String?,
+        count: Int
+    ): List<ImportAlbum> {
+        val metadataService = call.getMetadataProvider(IMetadataService.MetadataType.tidal)
+            ?: throw IllegalStateException("Tidal metadata service not available")
+
+        val searchQuery = when {
+            query != null -> query
+            title != null && artist != null -> "$title - $artist"
+            title != null -> title
+            else -> return emptyList()
+        }
+
+        return metadataService.searchAlbums(searchQuery, count).take(count).map {
+            ImportAlbum(
+                id = it.id,
+                title = it.title,
+                artists = it.artists,
+                cover = it.images.associate { image -> image.width to image.url },
+                releaseDate = it.releaseDate,
+                trackCount = it.trackCount.takeIf { tracks -> tracks > 0 },
+                explicit = it.explicit,
+                albumType = it.albumType,
+                upc = it.barcode,
             )
         }
     }

@@ -149,7 +149,44 @@ class TidalServiceTest : KoinTest {
                     )
                 }
 
+                "/v2/searchResults/ordered" -> {
+                    val albums = listOf("album-2", "album-1").joinToString(",") { id ->
+                        """{ "id": "$id", "type": "albums", "attributes": { "barcodeId": "123", "duration": "PT40M", "explicit": false, "mediaTags": [], "numberOfItems": 10, "numberOfVolumes": 1, "popularity": 0.5, "title": "$id", "type": "ALBUM" } }"""
+                    }
+                    respond(
+                        content = """
+                            {
+                              "data": { "id": "ordered", "type": "searchResults", "attributes": { "trackingId": "track-id" } },
+                              "links": { "self": "/v2/searchResults/ordered" },
+                              "included": [ $albums ]
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.api+json")
+                    )
+                }
+
                 "/v2/albums" -> {
+                    val requested = request.url.parameters.getAll("filter[id]").orEmpty()
+                    val album2 = if ("album-2" in requested) {
+                        """
+                        ,{
+                          "id": "album-2",
+                          "type": "albums",
+                          "attributes": {
+                            "barcodeId": "456",
+                            "duration": "PT12M",
+                            "explicit": true,
+                            "mediaTags": [],
+                            "numberOfItems": 3,
+                            "numberOfVolumes": 1,
+                            "popularity": 0.4,
+                            "title": "Album 2",
+                            "type": "EP"
+                          }
+                        }
+                        """.trimIndent()
+                    } else ""
                     respond(
                         content = """
                             {
@@ -174,6 +211,7 @@ class TidalServiceTest : KoinTest {
                                     "coverArt": { "links": { "self": "url" }, "data": [{"id": "cover-1", "type": "artworks"}] }
                                   }
                                 }
+                                $album2
                               ],
                               "included": [
                                 {
@@ -315,6 +353,27 @@ class TidalServiceTest : KoinTest {
 
         assertEquals(1, albums.size)
         assertEquals("Album 1", albums[0].title)
+    }
+
+    @Test
+    fun `searchAlbums maps explicit flag, release type and barcode`() = runBlocking {
+        val album = tidalService.searchAlbums("test", 10).single()
+
+        assertEquals("album-1", album.id)
+        assertEquals(false, album.explicit)
+        assertEquals("album", album.albumType)
+        assertEquals("123", album.barcode)
+        assertEquals(10, album.trackCount)
+        assertEquals(listOf("Artist 1"), album.artists)
+    }
+
+    @Test
+    fun `searchAlbums keeps the order of the search results`() = runBlocking {
+        val albums = tidalService.searchAlbums("ordered", 10)
+
+        assertEquals(listOf("album-2", "album-1"), albums.map { it.id })
+        assertEquals(true, albums[0].explicit)
+        assertEquals("ep", albums[0].albumType)
     }
 
     @Test

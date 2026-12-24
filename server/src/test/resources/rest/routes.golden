@@ -146,6 +146,7 @@ POST /image/batch IImageService.createBatch [b:images] JSON
 POST /image/generateMosaicImage IImageService.generateMosaicImage [b:image q:width q:height q:resultSize?] SSE
 POST /image/image IImageService.createImage [b:bytes q:origin?] JSON
 POST /image/moveImages IImageService.moveImages [q:oldPath q:newPath] JSON
+GET /import/albums IImportService.searchAlbums [q:query? q:title? q:artist? q:count?] JSON
 GET /import/allImportServices IImportService.allImportServices [] JSON
 GET /import/authUrl IImportService.getAuthUrl [] JSON
 GET /import/currentImport IImportService.currentImport [] JSON

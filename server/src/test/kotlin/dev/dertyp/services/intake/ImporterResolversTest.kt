@@ -19,6 +19,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -134,5 +135,29 @@ class ImporterResolversTest {
         assertEquals("importer.queued", receipt.messageKey)
         coVerify(exactly = 0) { upcomingReleases.detect(any(), any()) }
         coVerify(exactly = 1) { importService.importIds(any(), Type.ALBUM, user, ImportBackend.Tiddl.id, any()) }
+    }
+
+    @Test
+    fun `an album id without provider is imported as an album by the default importer`() = runBlocking {
+        coEvery { importService.importIds(any(), any(), any(), any(), any()) } returns (true to emptyList())
+        val item = IntakeItem.Id(provider = "", id = "321", contentType = Type.ALBUM)
+
+        assertNull(resolver(ImportBackend.Tdn).offer(listOf(item), info))
+        val offer = resolver(ImportBackend.Tiddl).offer(listOf(item), info)
+        assertNotNull(offer)
+        assertEquals(1, offer.priority)
+
+        val receipt = offer.submit!!.invoke()
+
+        assertEquals(1, receipt.accepted)
+        coVerify(exactly = 1) {
+            importService.importIds(
+                match { runBlocking { it.toList() } == listOf("321") },
+                Type.ALBUM,
+                user,
+                ImportBackend.Tiddl.id,
+                any()
+            )
+        }
     }
 }
