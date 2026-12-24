@@ -278,7 +278,8 @@ class TidalService(
             }
         }
 
-        return getAlbumsByIds(albumIds.toList())
+        val albums = getAlbumsByIds(albumIds.toList()).associateBy { it.id }
+        return albumIds.mapNotNull { albums[it] }
     }
 
     private suspend fun getImages(
@@ -626,7 +627,9 @@ class TidalService(
                         releaseDate = album.releaseDate,
                         artists = albumObj.artists(artists),
                         images = albumObj.images(images),
-                        barcode = album.barcodeId
+                        barcode = album.barcodeId,
+                        explicit = album.explicit,
+                        albumType = album.type.name.lowercase(),
                     )
                 }
             }.cacheAlbums() + getAlbumsFromCache(existing)
@@ -672,7 +675,9 @@ class TidalService(
                         releaseDate = album.releaseDate,
                         artists = albumObj.artists(artists),
                         images = albumObj.images(images),
-                        barcode = album.barcodeId
+                        barcode = album.barcodeId,
+                        explicit = album.explicit,
+                        albumType = album.type.name.lowercase(),
                     )
                 }
             }

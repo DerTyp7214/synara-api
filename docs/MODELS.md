@@ -269,6 +269,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [FavouriteImportQueueEntry](#devdertypservicesimportfavouriteimportqueueentry)
 - [FinishedImportQueueEntry](#devdertypservicesimportfinishedimportqueueentry)
 - [GamdlCredentials](#devdertypservicesimportgamdlcredentials)
+- [ImportAlbum](#devdertypservicesimportimportalbum)
 - [ImportBackend](#devdertypservicesimportimportbackend)
 - [ImportFavType](#devdertypservicesimportimportfavtype)
 - [ImportQueueEntry](#devdertypservicesimportimportqueueentry)
@@ -3311,6 +3312,21 @@ Apple Music credentials for the gamdl importer.
 | `cookiesTxt` | `String` |  |
 | `wvdBase64` | `String`? |  |
 
+### ImportAlbum <a name="devdertypservicesimportimportalbum"></a>
+Metadata for an album found.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `String` | The album ID. |
+| `title` | `String` | The title of the album. |
+| `artists` | `List`<`String`> | Collection of artist names. |
+| `cover` | `Map`<`Int`, `String`> | Map of cover image sizes to URLs. |
+| `releaseDate` | `PlatformLocalDate`? | The date the album was released. Null when unknown. |
+| `trackCount` | `Int`? | Number of tracks in the album. Null when unknown. |
+| `explicit` | `Boolean`? | Whether the album is marked explicit. Null when unknown. |
+| `albumType` | `String`? | The release type as reported by the provider: album, ep or single. Null when unknown. |
+| `upc` | `String`? | The barcode or UPC of the album. Null when unknown. |
+
 ### ImportBackend <a name="devdertypservicesimportimportbackend"></a>
 Available backend services for importing content.
 
@@ -3443,6 +3459,8 @@ External metadata for a music album.
 | `genres` | `List`<`String`> | Genres associated with the album. |
 | `additionalTitles` | `List`<`String`> | Alternative titles for the album. |
 | `barcode` | `String`? | The barcode or UPC of the album. |
+| `explicit` | `Boolean`? | Whether the album is marked explicit. Null when unknown. |
+| `albumType` | `String`? | The release type as reported by the provider: album, ep or single. Null when unknown. |
 
 ### Artist <a name="devdertypservicesmetadataimetadataserviceartist"></a>
 *Full name: `dev.dertyp.services.metadata.IMetadataService.Artist`*

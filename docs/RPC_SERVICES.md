@@ -839,6 +839,7 @@ Management of the integrated media importer.
 | `getAuthUrl` <a name="devdertypservicesimportiimportservice-getauthurl"></a> | - | `String` | **Admin** | IllegalArgumentException | Get the Tidal OAuth authorization URL. |
 | `killAllChildProcesses` <a name="devdertypservicesimportiimportservice-killallchildprocesses"></a> | - | `Unit` | **Admin** |  | Immediately stop all active importer processes. |
 | `search` <a name="devdertypservicesimportiimportservice-search"></a> | `query` (`String`?): General search query.<br>`title` (`String`?): Filter by track title.<br>`artist` (`String`?): Filter by artist name.<br>`count` (`Int`): Maximum number of results. | `List`<[ImportSong](MODELS.md#devdertypservicesimportimportsong)> | - | IllegalStateException | Search for tracks directly. |
+| `searchAlbums` <a name="devdertypservicesimportiimportservice-searchalbums"></a> | `query` (`String`?): General search query.<br>`title` (`String`?): Filter by album title.<br>`artist` (`String`?): Filter by artist name.<br>`count` (`Int`): Maximum number of results. | `List`<[ImportAlbum](MODELS.md#devdertypservicesimportimportalbum)> | - | IllegalStateException | Search for albums directly. Import a hit with its id as an album, e.g. IntakeItem.Id with contentType ALBUM or importIds with type ALBUM; IAlbumService.byOriginalIds tells which hits are already in the library. |
 
 ### ILinkResolverService <a name="devdertypservicesmetadatailinkresolverservice"></a>
 Find links to a song or album on other streaming platforms.
