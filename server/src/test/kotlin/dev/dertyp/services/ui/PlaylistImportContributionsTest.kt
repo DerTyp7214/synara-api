@@ -141,6 +141,20 @@ class PlaylistImportContributionsTest {
 
     private fun UiMenuItem.invoke(): UiAction.Invoke = action as UiAction.Invoke
 
+    /** The block of a song that needs a decision, found by the title of the song looked for. */
+    private fun List<UiComponent>.block(title: String): UiComponent.Card = of<UiComponent.Card>().first {
+        it.title == null && (it.children.getOrNull(1) as? UiComponent.ListItem)?.title == title
+    }
+
+    private fun List<UiComponent>.warning(): UiComponent.Card = of<UiComponent.Card>().single { it.title != null }
+
+    private fun UiComponent.Card.buttons(): List<UiComponent.Button> = actions.map { it as UiComponent.Button }
+
+    private fun UiComponent.Card.texts(): List<String> = children.of<UiComponent.Text>().map { it.text }
+
+    private fun UiComponent.Card.badges(): List<String> =
+        children.flatMap { it.flatten() }.of<UiComponent.Badge>().map { it.text }
+
     @Test
     fun `the first visit shows only the link form`(): Unit = runBlocking {
         val root = linkPage.render(scope()) as UiComponent.Column
@@ -285,12 +299,26 @@ class PlaylistImportContributionsTest {
             listOf("Needs review (1)" to false, "No match (1)" to false, "Matched (2)" to true, "Left out (1)" to true),
             all.of<UiComponent.Section>().map { it.title to it.collapsed },
         )
-        val row = all.row("Paper Lanterns")
-        assertEquals("Mira Voss · 3:41\nTidal: Paper Lanterns (Live) · 4:20", row.subtitle)
-        assertEquals(UiIcon.Url("https://example.org/cover.jpg"), row.icon)
-        assertNull(row.trailing)
-        assertEquals("Mira Voss · 3:41\nNot found in any source", all.row("basement demo 04").subtitle)
-        all.of<UiComponent.ListItem>().forEach { assertEquals(2, it.subtitle?.lines()?.size) }
+        val block = all.block("Paper Lanterns")
+        assertEquals(listOf("Looking for", "Found on Tidal"), block.texts())
+        val (wanted, found) = block.children.of<UiComponent.ListItem>()
+        assertEquals("Mira Voss · 3:41", wanted.subtitle)
+        assertEquals(UiIcon.Url("https://example.org/cover.jpg"), wanted.icon)
+        assertNull(wanted.action)
+        assertEquals("Paper Lanterns (Live)", found.title)
+        assertEquals("Mira Voss · 4:20", found.subtitle)
+        assertEquals(UiIcon(UiIconName.MUSIC), found.icon)
+        assertEquals(listOf("Length +39 s", "Different version"), block.badges())
+        assertEquals(
+            listOf("Use this match", "Other matches", "Search", "Use the video", "Leave out"),
+            block.buttons().map { it.label },
+        )
+        val none = all.block("basement demo 04")
+        assertEquals(listOf("Looking for", "Not found in any source"), none.texts())
+        assertTrue(none.badges().isEmpty())
+        assertEquals(listOf("Search", "Use the video", "Leave out"), none.buttons().map { it.label })
+        all.of<UiComponent.Section>().flatMap { it.children }.of<UiComponent.ListItem>()
+            .forEach { assertEquals(2, it.subtitle?.lines()?.size) }
 
         val form = all.of<UiComponent.Form>().single()
         assertEquals("Import 2 songs", form.submitLabel)
@@ -332,7 +360,7 @@ class PlaylistImportContributionsTest {
         every { imports.importSources() } returns emptyList()
         draft(tracks = listOf(library, unmatched), libraryOnly = true)
         val all = render()
-        val card = all.of<UiComponent.Card>().single()
+        val card = all.warning()
         assertEquals("Only your library was searched", card.title)
         assertEquals(UiTone.WARNING, card.tone)
         assertEquals(
@@ -345,7 +373,7 @@ class PlaylistImportContributionsTest {
         assertEquals("Create the playlist with 1 song? 1 song is left out: 1 without a match.", form.submit.confirmText)
 
         every { imports.importSources() } returns listOf(PlaylistMatchSource.TIDAL)
-        val retry = render().of<UiComponent.Card>().single().actions.single() as UiComponent.Button
+        val retry = render().warning().actions.single() as UiComponent.Button
         assertEquals("retry", (retry.action as UiAction.Invoke).actionId)
     }
 
@@ -356,27 +384,24 @@ class PlaylistImportContributionsTest {
         every { imports.repeatable(any()) } returns listOf(halfAnswered, silent)
         draft(tracks = listOf(library, halfAnswered, silent))
         val all = render()
-        val card = all.of<UiComponent.Card>().single()
+        val card = all.warning()
         assertEquals("2 songs could not be looked up everywhere", card.title)
         assertEquals("No answer from: Apple Music, Tidal", card.subtitle)
         val listed = card.children.single() as UiComponent.Section
         assertEquals("Songs (2)", listed.title)
         assertTrue(listed.collapsible)
         assertFalse(listed.collapsed)
-        val rows = listed.children.map { it as UiComponent.ListItem }
-        assertEquals(listOf("Paper Lanterns", "basement demo 04"), rows.map { it.title })
-        assertEquals(
-            "Mira Voss · 3:41\nTidal: Paper Lanterns (Live) · 4:20\nNo answer from: Apple Music",
-            rows[0].subtitle,
-        )
-        assertEquals("Mira Voss · 3:41\nNo answer from: Tidal, Apple Music", rows[1].subtitle)
-        assertEquals(UiIcon.Url("https://example.org/cover.jpg"), rows[0].icon)
-        // A song listed in the card acts exactly like its row in the sections below.
+        val blocks = listed.children.map { it as UiComponent.Card }
+        assertEquals(listOf("Paper Lanterns", "basement demo 04"), blocks.map { (it.children[1] as UiComponent.ListItem).title })
+        assertEquals(listOf("Looking for", "Found on Tidal", "No answer from: Apple Music"), blocks[0].texts())
+        assertEquals(listOf("Looking for", "No answer from: Tidal, Apple Music"), blocks[1].texts())
+        // A song listed in the card is the same block, with the same actions, as in the sections below.
         val sections = all.of<UiComponent.Section>().filter { it !== listed }.flatMap { it.children }
-        for (row in rows) {
-            assertEquals(sections.single { (it as UiComponent.ListItem).title == row.title }.let { (it as UiComponent.ListItem).action }, row.action)
-        }
-        assertEquals(listOf("confirm", "apple:4", "search", "youtube:vid2", "skip"), rows[0].menu().map { it.id })
+        blocks.forEach { assertTrue(it in sections) }
+        assertEquals(
+            listOf("Use this match", "Other matches", "Search", "Use the video", "Leave out"),
+            blocks[0].buttons().map { it.label },
+        )
 
         coEvery { imports.retry(account.id, importId) } returns Unit
         val action = (card.actions.single() as UiComponent.Button).action as UiAction.Invoke
@@ -389,7 +414,7 @@ class PlaylistImportContributionsTest {
         val many = (0..PlaylistImportReviewPageContribution.GROUP_SIZE).map { unmatched.copy(id = UUID.randomUUID(), position = it, failedSources = listOf(PlaylistMatchSource.TIDAL)) }
         every { imports.repeatable(any()) } returns many
         draft(tracks = many)
-        val listed = render().of<UiComponent.Card>().single().children.single() as UiComponent.Section
+        val listed = render().warning().children.single() as UiComponent.Section
         assertEquals(many.size, listed.children.size)
         assertTrue(listed.collapsed)
     }
@@ -467,45 +492,54 @@ class PlaylistImportContributionsTest {
     }
 
     @Test
-    fun `the menu of a song offers what fits its state`(): Unit = runBlocking {
+    fun `a song that needs a decision offers what fits its state`(): Unit = runBlocking {
         draft()
         val all = render()
-        val open = all.row("Paper Lanterns").menu()
-        assertEquals(
-            listOf(
-                "Use this match: Paper Lanterns (Live), Tidal, 4:20",
-                "Paper Lanterns · Halden Row · Apple Music, 3:55",
-                "Search for another song",
-                "Use the YouTube video (lossy audio)",
-                "Leave this song out",
-            ),
-            open.map { it.label },
-        )
-        assertEquals(open.size, open.mapNotNull { it.id }.distinct().size)
-        assertTrue(open.all { it.icon is UiIcon.Named })
+        val buttons = all.block("Paper Lanterns").buttons()
+        assertEquals(UiButtonStyle.PRIMARY, buttons[0].style)
+        assertTrue(buttons.all { it.icon is UiIcon.Named })
+        val others = (buttons[1].action as UiAction.OpenMenu).items
+        assertEquals(listOf("Paper Lanterns · Halden Row · Apple Music, 3:55"), others.map { it.label })
+        assertEquals(listOf("apple:4"), others.map { it.id })
         assertEquals(
             UiAction.OpenPage(
                 PlaylistImportMatchPageContribution.ID, mapOf("track" to uncertain.id.toString()), modal = true
             ),
-            open[2].action,
+            buttons[2].action,
         )
+        assertEquals(listOf("Search", "Use the video", "Leave out"), all.block("basement demo 04").buttons().map { it.label })
 
-        assertEquals(listOf("search", "youtube:vid3", "skip"), all.row("basement demo 04").menu().map { it.id })
         assertEquals(listOf("search", "youtube:vid1", "skip"), all.row("Slow Signal").menu().map { it.id })
         assertEquals(listOf("tidal:5", "search", "youtube:vid4"), all.row("Overpass").menu().map { it.id })
 
         every { imports.videoImportable(any()) } returns false
-        assertEquals(listOf("search", "skip"), render().row("basement demo 04").menu().map { it.id })
+        assertEquals(listOf("Search", "Leave out"), render().block("basement demo 04").buttons().map { it.label })
     }
 
     @Test
-    fun `menu actions reach the service with the song and the candidate`(): Unit = runBlocking {
+    fun `a library match shows its own cover and how it differs`(): Unit = runBlocking {
+        val cover = UUID.randomUUID()
+        val owned = candidate("x", "Paper Lanterns", PlaylistMatchSource.LIBRARY, seconds = 202, artist = "Halden Row")
+            .copy(coverId = cover, album = "Harbour Lights")
+        draft(tracks = listOf(track(0, PlaylistImportTrackState.UNCERTAIN, owned)))
+        val block = render().block("Paper Lanterns")
+        assertEquals(listOf("Looking for", "Found in your library"), block.texts())
+        val found = block.children.of<UiComponent.ListItem>()[1]
+        assertEquals("Halden Row · Harbour Lights · 3:22", found.subtitle)
+        assertEquals(UiImageRef(cover, rounded = false), found.image)
+        assertEquals(listOf("Length \u221219 s", "Different artist"), block.badges())
+        assertEquals(listOf("Use this match", "Search", "Use the video", "Leave out"), block.buttons().map { it.label })
+    }
+
+    @Test
+    fun `the buttons of a song reach the service with the song and the candidate`(): Unit = runBlocking {
         draft()
-        val open = render().row("Paper Lanterns").menu()
+        val buttons = render().block("Paper Lanterns").buttons()
+        val other = (buttons[1].action as UiAction.OpenMenu).items.single().invoke()
         coEvery { imports.confirm(account.id, uncertain.id) } returns Unit
         coEvery { imports.choose(account.id, uncertain.id, any()) } returns Unit
         coEvery { imports.skip(account.id, uncertain.id) } returns Unit
-        listOf(open[0], open[1], open[3], open[4]).map { it.invoke() }.forEach { action ->
+        listOf(buttons[0].action, other, buttons[3].action, buttons[4].action).map { it as UiAction.Invoke }.forEach { action ->
             assertEquals(PlaylistImportReviewPageContribution.ID, action.contributionId)
             assertEquals(UiInvokeStatus.OK, reviewPage.invoke(reviewScope, action.actionId, action.params).status)
         }
@@ -515,10 +549,15 @@ class PlaylistImportContributionsTest {
         coVerify(exactly = 1) { imports.skip(account.id, uncertain.id) }
 
         coEvery { imports.choose(any(), any(), any()) } throws PlaylistImportException(Reason.CANDIDATE_NOT_FOUND)
-        val refused = open[1].invoke().let { reviewPage.invoke(reviewScope, it.actionId, it.params) }
+        val refused = reviewPage.invoke(reviewScope, other.actionId, other.params)
         assertEquals(UiInvokeStatus.ERROR, refused.status)
         assertEquals("This song is no longer available. Choose another one.", refused.message)
         assertEquals(UiInvokeStatus.ERROR, reviewPage.invoke(reviewScope, "confirm", emptyMap()).status)
+
+        coEvery { imports.choose(account.id, external.id, "youtube:vid1") } returns Unit
+        val video = render().row("Slow Signal").menu().single { it.id == "youtube:vid1" }.invoke()
+        assertEquals(UiInvokeStatus.OK, reviewPage.invoke(reviewScope, video.actionId, video.params).status)
+        coVerify(exactly = 1) { imports.choose(account.id, external.id, "youtube:vid1") }
     }
 
     @Test
@@ -593,7 +632,7 @@ class PlaylistImportContributionsTest {
         }
         val keys = PlaylistImportFailure.entries.flatMap { listOf("failure.$it.title", "failure.$it.text") } +
             Reason.entries.map { "error.$it" } +
-            PlaylistMatchSource.entries.flatMap { listOf("source.$it", "sourceFailed.$it") } +
+            PlaylistMatchSource.entries.flatMap { listOf("source.$it", "sourceFailed.$it", "foundOn.$it") } +
             listOf("UNCERTAIN", "NONE", "SKIPPED").flatMap { listOf("reason.$it", "confirm.$it") }
         keys.forEach { assertTrue("playlistImport.$it" in en, it) }
     }

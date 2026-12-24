@@ -536,89 +536,122 @@
                             "type": "section",
                             "children": [
                                 {
-                                    "type": "listItem",
-                                    "title": "Paper Lanterns",
-                                    "subtitle": "Mira Voss · 3:41\nTidal: Paper Lanterns · 3:41",
-                                    "icon": {
-                                        "type": "named",
-                                        "name": "MUSIC"
-                                    },
-                                    "trailing": null,
-                                    "action": {
-                                        "type": "openMenu",
-                                        "items": [
-                                            {
-                                                "label": "Use this match: Paper Lanterns, Tidal, 3:41",
-                                                "action": {
-                                                    "type": "invoke",
-                                                    "contributionId": "core.importer.playlist.review",
-                                                    "actionId": "confirm",
-                                                    "params": {
-                                                        "track": {
-                                                            "text": "00000000-0000-0001-0000-000000000001",
-                                                            "number": null,
-                                                            "flag": null,
-                                                            "items": null
-                                                        }
-                                                    },
-                                                    "formId": null,
-                                                    "confirmText": null
-                                                },
-                                                "icon": {
-                                                    "type": "named",
-                                                    "name": "CHECK"
-                                                },
-                                                "tone": "DEFAULT",
-                                                "enabled": true,
-                                                "id": "confirm"
+                                    "type": "card",
+                                    "children": [
+                                        {
+                                            "type": "text",
+                                            "text": "Looking for",
+                                            "style": "CAPTION",
+                                            "tone": "MUTED",
+                                            "emphasis": "MEDIUM"
+                                        },
+                                        {
+                                            "type": "listItem",
+                                            "title": "Paper Lanterns",
+                                            "subtitle": "Mira Voss · 3:41",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "MUSIC"
                                             },
-                                            {
-                                                "label": "Search for another song",
-                                                "action": {
-                                                    "type": "openPage",
-                                                    "pageId": "core.importer.playlist.match",
-                                                    "params": {
-                                                        "track": "00000000-0000-0001-0000-000000000001"
-                                                    },
-                                                    "modal": true
-                                                },
-                                                "icon": {
-                                                    "type": "named",
-                                                    "name": "SEARCH"
-                                                },
-                                                "tone": "DEFAULT",
-                                                "enabled": true,
-                                                "id": "search"
+                                            "trailing": null,
+                                            "action": null,
+                                            "image": null
+                                        },
+                                        {
+                                            "type": "text",
+                                            "text": "Found on Tidal",
+                                            "style": "CAPTION",
+                                            "tone": "MUTED",
+                                            "emphasis": "MEDIUM"
+                                        },
+                                        {
+                                            "type": "listItem",
+                                            "title": "Paper Lanterns",
+                                            "subtitle": "Mira Voss · 3:41",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "MUSIC"
                                             },
-                                            {
-                                                "label": "Leave this song out",
-                                                "action": {
-                                                    "type": "invoke",
-                                                    "contributionId": "core.importer.playlist.review",
-                                                    "actionId": "skip",
-                                                    "params": {
-                                                        "track": {
-                                                            "text": "00000000-0000-0001-0000-000000000001",
-                                                            "number": null,
-                                                            "flag": null,
-                                                            "items": null
-                                                        }
-                                                    },
-                                                    "formId": null,
-                                                    "confirmText": null
+                                            "trailing": null,
+                                            "action": null,
+                                            "image": null
+                                        }
+                                    ],
+                                    "title": null,
+                                    "subtitle": null,
+                                    "icon": null,
+                                    "image": null,
+                                    "tone": "DEFAULT",
+                                    "actions": [
+                                        {
+                                            "type": "button",
+                                            "label": "Use this match",
+                                            "action": {
+                                                "type": "invoke",
+                                                "contributionId": "core.importer.playlist.review",
+                                                "actionId": "confirm",
+                                                "params": {
+                                                    "track": {
+                                                        "text": "00000000-0000-0001-0000-000000000001",
+                                                        "number": null,
+                                                        "flag": null,
+                                                        "items": null
+                                                    }
                                                 },
-                                                "icon": {
-                                                    "type": "named",
-                                                    "name": "CLOSE"
+                                                "formId": null,
+                                                "confirmText": null
+                                            },
+                                            "style": "PRIMARY",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "CHECK"
+                                            },
+                                            "enabled": true
+                                        },
+                                        {
+                                            "type": "button",
+                                            "label": "Search",
+                                            "action": {
+                                                "type": "openPage",
+                                                "pageId": "core.importer.playlist.match",
+                                                "params": {
+                                                    "track": "00000000-0000-0001-0000-000000000001"
                                                 },
-                                                "tone": "DEFAULT",
-                                                "enabled": true,
-                                                "id": "skip"
-                                            }
-                                        ],
-                                        "title": "Paper Lanterns"
-                                    },
-                                    "image": null
+                                                "modal": true
+                                            },
+                                            "style": "SECONDARY",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "SEARCH"
+                                            },
+                                            "enabled": true
+                                        },
+                                        {
+                                            "type": "button",
+                                            "label": "Leave out",
+                                            "action": {
+                                                "type": "invoke",
+                                                "contributionId": "core.importer.playlist.review",
+                                                "actionId": "skip",
+                                                "params": {
+                                                    "track": {
+                                                        "text": "00000000-0000-0001-0000-000000000001",
+                                                        "number": null,
+                                                        "flag": null,
+                                                        "items": null
+                                                    }
+                                                },
+                                                "formId": null,
+                                                "confirmText": null
+                                            },
+                                            "style": "TEXT",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "CLOSE"
+                                            },
+                                            "enabled": true
+                                        }
+                                    ]
                                 }
                             ],
                             "title": "Needs review (1)",
@@ -629,64 +662,85 @@
                             "type": "section",
                             "children": [
                                 {
-                                    "type": "listItem",
-                                    "title": "Rooftop session, June",
-                                    "subtitle": "Mira Voss · 3:41\nNot found in any source",
-                                    "icon": {
-                                        "type": "named",
-                                        "name": "MUSIC"
-                                    },
-                                    "trailing": null,
-                                    "action": {
-                                        "type": "openMenu",
-                                        "items": [
-                                            {
-                                                "label": "Search for another song",
-                                                "action": {
-                                                    "type": "openPage",
-                                                    "pageId": "core.importer.playlist.match",
-                                                    "params": {
-                                                        "track": "00000000-0000-0001-0000-000000000002"
-                                                    },
-                                                    "modal": true
-                                                },
-                                                "icon": {
-                                                    "type": "named",
-                                                    "name": "SEARCH"
-                                                },
-                                                "tone": "DEFAULT",
-                                                "enabled": true,
-                                                "id": "search"
+                                    "type": "card",
+                                    "children": [
+                                        {
+                                            "type": "text",
+                                            "text": "Looking for",
+                                            "style": "CAPTION",
+                                            "tone": "MUTED",
+                                            "emphasis": "MEDIUM"
+                                        },
+                                        {
+                                            "type": "listItem",
+                                            "title": "Rooftop session, June",
+                                            "subtitle": "Mira Voss · 3:41",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "MUSIC"
                                             },
-                                            {
-                                                "label": "Leave this song out",
-                                                "action": {
-                                                    "type": "invoke",
-                                                    "contributionId": "core.importer.playlist.review",
-                                                    "actionId": "skip",
-                                                    "params": {
-                                                        "track": {
-                                                            "text": "00000000-0000-0001-0000-000000000002",
-                                                            "number": null,
-                                                            "flag": null,
-                                                            "items": null
-                                                        }
-                                                    },
-                                                    "formId": null,
-                                                    "confirmText": null
+                                            "trailing": null,
+                                            "action": null,
+                                            "image": null
+                                        },
+                                        {
+                                            "type": "text",
+                                            "text": "Not found in any source",
+                                            "style": "BODY",
+                                            "tone": "MUTED",
+                                            "emphasis": "MEDIUM"
+                                        }
+                                    ],
+                                    "title": null,
+                                    "subtitle": null,
+                                    "icon": null,
+                                    "image": null,
+                                    "tone": "DEFAULT",
+                                    "actions": [
+                                        {
+                                            "type": "button",
+                                            "label": "Search",
+                                            "action": {
+                                                "type": "openPage",
+                                                "pageId": "core.importer.playlist.match",
+                                                "params": {
+                                                    "track": "00000000-0000-0001-0000-000000000002"
                                                 },
-                                                "icon": {
-                                                    "type": "named",
-                                                    "name": "CLOSE"
+                                                "modal": true
+                                            },
+                                            "style": "SECONDARY",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "SEARCH"
+                                            },
+                                            "enabled": true
+                                        },
+                                        {
+                                            "type": "button",
+                                            "label": "Leave out",
+                                            "action": {
+                                                "type": "invoke",
+                                                "contributionId": "core.importer.playlist.review",
+                                                "actionId": "skip",
+                                                "params": {
+                                                    "track": {
+                                                        "text": "00000000-0000-0001-0000-000000000002",
+                                                        "number": null,
+                                                        "flag": null,
+                                                        "items": null
+                                                    }
                                                 },
-                                                "tone": "DEFAULT",
-                                                "enabled": true,
-                                                "id": "skip"
-                                            }
-                                        ],
-                                        "title": "Rooftop session, June"
-                                    },
-                                    "image": null
+                                                "formId": null,
+                                                "confirmText": null
+                                            },
+                                            "style": "TEXT",
+                                            "icon": {
+                                                "type": "named",
+                                                "name": "CLOSE"
+                                            },
+                                            "enabled": true
+                                        }
+                                    ]
                                 }
                             ],
                             "title": "No match (1)",

@@ -14,6 +14,11 @@ internal data class TrackSimilarity(
     val rating: PlaylistMatchRating,
     val differences: Int,
     val durationGapMs: Long,
+    val otherArtist: Boolean = false,
+    val otherTitle: Boolean = false,
+    val otherVersion: Boolean = false,
+    /** Both lengths are known and differ by more than the tolerance. */
+    val otherLength: Boolean = false,
 )
 
 internal class TrackProfile(track: YoutubeMusicTrack) {
@@ -56,6 +61,10 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
                 rating = rating,
                 differences = listOf(sharedArtist, sameTitle, sameVersion, closeDuration).count { !it },
                 durationGapMs = gap ?: Long.MAX_VALUE,
+                otherArtist = !sharedArtist,
+                otherTitle = !sameTitle,
+                otherVersion = !sameVersion,
+                otherLength = gap != null && !closeDuration,
             )
         }.minWith(compareBy({ it.rating }, { it.differences }))
     }
