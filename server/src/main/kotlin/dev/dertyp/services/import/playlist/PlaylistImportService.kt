@@ -184,9 +184,13 @@ class PlaylistImportService(
     }
 
     suspend fun discard(user: UUID, id: UUID) {
-        ownImport(user, id)
-        if (!store.delete(id, user)) throw PlaylistImportException(Reason.NOT_EDITABLE)
+        val draft = ownImport(user, id)
+        if (draft.status == PlaylistImportStatus.SUBMITTING) throw PlaylistImportException(Reason.NOT_EDITABLE)
+        // Stop the matching job first so it does not keep writing while the rows go away. Whatever
+        // it still writes afterwards (saveMatch, move, fail on finish) only updates rows by id and
+        // touches nothing once they are deleted.
         matchingJobs().filter { it.payload == id }.forEach { jobService.cancel(it.id) }
+        if (!store.delete(id, user)) throw PlaylistImportException(Reason.NOT_EDITABLE)
         changed(id, user)
     }
 

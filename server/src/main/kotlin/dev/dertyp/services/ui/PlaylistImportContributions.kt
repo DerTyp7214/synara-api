@@ -594,7 +594,7 @@ class PlaylistImportReviewPageContribution(
     override suspend fun toolbar(scope: UiRenderScope): List<UiComponent> {
         val draft = draft(scope) ?: return emptyList()
         return when (draft.status) {
-            PlaylistImportStatus.REVIEW, PlaylistImportStatus.FAILED -> listOf(
+            PlaylistImportStatus.MATCHING, PlaylistImportStatus.REVIEW, PlaylistImportStatus.FAILED -> listOf(
                 UiComponent.Button(
                     scope.t("playlistImport.discard"),
                     UiAction.Invoke(
@@ -617,7 +617,7 @@ class PlaylistImportReviewPageContribution(
                 ),
             )
 
-            PlaylistImportStatus.MATCHING, PlaylistImportStatus.SUBMITTING -> emptyList()
+            PlaylistImportStatus.SUBMITTING -> emptyList()
         }
     }
 

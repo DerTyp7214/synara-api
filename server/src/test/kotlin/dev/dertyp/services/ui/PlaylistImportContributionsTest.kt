@@ -250,6 +250,24 @@ class PlaylistImportContributionsTest {
         assertNull(all.row("Slow Signal").action)
         assertTrue(all.of<UiComponent.ListItem>().none { it.title == "Later" })
         assertTrue(all.of<UiComponent.Form>().isEmpty())
+        val discard = toolbar().single().action as UiAction.Invoke
+        assertEquals("discard", discard.actionId)
+        assertEquals("Discard this playlist import? Your choices are lost.", discard.confirmText)
+    }
+
+    @Test
+    fun `an import can be discarded while it is still matching and the page then says it is gone`(): Unit = runBlocking {
+        draft(PlaylistImportStatus.MATCHING, listOf(library, track(1, PlaylistImportTrackState.PENDING)))
+        val discard = toolbar().single().action as UiAction.Invoke
+        coEvery { imports.discard(account.id, importId) } returns Unit
+
+        val result = reviewPage.invoke(reviewScope, discard.actionId, discard.params)
+
+        assertEquals(UiInvokeStatus.OK, result.status)
+        assertTrue(result.refresh)
+        coVerify(exactly = 1) { imports.discard(account.id, importId) }
+        coEvery { imports.find(account.id, importId) } returns null
+        assertTrue(reviewPage.render(reviewScope) is UiComponent.EmptyState)
         assertTrue(toolbar().isEmpty())
     }
 
