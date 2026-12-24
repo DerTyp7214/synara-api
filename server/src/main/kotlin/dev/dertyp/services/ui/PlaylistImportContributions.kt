@@ -263,6 +263,7 @@ class PlaylistImportReviewPageContribution(
 
     private fun review(scope: UiRenderScope, draft: PlaylistImport): List<UiComponent> = listOfNotNull(
         searchWarning(scope, draft),
+        searchWarningSongs(scope, draft),
         UiComponent.Row(
             children = listOf(
                 UiComponent.Stat(
@@ -316,21 +317,27 @@ class PlaylistImportReviewPageContribution(
         }
         val affected = imports.repeatable(draft)
         if (affected.isEmpty()) return null
-        val withVideo = imports.videoImportable(affected.first())
         return UiComponent.Card(
             title = scope.counted("playlistImport.sourceFailed.title", affected.size),
             subtitle = silentSources(scope, affected.flatMap { it.failedSources }),
             icon = UiIcon(UiIconName.WARNING),
             tone = UiTone.WARNING,
-            children = listOf(
-                UiComponent.Section(
-                    title = scope.t("playlistImport.sourceFailed.section", "count" to affected.size.toString()),
-                    collapsible = true,
-                    collapsed = affected.size > GROUP_SIZE,
-                    children = affected.map { decision(scope, it, withVideo) },
-                ),
-            ),
+            children = emptyList(),
             actions = listOf(searchAgain),
+        )
+    }
+
+    /** The songs behind the lookup warning, as a section of its own below the card (no cards inside the card). */
+    private fun searchWarningSongs(scope: UiRenderScope, draft: PlaylistImport): UiComponent? {
+        if (draft.libraryOnly) return null
+        val affected = imports.repeatable(draft)
+        if (affected.isEmpty()) return null
+        val withVideo = imports.videoImportable(affected.first())
+        return UiComponent.Section(
+            title = scope.t("playlistImport.sourceFailed.section", "count" to affected.size.toString()),
+            collapsible = true,
+            collapsed = affected.size > GROUP_SIZE,
+            children = affected.map { decision(scope, it, withVideo) },
         )
     }
 

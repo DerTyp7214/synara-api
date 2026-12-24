@@ -387,8 +387,11 @@ class PlaylistImportContributionsTest {
         val card = all.warning()
         assertEquals("2 songs could not be looked up everywhere", card.title)
         assertEquals("No answer from: Apple Music, Tidal", card.subtitle)
-        val listed = card.children.single() as UiComponent.Section
-        assertEquals("Songs (2)", listed.title)
+        assertTrue(card.children.isEmpty())
+        val listed = all.of<UiComponent.Section>().single { it.title == "Not looked up everywhere (2)" }
+        // The section follows the card directly on the page.
+        val page = (reviewPage.render(reviewScope) as UiComponent.Column).children
+        assertEquals(page.indexOf(card) + 1, page.indexOf(listed))
         assertTrue(listed.collapsible)
         assertFalse(listed.collapsed)
         val blocks = listed.children.map { it as UiComponent.Card }
@@ -414,7 +417,7 @@ class PlaylistImportContributionsTest {
         val many = (0..PlaylistImportReviewPageContribution.GROUP_SIZE).map { unmatched.copy(id = UUID.randomUUID(), position = it, failedSources = listOf(PlaylistMatchSource.TIDAL)) }
         every { imports.repeatable(any()) } returns many
         draft(tracks = many)
-        val listed = render().warning().children.single() as UiComponent.Section
+        val listed = render().of<UiComponent.Section>().single { it.title?.startsWith("Not looked up everywhere") == true }
         assertEquals(many.size, listed.children.size)
         assertTrue(listed.collapsed)
     }
