@@ -296,7 +296,10 @@
             "icon": "PLAYLIST",
             "order": 0,
             "cardSize": null,
-            "hooks": [],
+            "hooks": [
+                "SHARE_TEXT",
+                "SHARE_URL"
+            ],
             "access": {
                 "requiresAdmin": false,
                 "capabilities": [

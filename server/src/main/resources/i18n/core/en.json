@@ -186,6 +186,8 @@
   "playlistImport.description": "Paste a YouTube Music playlist link. Synara looks for every song in your library and in the sources it can import from.",
   "playlistImport.link": "Playlist link",
   "playlistImport.find": "Find songs",
+  "playlistImport.hook.open": "Import playlist",
+  "playlistImport.hook.openDescription": "Read the YouTube playlist and match its songs",
   "playlistImport.recent": "Your playlist imports",
   "playlistImport.unnamed": "YouTube Music playlist",
   "playlistImport.service": "YouTube Music",

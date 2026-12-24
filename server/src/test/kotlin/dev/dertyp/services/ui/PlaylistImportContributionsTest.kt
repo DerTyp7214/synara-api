@@ -5,9 +5,11 @@ import dev.dertyp.data.ApiVersion
 import dev.dertyp.data.User
 import dev.dertyp.data.UserCapability
 import dev.dertyp.data.UserInfo
+import dev.dertyp.plugins.UiHookOffer
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.import.playlist.*
 import dev.dertyp.services.import.playlist.PlaylistImportException.Reason
+import dev.dertyp.services.youtube.YoutubeMusicPlaylistService
 import dev.dertyp.services.youtube.YoutubeMusicTrack
 import dev.dertyp.ui.*
 import io.mockk.coEvery
@@ -31,6 +33,8 @@ class PlaylistImportContributionsTest {
         every { importSources() } returns listOf(PlaylistMatchSource.TIDAL)
         every { repeatable(any()) } returns emptyList()
         coEvery { recent(any()) } returns emptyList()
+        val reader = YoutubeMusicPlaylistService()
+        every { playlistLink(any()) } answers { reader.playlistLink(firstArg()) }
     }
     private val importerState = mockk<ImporterState> { every { authChanges } returns emptyFlow() }
     private val translations = TranslationService(UiRegistry())
@@ -652,5 +656,48 @@ class PlaylistImportContributionsTest {
                 assertFalse(Regex("""\{\w+}""").containsMatchIn(text), text)
             }
         }
+    }
+
+    private fun shareOffer(event: UiHookEvent) = runBlocking { linkPage.onHook(scope(), event) }
+
+    private fun assertOpensWith(link: String, offer: UiHookOffer?) {
+        assertEquals("playlistImport.hook.open", offer!!.titleKey)
+        assertEquals(UiIcon(UiIconName.PLAYLIST), offer.icon)
+        assertEquals(
+            UiAction.OpenPage(PlaylistImportPageContribution.ID, mapOf(PlaylistImportPageContribution.FIELD_LINK to link)),
+            offer.action,
+        )
+    }
+
+    @Test
+    fun `shared music playlist url offers the import page prefilled`() {
+        val link = "https://music.youtube.com/playlist?list=PLabc123_-x"
+        assertOpensWith(link, shareOffer(UiHookEvent.ShareUrl(link)))
+        assertEquals(setOf(UiHookKind.SHARE_URL, UiHookKind.SHARE_TEXT), linkPage.hooks)
+    }
+
+    @Test
+    fun `shared watch url with a list offers the import page`() {
+        val link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123"
+        assertOpensWith(link, shareOffer(UiHookEvent.ShareUrl(link)))
+    }
+
+    @Test
+    fun `shared video url without a list is not offered`() {
+        assertNull(shareOffer(UiHookEvent.ShareUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")))
+        assertNull(shareOffer(UiHookEvent.ShareUrl("https://youtu.be/dQw4w9WgXcQ")))
+    }
+
+    @Test
+    fun `shared text offers only the playlist url inside it`() {
+        val link = "https://music.youtube.com/playlist?list=PLabc123"
+        assertOpensWith(link, shareOffer(UiHookEvent.ShareText("Check this out $link\nso good")))
+        assertNull(shareOffer(UiHookEvent.ShareText("Check this out, no link here")))
+    }
+
+    @Test
+    fun `non youtube urls are not offered`() {
+        assertNull(shareOffer(UiHookEvent.ShareUrl("https://example.org/playlist?list=PLabc123")))
+        assertNull(shareOffer(UiHookEvent.ShareText("https://example.org/playlist?list=PLabc123")))
     }
 }

@@ -4,6 +4,7 @@ import dev.dertyp.core.toUUIDOrNull
 import dev.dertyp.data.UserCapability
 import dev.dertyp.plugins.UiAccess
 import dev.dertyp.plugins.UiContribution
+import dev.dertyp.plugins.UiHookOffer
 import dev.dertyp.plugins.UiRenderScope
 import dev.dertyp.services.import.playlist.*
 import dev.dertyp.services.import.playlist.PlaylistImportException.Reason
@@ -66,6 +67,7 @@ class PlaylistImportPageContribution(private val imports: PlaylistImportService)
     descriptionKey = "playlistImport.description",
     icon = UiIcon(UiIconName.PLAYLIST),
     access = UiAccess(capabilities = setOf(UserCapability.IMPORT)),
+    hooks = setOf(UiHookKind.SHARE_URL, UiHookKind.SHARE_TEXT),
 ) {
     companion object {
         const val ID = "core.importer.playlist"
@@ -144,6 +146,21 @@ class PlaylistImportPageContribution(private val imports: PlaylistImportService)
     )
 
     override fun changes(scope: UiRenderScope): Flow<Unit> = imports.changes(scope.user.id)
+
+    override suspend fun onHook(scope: UiRenderScope, event: UiHookEvent): UiHookOffer? {
+        val link = imports.playlistLink(
+            when (event) {
+                is UiHookEvent.ShareUrl -> event.url
+                is UiHookEvent.ShareText -> event.text
+            },
+        ) ?: return null
+        return UiHookOffer(
+            titleKey = "playlistImport.hook.open",
+            descriptionKey = "playlistImport.hook.openDescription",
+            icon = UiIcon(UiIconName.PLAYLIST),
+            action = UiAction.OpenPage(id, params = mapOf(FIELD_LINK to link)),
+        )
+    }
 
     override suspend fun invoke(scope: UiRenderScope, actionId: String, values: Map<String, UiValue>): UiInvokeResult {
         if (actionId != ACTION_FIND) return super.invoke(scope, actionId, values)
