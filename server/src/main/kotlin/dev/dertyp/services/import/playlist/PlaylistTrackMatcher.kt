@@ -245,7 +245,7 @@ class PlaylistTrackMatcher(
     private fun videoUrl(track: YoutubeMusicTrack): String = "https://www.youtube.com/watch?v=${track.videoId}"
 
     private fun searchTerms(parts: List<String>): String =
-        parts.joinToString(" ").replace(nonSearchable, " ").trim()
+        parts.joinToString(" ").plainText().replace(nonSearchable, " ").trim()
 
     private fun SourceResult.isClear(): Boolean = rated.any { it.candidate.rating == PlaylistMatchRating.CLEAR }
 
