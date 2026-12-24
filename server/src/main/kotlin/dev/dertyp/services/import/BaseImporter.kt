@@ -66,6 +66,12 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
     abstract val importCommand: MutableList<String>
     abstract val favImportCommand: MutableList<String>
 
+    /**
+     * Output files this [command] writes to, if the importer can tell them in advance. They are indexed even
+     * when they predate the run (the tool skipped them because they already existed), unlike other old files.
+     */
+    internal open fun expectedOutputPaths(command: Collection<String>): List<Path> = emptyList()
+
     internal open suspend fun handleErrors(
         command: Collection<String>,
         result: ProcessExecutionResult,
@@ -120,6 +126,16 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
             }
 
             logProxy("Found ${pathLines.size} files since the import started.")
+
+            val known = pathLines.map { Path(it).normalize() }.toSet()
+            val existingOutputs = expectedOutputPaths(command)
+                .map { it.toAbsolutePath().normalize() }
+                .filter { it !in known }
+                .distinct()
+            if (existingOutputs.isNotEmpty()) {
+                logProxy("Found ${existingOutputs.size} already existing output files of this import.")
+                pathLines.addAll(existingOutputs.map { it.absolutePathString() })
+            }
 
             paths.addAll(pathLines.map { Path(it) }.filter { it.exists() }.toMutableList())
 

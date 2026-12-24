@@ -306,13 +306,11 @@ class SoundcloudService(
 
             if (finalTitle != null || finalArtist != null) {
                 cmd.add("--postprocessor-args")
-                val metadataFields = mutableListOf<String>()
-                finalTitle?.let { metadataFields.add("title='$it'") }
-                finalArtist?.let { metadataFields.add("artist='$it'") }
-                finalAlbum?.let { metadataFields.add("album='$it'") }
-                finalDate?.let { metadataFields.add("date='$it'") }
-
-                cmd.add("ffmpeg:" + metadataFields.joinToString(" ") { "-metadata $it" })
+                cmd.add(
+                    ffmpegMetadataArgs(
+                        listOf("title" to finalTitle, "artist" to finalArtist, "album" to finalAlbum, "date" to finalDate)
+                    )
+                )
             }
 
             if (finalCoverUrl != null) {
