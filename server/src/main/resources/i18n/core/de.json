@@ -186,6 +186,8 @@
   "playlistImport.description": "Füge einen Playlist-Link von YouTube Music ein. Synara sucht jeden Song in deiner Bibliothek und in den Quellen, aus denen importiert werden kann.",
   "playlistImport.link": "Playlist-Link",
   "playlistImport.find": "Songs suchen",
+  "playlistImport.hook.open": "Playlist importieren",
+  "playlistImport.hook.openDescription": "Die YouTube-Playlist einlesen und ihre Songs zuordnen",
   "playlistImport.recent": "Deine Playlist-Importe",
   "playlistImport.unnamed": "YouTube-Music-Playlist",
   "playlistImport.service": "YouTube Music",

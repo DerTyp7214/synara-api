@@ -87,6 +87,9 @@ class PlaylistImportService(
         return id
     }
 
+    /** The playlist link inside [text] (a bare link or shared text containing one), or null when there is none. */
+    fun playlistLink(text: String): String? = reader.playlistLink(text)
+
     suspend fun find(user: UUID, id: UUID): PlaylistImport? = store.load(id, user)
 
     suspend fun recent(user: UUID): List<PlaylistImport> = store.recent(user, RECENT_LIMIT)

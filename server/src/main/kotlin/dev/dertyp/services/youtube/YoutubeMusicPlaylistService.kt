@@ -66,6 +66,10 @@ class YoutubeMusicPlaylistService : Service() {
         return url.parameters["list"]?.takeIf { PLAYLIST_ID.matches(it) }
     }
 
+    /** The first whitespace-separated token of [text] that is a playlist link, as it was written. */
+    fun playlistLink(text: String): String? =
+        text.split(WHITESPACE).firstOrNull { it.isNotEmpty() && "." in it && playlistId(it) != null }
+
     suspend fun fetch(
         playlistId: String,
         priority: HttpClientPriority = HttpClientPriority.NORMAL,
@@ -187,5 +191,6 @@ class YoutubeMusicPlaylistService : Service() {
     private companion object {
         const val PODCAST_EPISODE = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
         val PLAYLIST_ID = Regex("[A-Za-z0-9_-]+")
+        private val WHITESPACE = Regex("\\s+")
     }
 }
