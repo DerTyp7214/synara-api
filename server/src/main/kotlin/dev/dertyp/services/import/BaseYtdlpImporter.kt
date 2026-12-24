@@ -38,20 +38,22 @@ abstract class BaseYtdlpImporter(
     }
 
     /**
-     * The audio files a fixed `-o <dir>/<name>.%(ext)s` output template resolves to. yt-dlp leaves a file
-     * that already exists untouched (no new mtime), so these are not found by the modified-since scan.
-     * Templates with any other field than the trailing extension are not resolvable and yield nothing.
+     * The audio files a fixed `-o <dir>/<name>.%(ext)s` output template resolves to. Only these are collected
+     * for such a command: a modified-since scan would also pick up files of earlier imports whose mtime changed
+     * during this run (late tagging, indexing), and it misses a file yt-dlp skipped because it already existed.
+     * Templates with any other field than the trailing extension are not resolvable and yield null, so the
+     * modified-since scan applies to them (and to commands without `-o`).
      */
-    override fun expectedOutputPaths(command: Collection<String>): List<Path> {
+    override fun expectedOutputPaths(command: Collection<String>): List<Path>? {
         val args = command.toList()
         val index = args.lastIndexOf("-o")
-        val template = args.getOrNull(index + 1)?.takeIf { index >= 0 } ?: return emptyList()
-        if (!template.endsWith(EXT_SUFFIX)) return emptyList()
+        val template = args.getOrNull(index + 1)?.takeIf { index >= 0 } ?: return null
+        if (!template.endsWith(EXT_SUFFIX)) return null
         val base = template.removeSuffix(EXT_SUFFIX)
-        if (base.isBlank() || base.contains("%(")) return emptyList()
+        if (base.isBlank() || base.contains("%(")) return null
 
-        val baseFile = File(base).let { if (it.isAbsolute) it else File(workingDirectory ?: return emptyList(), base) }
-        val dir = baseFile.parentFile?.toPath() ?: return emptyList()
+        val baseFile = File(base).let { if (it.isAbsolute) it else File(workingDirectory ?: return null, base) }
+        val dir = baseFile.parentFile?.toPath() ?: return null
         if (!dir.isDirectory()) return emptyList()
         val prefix = baseFile.name + "."
         return dir.listDirectoryEntries()
@@ -60,6 +62,14 @@ abstract class BaseYtdlpImporter(
 
     companion object {
         private const val EXT_SUFFIX = ".%(ext)s"
+
+        /**
+         * The artist tag value: [names] trimmed, blanks dropped, each artist once in first-seen order, joined
+         * with [delimiter]. yt-dlp and MusicBrainz credits can repeat an artist (`A, A`), which would end up
+         * as a repeated artist in the tag.
+         */
+        fun joinArtists(names: List<String?>, delimiter: String): String =
+            names.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.distinct().joinToString(delimiter)
 
         /** POSIX shell single-quoting: the result is read back as exactly [value] by shlex.split. */
         fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"

@@ -112,6 +112,63 @@ class YoutubeLeftoverFilesTest {
     }
 
     @Test
+    fun `a file of another import touched during the run is not collected`() = runBlocking {
+        val previous = oldFile("prevVid/prevVid.flac")
+        val own = tempDir.resolve("vid123/vid123.flac")
+        coEvery { executeCommand(any(), any(), any(), any(), any(), any()) } coAnswers {
+            Files.createDirectories(own.parent)
+            Files.createFile(own)
+            Files.setLastModifiedTime(own, FileTime.fromMillis(System.currentTimeMillis() + 5_000))
+            // e.g. the previous import's file being re-tagged while this one runs
+            Files.setLastModifiedTime(previous, FileTime.fromMillis(System.currentTimeMillis() + 10_000))
+            ProcessExecutionResult(0, "", "")
+        }
+
+        val filesFound = mutableListOf<Path>()
+        val command = listOf("yt-dlp", "-o", "vid123/vid123.%(ext)s", "https://www.youtube.com/watch?v=vid123")
+        val (_, paths) = service.collectImportedFiles(command, 0, 0, { true }, null, {}) { filesFound.addAll(it) }
+
+        val expected = listOf(own.toAbsolutePath().normalize())
+        assertEquals(expected, paths)
+        assertEquals(expected, filesFound)
+        coVerify { indexer.queue(expected, emptyList(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a failed download with a fixed template collects nothing, even with other fresh files around`() =
+        runBlocking {
+            coEvery { executeCommand(any(), any(), any(), any(), any(), any()) } coAnswers {
+                val other = tempDir.resolve("otherVid/otherVid.flac")
+                Files.createDirectories(other.parent)
+                Files.createFile(other)
+                Files.setLastModifiedTime(other, FileTime.fromMillis(System.currentTimeMillis() + 5_000))
+                ProcessExecutionResult(1, "", "ERROR: unavailable")
+            }
+
+            val command = listOf("yt-dlp", "-o", "vid123/vid123.%(ext)s", "https://www.youtube.com/watch?v=vid123")
+            val (_, paths) = service.collectImportedFiles(command, 0, 0, { true }, null, {})
+
+            assertEquals(emptyList<Path>(), paths)
+        }
+
+    @Test
+    fun `without a fixed template the modified-since scan still collects new files`() = runBlocking {
+        oldFile("old/old.flac")
+        val fresh = tempDir.resolve("pl/a.flac")
+        coEvery { executeCommand(any(), any(), any(), any(), any(), any()) } coAnswers {
+            Files.createDirectories(fresh.parent)
+            Files.createFile(fresh)
+            Files.setLastModifiedTime(fresh, FileTime.fromMillis(System.currentTimeMillis() + 5_000))
+            ProcessExecutionResult(0, "", "")
+        }
+
+        val command = listOf("yt-dlp", "-o", "%(playlist_id)s/%(id)s.%(ext)s", "https://www.youtube.com/playlist?list=x")
+        val (_, paths) = service.collectImportedFiles(command, 0, 0, { true }, null, {})
+
+        assertEquals(listOf(fresh.toAbsolutePath().normalize()), paths.map { it.toAbsolutePath().normalize() })
+    }
+
+    @Test
     fun `templates with other fields than the extension are not resolved`() = runBlocking {
         oldFile("vid123/vid123.flac")
         coEvery { executeCommand(any(), any(), any(), any(), any(), any()) } returns ProcessExecutionResult(0, "", "")
