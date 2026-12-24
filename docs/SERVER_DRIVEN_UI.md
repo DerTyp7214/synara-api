@@ -429,6 +429,21 @@ Show the chooser; picking an "Import with …" entry performs its `intake` actio
 5. Route share intents through `dispatchHook`, and replace native `importIds`/`importUrls` calls (external search download button, album import, recent releases) with `intake(items)` + toast/chooser.
 6. Render the home cards (`core.importer.card` ships: queue stats, current import, buttons into the importer and queue pages) and optionally the `settings` / `admin.dashboard` slots for plugin contributions.
 
+## The web client
+
+The server's own [web admin](SERVER_ADMINISTRATION.md#web-admin) at `/admin` is a client of this API over REST and Server-Sent Events. It shows the slots `admin.dashboard`, `settings` and `library` and every page reachable from them, for administrators only. It draws every component. It leaves out:
+
+- The slots of detail screens and menus, home cards and hooks.
+- The `barcodeScanner` and `externalSearch` portals. A `native` component shows its `fallback` or nothing.
+- `openEntity` and `openNative`. They show a message that this is only available in the apps.
+- The `toolbar` of form fields.
+
+Each connected `live` node holds a request open. Over HTTP/2 or HTTP/3, for example behind a reverse proxy with HTTPS, the web client keeps up to 20 of them connected per browser tab. Over HTTP/1.1 it keeps two, because browsers limit the connections to one host. They are connected in the order in which they appear, and the others are updated when their page is rendered again.
+
+The form of a component tree declares its `submit` as an `invoke`, so that object has no `type` on the wire.
+
 ## Evolving the schema
 
 New components or enum entries are only added together with a bump of `UiSchemaVersion.CURRENT`; the server downgrades trees for older clients. Clients never need to handle unknown `type` values as long as they send the header.
+
+The web client states the version it implements in `static/admin/ui-host.js` (`UI_SCHEMA_VERSION`, sent through `UI_HEADERS`). Raising the version includes adding the new parts to `ui-renderer.js`, `ui-host.js` and `icons.js` and raising that constant. `AdminUiVocabularyTest` fails while a component, action or icon is missing there.

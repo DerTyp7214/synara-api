@@ -175,7 +175,7 @@ fun Application.configureRouting() {
 
         mirrorRouting()
 
-        adminTasksRouting()
+        adminPagesRouting()
     }
 }
 

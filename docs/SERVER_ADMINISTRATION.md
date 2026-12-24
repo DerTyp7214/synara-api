@@ -110,20 +110,41 @@ The startup mirror runs in import mode, copies the whole library and also copies
 
 Only the scheme, host and port of `SETUP_FROM_MIRROR_URL` are used. Without a scheme `http://` is assumed, and without a port the server uses `8080`, also for `https://` URLs. A path is ignored, so a source behind the Synara proxy cannot be used here. Use the mirror page for that.
 
-## Task monitor
+## Web admin
 
-`GET /admin/tasks` serves the task monitor (`routing/AdminTasks.kt`, script `static/admin-tasks.js`, styles `static/admin-tasks.css`). It shows what the scheduler is doing: the tasks running now with their progress and last log lines, when every task runs next, which tasks run after which (`afterTask` chains), the one-off runs queued after a library index, the event tasks, and the last ten runs of each task.
+`GET /admin` serves the web admin, a page for administrators to run the server from a browser. It shows the same server pages as the apps: the server settings, credentials, shared listens, Philips Hue, the importer and whatever plugins add. The server describes these pages (see [Server-Driven UI](SERVER_DRIVEN_UI.md)), so a new one appears here without a change to the web admin.
 
-The page signs in like the mirror page: it posts to `/authenticate`, keeps the tokens in the `synara-auth` and `synara-refresh` cookies and renews them through `/refresh-token`. Only admin accounts get past the login. Other accounts see an error and are signed out again.
+- **Sign-in.** The page posts to `/authenticate`, keeps the tokens in the `synara-auth` and `synara-refresh` cookies and renews them through `/refresh-token`. Only admin accounts get past the login. Other accounts see an error and are signed out again.
+- **Navigation.** The sidebar lists the task monitor and the entries of the `admin.dashboard`, `settings` and `library` slots. A group without entries is hidden. An open page is part of the address (`/admin#/page/<id>?<params>`), so reload, back and bookmarks work.
+- **Live pages.** A page follows changes on the server while it is open, for example the import queue and the import log. What you typed into a form stays when the page updates. The connections are closed while the browser tab is in the background.
+- **Personal settings.** Entries of the `settings` slot belong to the account you signed in with, as in the apps.
+- **Language.** Texts from the server follow the browser's language. The web admin's own texts are English.
+- **What only the apps can do.** Opening an album, artist, playlist, song or user and the external search. The page shows a message when an entry leads there. The barcode scanner is not shown.
+- **Links.** Only `http` and `https` links are opened. When the server answers an action with a link, for example the login page of a streaming service, the page shows a dialog with that link.
+
+The page is a hand-written route (`routing/AdminPages.kt`). Its files are in `static/admin/`:
+
+| File | Content |
+|---|---|
+| `shell.js`, `admin.css` | Header, navigation, addresses, dialogs, messages and the shared styles |
+| `session.js` | Sign-in, tokens and requests |
+| `sse.js` | Event streams with reconnect |
+| `ui-host.js` | Server pages and slots, live updates and actions |
+| `ui-renderer.js`, `ui.css` | The components and forms |
+| `icons.js` | The icons |
+
+There is no build step. The page uses Preact with htm from one file in the repository, `static/vendor/preact-htm.js`: the unmodified `preact/standalone.module.js` of the npm package `htm` 3.1.1 (htm under the Apache License 2.0, the bundled Preact 10 under the MIT License). The page itself needs no internet access. Server pages can show pictures from other hosts, such as covers in a playlist import.
+
+Like the mirror page, `/admin` and `/admin/tasks` are refused by the [Synara proxy](ARCHITECTURE.md#reverse-proxy), so open them at the server's own address.
+
+### Task monitor
+
+`GET /admin/tasks` opens the task monitor, the "Tasks" entry of the web admin (script `static/admin-tasks.js`, styles `static/admin-tasks.css`). It has its own address, but the sign-in, header and navigation are those of the web admin. It shows what the scheduler is doing: the tasks running now with their progress and last log lines, when every task runs next, which tasks run after which (`afterTask` chains), the one-off runs queued after a library index, the event tasks, and the last ten runs of each task.
 
 - **Live data.** The page loads `GET /scheduledTaskConfiguration/taskOverview` and then follows `GET /scheduledTaskConfiguration/observeTaskOverview` (Server-Sent Events). The header shows when the last update arrived. A dropped stream is opened again on its own.
 - **List and Tree.** The list can be sorted by any column, filtered by trigger type, status and search text, and grouped by trigger type or time of day. The tree shows the `afterTask` chains under their first task, the post-index runs under a "Library indexed" block and everything else as standalone tasks. View, filters and the selected task are kept in the URL, so a reload shows the same view.
 - **Actions.** Run now (`triggerTask`), Cancel for a running task (`cancelTask`, the run is stored as failed with "Cancelled by an administrator"), Enable or Disable, and Edit trigger (cron, interval in seconds, after another task, or manual), all through `PUT /scheduledTaskConfiguration/configuration`. An invalid trigger is refused by the server, and the page shows its message. Queued tasks without a key can't be started, cancelled or edited.
 - **Times** are shown in the browser's time zone. Cron expressions run in the server's time zone. A next run marked with "≈" is an estimate for a task that runs after another one: the next run of the task it waits for plus that task's last successful duration.
-
-The page needs no internet access. It uses Preact with htm from one file in the repository, `static/vendor/preact-htm.js`: the unmodified `preact/standalone.module.js` of the npm package `htm` 3.1.1 (htm under the Apache License 2.0, the bundled Preact 10 under the MIT License). There is no build step.
-
-Like the mirror page, the task monitor is a hand-written route that the [Synara proxy](ARCHITECTURE.md#reverse-proxy) refuses, so open it at the server's own address.
 
 ## Discovery on the local network (mDNS)
 

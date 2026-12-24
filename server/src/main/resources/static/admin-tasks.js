@@ -1,10 +1,9 @@
-import { html, render, useState, useEffect, useMemo, useRef, useCallback } from './vendor/preact-htm.js';
+import { html, useState, useEffect, useMemo, useRef, useCallback } from './vendor/preact-htm.js';
+import { apiJson } from './admin/session.js';
 
 const OVERVIEW_URL = '/scheduledTaskConfiguration/taskOverview';
 const OVERVIEW_SSE_URL = '/scheduledTaskConfiguration/observeTaskOverview';
 const CONFIG_URL = '/scheduledTaskConfiguration/configuration';
-const AUTH_COOKIE = 'synara-auth';
-const REFRESH_COOKIE = 'synara-refresh';
 
 const TRIGGER_TYPES = {
     cron: 'dev.dertyp.data.TriggerDefinition.Cron',
@@ -67,74 +66,6 @@ const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-function getCookie(name) {
-    const parts = `; ${document.cookie}`.split(`; ${name}=`);
-    return parts.length === 2 ? parts.pop().split(';').shift() : null;
-}
-
-function storeTokens(data) {
-    const secure = location.protocol === 'https:' ? '; Secure' : '';
-    const expires = new Date(data.expiresAt).toUTCString();
-    document.cookie = `${AUTH_COOKIE}=${data.token}; path=/; expires=${expires}; SameSite=Strict${secure}`;
-    document.cookie = `${REFRESH_COOKIE}=${data.refreshToken}; path=/; max-age=2592000; SameSite=Strict${secure}`;
-}
-
-function clearTokens() {
-    document.cookie = `${AUTH_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
-    document.cookie = `${REFRESH_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
-}
-
-async function tryTokenRefresh() {
-    const refreshToken = getCookie(REFRESH_COOKIE);
-    if (!refreshToken) return false;
-    try {
-        const res = await fetch('/refresh-token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) return false;
-        storeTokens(await res.json());
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-async function apiFetch(url, options = {}) {
-    let res = await fetch(url, { credentials: 'same-origin', ...options });
-    if (res.status === 401 && await tryTokenRefresh()) {
-        res = await fetch(url, { credentials: 'same-origin', ...options });
-    }
-    return res;
-}
-
-async function errorText(res) {
-    const text = (await res.text().catch(() => '')).trim();
-    if (text.startsWith('"')) {
-        try {
-            return JSON.parse(text);
-        } catch (e) {
-            return text;
-        }
-    }
-    return text || `${res.status} ${res.statusText}`;
-}
-
-class HttpError extends Error {
-    constructor(status, message) {
-        super(message);
-        this.status = status;
-    }
-}
-
-async function apiJson(url, options) {
-    const res = await apiFetch(url, options);
-    if (!res.ok) throw new HttpError(res.status, await errorText(res));
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
-}
 
 const idOf = t => t.key ?? t.id;
 const kindOf = t => KIND_BY_WIRE[t.kind] ?? 'manual';
@@ -356,85 +287,7 @@ function History({ t, now }) {
     </span>`;
 }
 
-function Login({ notice, onLoggedIn }) {
-    const [username, setUsername] = useState('');
-    const [password, setPassword] = useState('');
-    const [error, setError] = useState(notice);
-    const [busy, setBusy] = useState(false);
-
-    useEffect(() => setError(notice), [notice]);
-
-    const submit = async e => {
-        e.preventDefault();
-        setBusy(true);
-        setError(null);
-        try {
-            const res = await fetch('/authenticate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password }),
-            });
-            if (res.status === 429) {
-                const wait = res.headers.get('Retry-After');
-                throw new Error(wait ? `Too many failed attempts. Try again in ${wait} s.` : 'Too many failed attempts. Try again later.');
-            }
-            if (res.status === 401) throw new Error('Wrong username or password.');
-            if (!res.ok) throw new Error(await errorText(res));
-            storeTokens(await res.json());
-            const result = await checkSession();
-            if (result.user) {
-                setPassword('');
-                onLoggedIn(result.user);
-            } else {
-                setError(result.notice);
-            }
-        } catch (err) {
-            setError(err.message || 'Sign-in failed.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return html`
-        <div class="login-wrap">
-            <form class="card login" onSubmit=${submit} aria-labelledby="login-title">
-                <h1 id="login-title">Synara admin</h1>
-                <p class="muted">Sign in with an administrator account to see and control scheduled tasks.</p>
-                <label class="field">Username
-                    <input type="text" autocomplete="username" required value=${username}
-                        onInput=${e => setUsername(e.currentTarget.value)} />
-                </label>
-                <label class="field">Password
-                    <input type="password" autocomplete="current-password" required value=${password}
-                        onInput=${e => setPassword(e.currentTarget.value)} />
-                </label>
-                ${error && html`<div class="errbox" role="alert">${error}</div>`}
-                <button class="btn primary" type="submit" disabled=${busy}>${busy ? 'Signing in…' : 'Sign in'}</button>
-            </form>
-        </div>`;
-}
-
-async function checkSession() {
-    if (!getCookie(AUTH_COOKIE) && !getCookie(REFRESH_COOKIE)) return { notice: null };
-    try {
-        const res = await apiFetch('/userInfo');
-        if (res.status === 401) {
-            clearTokens();
-            return { notice: 'Your session has expired. Sign in again.' };
-        }
-        if (!res.ok) return { notice: await errorText(res) };
-        const info = await res.json();
-        if (!info.isAdmin) {
-            clearTokens();
-            return { notice: `The account "${info.username}" is not an administrator. Sign in with an administrator account.` };
-        }
-        return { user: info };
-    } catch (e) {
-        return { notice: `The server could not be reached: ${e.message}` };
-    }
-}
-
-function useOverview(active, onAuthLost) {
+function useOverview(onAuthLost) {
     const [tasks, setTasks] = useState(null);
     const [live, setLive] = useState({ connected: false, updatedAt: 0, error: null });
     const authLost = useRef(onAuthLost);
@@ -461,7 +314,6 @@ function useOverview(active, onAuthLost) {
     }, []);
 
     useEffect(() => {
-        if (!active) return undefined;
         let source = null;
         let timer = null;
         let stopped = false;
@@ -509,7 +361,7 @@ function useOverview(active, onAuthLost) {
             clearTimeout(timer);
             if (source) source.close();
         };
-    }, [active, reload]);
+    }, [reload]);
 
     return { tasks, live, reload };
 }
@@ -523,28 +375,16 @@ function useNow(ms = 1000) {
     return now;
 }
 
-function Header({ user, live, now, onSignOut }) {
+export function TaskStatus({ live }) {
+    const now = useNow();
     const ago = live.updatedAt ? Math.max(0, Math.round((now - live.updatedAt) / 1000)) : null;
     const agoText = ago == null ? 'waiting for data' : ago < 60 ? `updated ${ago} s ago` : `updated ${span(ago * 1000)} ago`;
     return html`
-        <header>
-            <div class="brand">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7fb2ff" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
-                </svg>
-                <div class="brand-title">Synara <span class="muted">/ Admin / Tasks</span></div>
-            </div>
-            ${user && html`
-                <div class="status">
-                    <span class="muted live" role="status">
-                        <span class="dot" style=${{ background: live.connected ? '#3fb68b' : '#f0b45e' }}></span>
-                        ${live.connected ? `Live · ${agoText}` : `Reconnecting… · ${agoText}`}
-                    </span>
-                    <span class="muted">Times in ${timeZone}</span>
-                    <span>${user.displayName || user.username}</span>
-                    <button type="button" class="linkbtn" onClick=${onSignOut}>Sign out</button>
-                </div>`}
-        </header>`;
+        <span class="muted live" role="status">
+            <span class="dot" style=${{ background: live.connected ? '#3fb68b' : '#f0b45e' }}></span>
+            ${live.connected ? `Live · ${agoText}` : `Reconnecting… · ${agoText}`}
+        </span>
+        <span class="muted">Times in ${timeZone}</span>`;
 }
 
 function Tiles({ tasks, now }) {
@@ -955,7 +795,7 @@ function EditTrigger({ t, tasks, onClose, onSaved }) {
     };
 
     return html`
-        <dialog ref=${ref} onClose=${onClose} aria-labelledby="edit-title">
+        <dialog class="edit-trigger" ref=${ref} onClose=${onClose} aria-labelledby="edit-title">
             <form onSubmit=${submit}>
                 <div>
                     <h2 id="edit-title">Edit trigger</h2>
@@ -997,24 +837,18 @@ function EditTrigger({ t, tasks, onClose, onSaved }) {
         </dialog>`;
 }
 
-function App() {
-    const [session, setSession] = useState({ state: 'checking', user: null, notice: null });
+export function TaskMonitor({ shell, onLive }) {
+    const { toast: say, authLost } = shell;
     const [view, setView] = useState(readHash);
     const [busy, setBusy] = useState({});
-    const [toast, setToast] = useState(null);
     const [editing, setEditing] = useState(null);
-    const toastTimer = useRef(null);
     const now = useNow();
 
-    const authLost = useCallback(notice => {
-        clearTokens();
-        setSession({ state: 'login', user: null, notice });
-    }, []);
-    const { tasks, live, reload } = useOverview(session.state === 'ready', authLost);
+    const { tasks, live, reload } = useOverview(authLost);
 
     useEffect(() => {
-        checkSession().then(r => setSession(r.user ? { state: 'ready', user: r.user, notice: null } : { state: 'login', user: null, notice: r.notice }));
-    }, []);
+        onLive(live);
+    }, [live, onLive]);
 
     useEffect(() => {
         const onHash = () => setView(readHash());
@@ -1027,12 +861,6 @@ function App() {
         writeHash(next);
         return next;
     }), []);
-
-    const say = useCallback((message, error = false) => {
-        clearTimeout(toastTimer.current);
-        setToast({ message, error });
-        toastTimer.current = setTimeout(() => setToast(null), 6000);
-    }, []);
 
     const withBusy = async (id, fn) => {
         setBusy(b => ({ ...b, [id]: true }));
@@ -1073,46 +901,31 @@ function App() {
         edit: t => setEditing(idOf(t)),
     };
 
-    const signOut = () => {
-        clearTokens();
-        setSession({ state: 'login', user: null, notice: null });
-    };
-
     const byId = useMemo(() => new Map((tasks ?? []).map(t => [idOf(t), t])), [tasks]);
 
-    let content;
-    if (session.state === 'checking') {
-        content = html`<main><div class="muted" role="status">Checking your session…</div></main>`;
-    } else if (session.state === 'login') {
-        content = html`<${Login} notice=${session.notice} onLoggedIn=${user => setSession({ state: 'ready', user, notice: null })} />`;
-    } else if (!tasks) {
-        content = html`<main><div class=${live.error ? 'errbox' : 'muted'} role="status">${live.error ? `Could not load tasks: ${live.error}` : 'Loading tasks…'}</div></main>`;
-    } else {
-        const selected = byId.get(view.sel) ?? null;
-        const editTask = editing != null ? byId.get(editing) : null;
-        const shared = { tasks, byId, view, set, now, actions, busy };
-        content = html`
-            <main>
-                <div class="toasts" aria-live="polite">${toast && html`<div class=${toast.error ? 'errbox' : 'notice'}>${toast.message}</div>`}</div>
-                ${live.error && html`<div class="errbox" role="status">${live.error}</div>`}
-                <${Tiles} tasks=${tasks} now=${now} />
-                <${RunningCards} ...${shared} />
-                <section aria-labelledby="all-title">
-                    <h2 id="all-title">All tasks</h2>
-                    <${Toolbar} tasks=${tasks} view=${view} set=${set} />
-                    <div class="split">
-                        <div class="mainpane">
-                            ${view.view === 'tree' ? html`<${TreeView} ...${shared} />` : html`<${ListView} ...${shared} />`}
-                        </div>
-                        <${DetailPanel} t=${selected} ...${shared} />
-                    </div>
-                </section>
-                ${editTask && html`<${EditTrigger} t=${editTask} tasks=${tasks}
-                    onClose=${() => setEditing(null)} onSaved=${message => { say(message); reload(); }} />`}
-            </main>`;
+    if (!tasks) {
+        return html`<main class="tasks"><div class=${live.error ? 'errbox' : 'muted'} role="status">${live.error ? `Could not load tasks: ${live.error}` : 'Loading tasks…'}</div></main>`;
     }
 
-    return html`<${Header} user=${session.state === 'ready' ? session.user : null} live=${live} now=${now} onSignOut=${signOut} />${content}`;
+    const selected = byId.get(view.sel) ?? null;
+    const editTask = editing != null ? byId.get(editing) : null;
+    const shared = { tasks, byId, view, set, now, actions, busy };
+    return html`
+        <main class="tasks">
+            ${live.error && html`<div class="errbox" role="status">${live.error}</div>`}
+            <${Tiles} tasks=${tasks} now=${now} />
+            <${RunningCards} ...${shared} />
+            <section aria-labelledby="all-title">
+                <h2 id="all-title">All tasks</h2>
+                <${Toolbar} tasks=${tasks} view=${view} set=${set} />
+                <div class="split">
+                    <div class="mainpane">
+                        ${view.view === 'tree' ? html`<${TreeView} ...${shared} />` : html`<${ListView} ...${shared} />`}
+                    </div>
+                    <${DetailPanel} t=${selected} ...${shared} />
+                </div>
+            </section>
+            ${editTask && html`<${EditTrigger} t=${editTask} tasks=${tasks}
+                onClose=${() => setEditing(null)} onSaved=${message => { say(message); reload(); }} />`}
+        </main>`;
 }
-
-render(html`<${App} />`, document.getElementById('app'));
