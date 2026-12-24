@@ -2015,6 +2015,26 @@ class AlbumServiceTest : KoinTest {
         assertEquals(2L, transaction(database) { AlbumTable.selectAll().count() })
     }
 
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `getOrBulkCreateWithResult links a repeated artist once, in first-seen order`(dialect: DbDialect) =
+        runBlocking {
+            setup(dialect)
+            val input = InsertableAlbum("Repeated Credit", listOf("Wolf Ketcher", "Chad Larose", "Wolf Ketcher"))
+
+            val albumId = service.getOrBulkCreateWithResult(listOf(input)).albumToIds[input]
+            assertNotNull(albumId)
+
+            val linked = transaction(database) {
+                (AlbumArtistTable innerJoin ArtistTable)
+                    .selectAll()
+                    .where { AlbumArtistTable.albumId eq albumId!! }
+                    .orderBy(AlbumArtistTable.position)
+                    .map { it[ArtistTable.name] to it[AlbumArtistTable.position] }
+            }
+            assertEquals(listOf("Wolf Ketcher" to 0, "Chad Larose" to 1), linked)
+        }
+
     private val deluxeTag = TitleTag(TitleTagKind.VERSION, "Deluxe Edition")
     private val remasterTag = TitleTag(TitleTagKind.REMASTER, "2011 Remaster")
 

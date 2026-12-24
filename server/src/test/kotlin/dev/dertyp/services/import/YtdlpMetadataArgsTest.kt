@@ -98,6 +98,17 @@ class YtdlpMetadataArgsTest {
     }
 
     @Test
+    fun `joinArtists keeps each artist once in first-seen order`() {
+        assertEquals("Silas Hawke", BaseYtdlpImporter.joinArtists(listOf("Silas Hawke", "Silas Hawke"), ";"))
+        assertEquals(
+            "Wolf Ketcher;Chad Larose",
+            BaseYtdlpImporter.joinArtists(" Wolf Ketcher, Chad Larose ,Wolf Ketcher".split(","), ";")
+        )
+        assertEquals("A;B", BaseYtdlpImporter.joinArtists(listOf("A", null, " ", "B", "A "), ";"))
+        assertEquals("", BaseYtdlpImporter.joinArtists(emptyList(), ";"))
+    }
+
+    @Test
     fun `the test splitter rejects the old unescaped quoting like yt-dlp does`() {
         val old = "-metadata title='Don't Stop'"
         val error = runCatching { shlexSplit(old) }.exceptionOrNull()

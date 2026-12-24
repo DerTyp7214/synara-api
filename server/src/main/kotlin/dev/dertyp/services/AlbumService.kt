@@ -33,6 +33,14 @@ import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
+/**
+ * The artist ids of a credit list ([names] resolved through [idsByName]), in credit order with every artist
+ * once. Tags like `A;B;A`, or two names resolving to the same artist, would otherwise produce a second link
+ * row for the same (album/song, artist) primary key and fail the whole batch insert.
+ */
+internal fun creditedArtistIds(names: List<String>, idsByName: Map<String, List<UUID>>): List<UUID> =
+    names.flatMap { idsByName[it] ?: emptyList() }.distinct()
+
 class AlbumRpcService(private val user: User, private val albumService: AlbumService) :
     IAlbumService {
     override suspend fun byId(id: UUID): Album? = albumService.byId(id, user.id)
@@ -1962,8 +1970,7 @@ class AlbumService(private val searchIndexWorker: SearchIndexWorker? = null) : A
             val key = getIdentityKey(album.originalId, album.name, album.tags, album.artists, album.releaseDate)
             val albumId = newAlbumIdLookupMap[key]
             if (albumId != null) {
-                album.artists
-                    .flatMap { artistName -> artistIdMap[artistName] ?: emptyList() }
+                creditedArtistIds(album.artists, artistIdMap)
                     .mapIndexed { index, artistId -> Triple(albumId, artistId, index) }
             } else {
                 emptyList()

@@ -1681,11 +1681,16 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
         buildString {
             appendLine("title,artists,album,isrc,mbid,favourited_at")
             for ((_, song) in songs) {
-                append(csvEscape(song.title)); append(',')
-                append(csvEscape(song.artists.joinToString("; "))); append(',')
-                append(song.albumName?.let { csvEscape(it) } ?: ""); append(',')
-                append(song.isrc ?: ""); append(',')
-                append(song.mbid?.toString() ?: ""); append(',')
+                append(csvEscape(song.title))
+                append(',')
+                append(csvEscape(song.artists.joinToString("; ")))
+                append(',')
+                append(song.albumName?.let { csvEscape(it) } ?: "")
+                append(',')
+                append(song.isrc ?: "")
+                append(',')
+                append(song.mbid?.toString() ?: "")
+                append(',')
                 append(song.favouritedAt).appendLine()
             }
         }
@@ -2929,9 +2934,7 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                 entityEvents.updated(EntityType.SONG, audioDataBatch.map { it.first })
 
                 val songArtistLinks = inserted.flatMap { (songId, songData) ->
-                    songData.artists
-                        .flatMap { artistName -> artistIdMap[artistName] ?: emptyList() }
-                        .distinct()
+                    creditedArtistIds(songData.artists, artistIdMap)
                         .mapIndexed { index, artistId -> Triple(songId, artistId, index) }
                 }
                 SongArtistTable.batchInsert(songArtistLinks) { (songId, artistId, index) ->

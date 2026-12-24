@@ -67,10 +67,13 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
     abstract val favImportCommand: MutableList<String>
 
     /**
-     * Output files this [command] writes to, if the importer can tell them in advance. They are indexed even
-     * when they predate the run (the tool skipped them because they already existed), unlike other old files.
+     * The output files of this [command], if the importer can tell them from the command alone (fixed output
+     * template). A non-null result replaces the modified-since scan of the storage directories: only these
+     * files are collected, including ones that predate the run (the tool skipped them because they already
+     * existed). Files of other imports whose mtime changed during this run are never picked up then.
+     * Null means the outputs are unknown and everything modified since the import started is collected.
      */
-    internal open fun expectedOutputPaths(command: Collection<String>): List<Path> = emptyList()
+    internal open fun expectedOutputPaths(command: Collection<String>): List<Path>? = null
 
     internal open suspend fun handleErrors(
         command: Collection<String>,
@@ -109,32 +112,20 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
                 logProxy(it)
             }
 
-            if (pluginStorage.tracksPath != null) {
-                val foundPaths = Path(pluginStorage.tracksPath!!).getModifiedSince(startTime)
-
-                for (path in foundPaths) {
-                    pathLines.add(path.absolutePathString())
+            val ownOutputs = expectedOutputPaths(command)
+                ?.map { it.toAbsolutePath().normalize() }
+                ?.distinct()
+            if (ownOutputs != null) {
+                logProxy("Found ${ownOutputs.size} output files of this import.")
+                pathLines.addAll(ownOutputs.map { it.absolutePathString() })
+            } else {
+                for (root in listOfNotNull(pluginStorage.tracksPath, pluginStorage.playlistsPath)) {
+                    for (path in Path(root).getModifiedSince(startTime)) {
+                        pathLines.add(path.absolutePathString())
+                    }
                 }
-            }
 
-            if (pluginStorage.playlistsPath != null) {
-                val foundPaths = Path(pluginStorage.playlistsPath!!).getModifiedSince(startTime)
-
-                for (path in foundPaths) {
-                    pathLines.add(path.absolutePathString())
-                }
-            }
-
-            logProxy("Found ${pathLines.size} files since the import started.")
-
-            val known = pathLines.map { Path(it).normalize() }.toSet()
-            val existingOutputs = expectedOutputPaths(command)
-                .map { it.toAbsolutePath().normalize() }
-                .filter { it !in known }
-                .distinct()
-            if (existingOutputs.isNotEmpty()) {
-                logProxy("Found ${existingOutputs.size} already existing output files of this import.")
-                pathLines.addAll(existingOutputs.map { it.absolutePathString() })
+                logProxy("Found ${pathLines.size} files since the import started.")
             }
 
             paths.addAll(pathLines.map { Path(it) }.filter { it.exists() }.toMutableList())

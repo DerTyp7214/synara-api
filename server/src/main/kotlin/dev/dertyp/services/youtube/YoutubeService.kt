@@ -305,7 +305,7 @@ open class YoutubeService(
                 if (mbid != null) {
                     onLiveOutput("Using provided MusicBrainz metadata for track: ${metadata.title}")
                     finalTitle = metadata.title
-                    finalArtist = metadata.artists.joinToString(indexer.artistDelimiter)
+                    finalArtist = joinArtists(metadata.artists, indexer.artistDelimiter)
                     finalAlbum = metadata.albumTitle
                     finalMbId = metadata.id
                     finalMbReleaseId = metadata.albumId
@@ -321,8 +321,8 @@ open class YoutubeService(
                 if (mbRecording != null) {
                     onLiveOutput("Matched MusicBrainz Recording: ${mbRecording.title}")
                     finalTitle = mbRecording.title ?: title
-                    finalArtist = mbRecording.artistCredit?.joinToString(indexer.artistDelimiter) {
-                        it.name ?: it.artist?.name ?: ""
+                    finalArtist = mbRecording.artistCredit?.let { credits ->
+                        joinArtists(credits.map { it.name ?: it.artist?.name }, indexer.artistDelimiter)
                     } ?: artist
                     val firstRelease = mbRecording.releases?.firstOrNull {
                         it.title?.cleanTitle()?.equals(album.cleanTitle(), true) == true
@@ -336,7 +336,7 @@ open class YoutubeService(
                     finalMbReleaseId = firstRelease?.id?.toString()
                 } else {
                     finalTitle = title
-                    finalArtist = artist.split(",").joinToString(indexer.artistDelimiter, transform = String::trim)
+                    finalArtist = joinArtists(artist.split(","), indexer.artistDelimiter)
                     finalAlbum = album.ifBlank { null }
                     finalCoverUrl = info["thumbnail"]
                 }
