@@ -222,6 +222,7 @@
   "playlistImport.libraryOnly.signedIn": "Jetzt ist ein Importer angemeldet. Versuche es erneut, um die fehlenden Songs zu suchen.",
   "playlistImport.sourceFailed.title": "{count} Songs konnten nicht überall gesucht werden",
   "playlistImport.sourceFailed.title.one": "{count} Song konnte nicht überall gesucht werden",
+  "playlistImport.sourceFailed.section": "Songs ({count})",
   "playlistImport.sourceFailed": "Keine Antwort von: {sources}",
   "playlistImport.sourceFailed.LIBRARY": "deiner Bibliothek",
   "playlistImport.sourceFailed.TIDAL": "Tidal",

@@ -308,12 +308,22 @@ class PlaylistImportReviewPageContribution(
         }
         val affected = imports.repeatable(draft)
         if (affected.isEmpty()) return null
+        val withVideo = imports.videoImportable(affected.first())
         return UiComponent.Card(
             title = scope.counted("playlistImport.sourceFailed.title", affected.size),
             subtitle = silentSources(scope, affected.flatMap { it.failedSources }),
             icon = UiIcon(UiIconName.WARNING),
             tone = UiTone.WARNING,
-            children = emptyList(),
+            children = listOf(
+                UiComponent.Section(
+                    title = scope.t("playlistImport.sourceFailed.section", "count" to affected.size.toString()),
+                    collapsible = true,
+                    collapsed = affected.size > GROUP_SIZE,
+                    children = affected.map { track ->
+                        trackRow(scope, track, menu(scope, track, withVideo), silent = track.candidates.isNotEmpty())
+                    },
+                ),
+            ),
             actions = listOf(searchAgain),
         )
     }
@@ -363,13 +373,22 @@ class PlaylistImportReviewPageContribution(
         }
     }
 
-    private fun trackRow(scope: UiRenderScope, track: PlaylistImportTrack, action: UiAction?): UiComponent =
-        UiComponent.ListItem(
-            title = track.source.title,
-            subtitle = joined(artistsOf(track), clock(track.source.durationMs)) + "\n" + matchLine(scope, track),
-            icon = songIcon(track),
-            action = action,
-        )
+    /** [silent] adds which sources did not answer, for rows whose match line shows a candidate instead. */
+    private fun trackRow(
+        scope: UiRenderScope,
+        track: PlaylistImportTrack,
+        action: UiAction?,
+        silent: Boolean = false,
+    ): UiComponent = UiComponent.ListItem(
+        title = track.source.title,
+        subtitle = listOfNotNull(
+            joined(artistsOf(track), clock(track.source.durationMs)),
+            matchLine(scope, track),
+            if (silent) silentSources(scope, track.failedSources) else null,
+        ).joinToString("\n"),
+        icon = songIcon(track),
+        action = action,
+    )
 
     private fun matchLine(scope: UiRenderScope, track: PlaylistImportTrack): String {
         if (track.state == PlaylistImportTrackState.SKIPPED) return scope.t("playlistImport.reason.SKIPPED")

@@ -352,18 +352,46 @@ class PlaylistImportContributionsTest {
     @Test
     fun `songs whose sources did not answer can be looked up again`(): Unit = runBlocking {
         val silent = unmatched.copy(failedSources = listOf(PlaylistMatchSource.TIDAL, PlaylistMatchSource.APPLE_MUSIC))
-        every { imports.repeatable(any()) } returns listOf(silent)
-        draft(tracks = listOf(library, silent))
+        val halfAnswered = uncertain.copy(failedSources = listOf(PlaylistMatchSource.APPLE_MUSIC))
+        every { imports.repeatable(any()) } returns listOf(halfAnswered, silent)
+        draft(tracks = listOf(library, halfAnswered, silent))
         val all = render()
         val card = all.of<UiComponent.Card>().single()
-        assertEquals("1 song could not be looked up everywhere", card.title)
-        assertEquals("No answer from: Tidal, Apple Music", card.subtitle)
-        assertEquals("Mira Voss · 3:41\nNo answer from: Tidal, Apple Music", all.row("basement demo 04").subtitle)
+        assertEquals("2 songs could not be looked up everywhere", card.title)
+        assertEquals("No answer from: Apple Music, Tidal", card.subtitle)
+        val listed = card.children.single() as UiComponent.Section
+        assertEquals("Songs (2)", listed.title)
+        assertTrue(listed.collapsible)
+        assertFalse(listed.collapsed)
+        val rows = listed.children.map { it as UiComponent.ListItem }
+        assertEquals(listOf("Paper Lanterns", "basement demo 04"), rows.map { it.title })
+        assertEquals(
+            "Mira Voss · 3:41\nTidal: Paper Lanterns (Live) · 4:20\nNo answer from: Apple Music",
+            rows[0].subtitle,
+        )
+        assertEquals("Mira Voss · 3:41\nNo answer from: Tidal, Apple Music", rows[1].subtitle)
+        assertEquals(UiIcon.Url("https://example.org/cover.jpg"), rows[0].icon)
+        // A song listed in the card acts exactly like its row in the sections below.
+        val sections = all.of<UiComponent.Section>().filter { it !== listed }.flatMap { it.children }
+        for (row in rows) {
+            assertEquals(sections.single { (it as UiComponent.ListItem).title == row.title }.let { (it as UiComponent.ListItem).action }, row.action)
+        }
+        assertEquals(listOf("confirm", "apple:4", "search", "youtube:vid2", "skip"), rows[0].menu().map { it.id })
 
         coEvery { imports.retry(account.id, importId) } returns Unit
         val action = (card.actions.single() as UiComponent.Button).action as UiAction.Invoke
         assertEquals(UiInvokeStatus.OK, reviewPage.invoke(reviewScope, action.actionId, action.params).status)
         coVerify(exactly = 1) { imports.retry(account.id, importId) }
+    }
+
+    @Test
+    fun `a long list of songs that could not be looked up everywhere starts collapsed`(): Unit = runBlocking {
+        val many = (0..PlaylistImportReviewPageContribution.GROUP_SIZE).map { unmatched.copy(id = UUID.randomUUID(), position = it, failedSources = listOf(PlaylistMatchSource.TIDAL)) }
+        every { imports.repeatable(any()) } returns many
+        draft(tracks = many)
+        val listed = render().of<UiComponent.Card>().single().children.single() as UiComponent.Section
+        assertEquals(many.size, listed.children.size)
+        assertTrue(listed.collapsed)
     }
 
     @Test
