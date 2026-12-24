@@ -174,4 +174,56 @@ class YoutubeMetadataEnrichmentTest : KoinTest {
         verify { mockTag.setField(FieldKey.YEAR, "2024-01-01") }
         verify { mockAudioFile.commit() }
     }
+
+    private fun importWithoutMusicBrainzMatch(json: String): Tag = runBlocking {
+        val videoId = "aqz-KE-bpKQ"
+        coEvery {
+            executeCommand(match { it.contains("-J") && it.contains("--simulate") }, any(), any(), any(), any(), any())
+        } returns ProcessExecutionResult(0, json, "")
+        coEvery { musicBrainzService.searchRecordingMb(any(), any()) } returns null
+        every { youtubeApiService.enabled } returns false
+
+        val mockAudioFile = mockk<AudioFile>(relaxed = true)
+        val mockTag = mockk<Tag>(relaxed = true)
+        every { mockAudioFile.tag } returns mockTag
+
+        val file = tempDir.resolve("$videoId.flac")
+        Files.createFile(file)
+        every { AudioFileIO.read(file.toFile()) } returns mockAudioFile
+
+        service = TestYoutubeService(
+            indexer,
+            storageService,
+            youtubeApiService,
+            lrcLibService,
+            musicBrainzService,
+            listOf(file)
+        )
+        service.importContent(listOf("https://www.youtube.com/watch?v=$videoId"), 1, { true }, null) {}
+        mockTag
+    }
+
+    @Test
+    fun `without MusicBrainz match and album the video title becomes the album`() {
+        val tag = importWithoutMusicBrainzMatch(
+            """{"id": "aqz-KE-bpKQ", "title": "Kate Bush - Wuthering Heights (New Vocal) (Audio)",
+                "uploader": "The Sensual World of Kate Bush", "playlist_id": ""}"""
+        )
+
+        verify { tag.setField(FieldKey.TITLE, "Kate Bush - Wuthering Heights (New Vocal) (Audio)") }
+        verify { tag.setField(FieldKey.ARTIST, "The Sensual World of Kate Bush") }
+        verify { tag.setField(FieldKey.ALBUM, "Kate Bush - Wuthering Heights (New Vocal) (Audio)") }
+    }
+
+    @Test
+    fun `without MusicBrainz match the YouTube Music track, artist and album are used`() {
+        val tag = importWithoutMusicBrainzMatch(
+            """{"id": "aqz-KE-bpKQ", "title": "Wuthering Heights (Official Audio)", "uploader": "Kate Bush - Topic",
+                "playlist_id": "", "track": "Wuthering Heights", "artist": "Kate Bush", "album": "The Kick Inside"}"""
+        )
+
+        verify { tag.setField(FieldKey.TITLE, "Wuthering Heights") }
+        verify { tag.setField(FieldKey.ARTIST, "Kate Bush") }
+        verify { tag.setField(FieldKey.ALBUM, "The Kick Inside") }
+    }
 }

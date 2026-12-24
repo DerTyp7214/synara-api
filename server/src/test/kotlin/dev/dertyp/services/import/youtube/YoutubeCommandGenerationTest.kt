@@ -169,4 +169,57 @@ class YoutubeCommandGenerationTest : KoinTest {
             }, any(), any(), any(), any(), any())
         }
     }
+
+    @Test
+    fun `downloadContent requests English or original subtitles only and survives subtitle errors`() = runBlocking {
+        val url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+        val mockJson = """{"id": "aqz-KE-bpKQ", "title": "Big Buck Bunny", "uploader": "Blender", "playlist_id": ""}"""
+
+        coEvery {
+            executeCommand(match { it.contains("-J") }, any(), any(), any(), any(), any())
+        } returns ProcessExecutionResult(0, mockJson, "")
+        coEvery {
+            executeCommand(match { !it.contains("-J") }, any(), any(), any(), any(), any())
+        } returns ProcessExecutionResult(0, "Success", "")
+        coEvery { musicBrainzService.searchRecordingMb(any(), any()) } returns null
+        every { youtubeApiService.enabled } returns false
+
+        service.importContent(listOf(url), 1, { true }, null) {}
+
+        coVerify {
+            executeCommand(match { cmd ->
+                val list = cmd.toList()
+                list[list.indexOf("--sub-langs") + 1] == "en.*,.*-orig" &&
+                    list[list.indexOf("--sleep-subtitles") + 1] == "1" &&
+                    "--ignore-errors" in list
+            }, any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `downloadContent shell-quotes metadata and falls back to the title as album`() = runBlocking {
+        val url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+        val mockJson =
+            """{"id": "aqz-KE-bpKQ", "title": "Don't Stop", "uploader": "O'Connor", "playlist_id": ""}"""
+
+        coEvery {
+            executeCommand(match { it.contains("-J") }, any(), any(), any(), any(), any())
+        } returns ProcessExecutionResult(0, mockJson, "")
+        coEvery {
+            executeCommand(match { !it.contains("-J") }, any(), any(), any(), any(), any())
+        } returns ProcessExecutionResult(0, "Success", "")
+        coEvery { musicBrainzService.searchRecordingMb(any(), any()) } returns null
+        every { youtubeApiService.enabled } returns false
+
+        service.importContent(listOf(url), 1, { true }, null) {}
+
+        coVerify {
+            executeCommand(match { cmd ->
+                val list = cmd.toList()
+                list[list.indexOf("--postprocessor-args") + 1] ==
+                    "ffmpeg:-metadata title='Don'\\''t Stop' -metadata artist='O'\\''Connor' " +
+                    "-metadata album='Don'\\''t Stop'"
+            }, any(), any(), any(), any(), any())
+        }
+    }
 }

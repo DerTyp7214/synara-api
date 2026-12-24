@@ -62,10 +62,16 @@ open class YoutubeService(
             "--no-progress",
             "--convert-thumbnails",
             "jpg",
+            // Subtitle download errors (e.g. HTTP 429) become warnings instead of aborting the video.
+            // Real download and postprocessing errors still set a non-zero exit code.
+            "--ignore-errors",
             "--write-auto-subs",
             "--write-subs",
             "--sub-langs",
-            "en.*,.*",
+            // English, else the original-language auto captions; ".*" would request every auto-translation.
+            "en.*,.*-orig",
+            "--sleep-subtitles",
+            "1",
             "--convert-subs",
             "lrc"
         )
@@ -309,7 +315,7 @@ open class YoutubeService(
             if (finalMbId == null && info != null) {
                 val title = info["track"] ?: info["title"] ?: ""
                 val artist = info["artist"] ?: info["uploader"]?.removeSuffix("- Topic")?.trim() ?: ""
-                val album = info["album"] ?: ""
+                val album = info["album"]?.trim() ?: ""
 
                 val mbRecording = musicBrainzService.searchRecordingMb(title, artist.split(",").map(String::trim))
                 if (mbRecording != null) {
@@ -331,8 +337,14 @@ open class YoutubeService(
                 } else {
                     finalTitle = title
                     finalArtist = artist.split(",").joinToString(indexer.artistDelimiter, transform = String::trim)
+                    finalAlbum = album.ifBlank { null }
                     finalCoverUrl = info["thumbnail"]
                 }
+            }
+
+            // Songs without an album are dropped by the indexer, so an unknown album becomes a single.
+            if (finalAlbum.isNullOrBlank() && !finalTitle.isNullOrBlank()) {
+                finalAlbum = finalTitle
             }
 
             if (finalMbId != null && finalMbReleaseId != null) {
@@ -345,13 +357,11 @@ open class YoutubeService(
 
             if (finalTitle != null || finalArtist != null) {
                 cmd.add("--postprocessor-args")
-                val metadataFields = mutableListOf<String>()
-                finalTitle?.let { metadataFields.add("title='$it'") }
-                finalArtist?.let { metadataFields.add("artist='$it'") }
-                finalAlbum?.let { metadataFields.add("album='$it'") }
-                finalDate?.let { metadataFields.add("date='$it'") }
-
-                cmd.add("ffmpeg:" + metadataFields.joinToString(" ") { "-metadata $it" })
+                cmd.add(
+                    ffmpegMetadataArgs(
+                        listOf("title" to finalTitle, "artist" to finalArtist, "album" to finalAlbum, "date" to finalDate)
+                    )
+                )
             }
 
             if (finalCoverUrl != null) {
