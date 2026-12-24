@@ -647,6 +647,31 @@ class PlaylistImportServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `a song whose lookup never returns is left unmatched and the rest goes on`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        found("a", "b", "c")
+        matchClear("a", "c")
+        coEvery { matcher.match(track("b"), any(), any()) } coAnswers { CompletableDeferred<PlaylistTrackMatch>().await() }
+        val server = server()
+        server.drafts.matchTimeout = 200.milliseconds
+
+        val draft = server.reviewed()
+
+        assertEquals(
+            listOf(PlaylistImportTrackState.CLEAR, PlaylistImportTrackState.NONE, PlaylistImportTrackState.CLEAR),
+            draft.tracks.map { it.state },
+        )
+        assertEquals(listOf(PlaylistMatchSource.TIDAL), draft.tracks[1].failedSources)
+        assertEquals(listOf("b"), server.drafts.repeatable(draft).map { it.source.videoId })
+
+        matchClear("b")
+        coEvery { matcher.match(track("b"), any(), any()) } returns matches.getValue("b")
+        server.drafts.retry(user.id, draft.id)
+        assertEquals(3, server.await(draft.id, PlaylistImportStatus.REVIEW).included.size)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `a draft matched without importers can be matched again after a sign-in`(dialect: DbDialect): Unit = runBlocking {
         setup(dialect)
         found("a")

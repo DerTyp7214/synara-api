@@ -14,8 +14,7 @@ import io.ktor.http.Url
 import io.ktor.http.fromHttpToGmtDate
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.PriorityBlockingQueue
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -89,8 +88,17 @@ suspend fun HttpClientQueueService.safeQueuedGetImage(
 
 @OptIn(ExperimentalAtomicApi::class, ExperimentalTime::class)
 class HttpClientQueueService : Service() {
-    private val hostLocks = ConcurrentHashMap<String, Mutex>()
-    private val hostQueues = ConcurrentHashMap<String, PriorityBlockingQueue<QueuedRequest>>()
+    /**
+     * Requests of one host, served one at a time by the host's worker in priority order.
+     * Callers only add their request and await its result, so a cancelled caller can never
+     * leave another caller's request half done or unpolled.
+     */
+    private class HostQueue {
+        val requests = PriorityBlockingQueue<QueuedRequest>()
+        val wakeUp = Channel<Unit>(Channel.CONFLATED)
+    }
+
+    private val hostQueues = ConcurrentHashMap<String, HostQueue>()
     private val hostLastRequest = ConcurrentHashMap<String, Instant>()
     private val hostMinIntervals = ConcurrentHashMap<String, Duration>()
 
@@ -108,6 +116,15 @@ class HttpClientQueueService : Service() {
     private val hostRateLimits = ConcurrentHashMap<String, RateLimitState>()
 
     private val stopped = AtomicBoolean(false)
+
+    // Own scope instead of Service.scope: that one cannot be used again after stopService,
+    // while the queue is started again after a stop (and is used in tests without startService).
+    @Volatile
+    private var workers = newWorkerScope()
+
+    private fun newWorkerScope() = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+        logger.error("HTTP queue worker failed", e)
+    })
 
     @Volatile
     private var noRedirectClient: Pair<HttpClient, HttpClient>? = null
@@ -165,6 +182,7 @@ class HttpClientQueueService : Service() {
     }
 
     override suspend fun startService() {
+        if (!workers.isActive) workers = newWorkerScope()
         stopped.store(false)
         logger.info("Starting service")
     }
@@ -172,6 +190,13 @@ class HttpClientQueueService : Service() {
     override suspend fun stopService() {
         stopped.store(true)
         logger.info("Stopping service")
+        // Cancelling the workers fails their running request in execute's finally block.
+        workers.cancel()
+        val queues = hostQueues.values.toList()
+        hostQueues.clear()
+        queues.forEach { queue ->
+            generateSequence { queue.requests.poll() }.forEach { it.deferred.completeExceptionally(stoppedError()) }
+        }
         super.stopService()
     }
 
@@ -188,6 +213,8 @@ class HttpClientQueueService : Service() {
         followRedirects: Boolean = true,
         block: suspend HttpRequestBuilder.() -> Unit = {}
     ): HttpResponse {
+        if (stopped.load()) throw stoppedError()
+
         val host = try {
             Url(urlString).host
         } catch (_: Exception) {
@@ -197,104 +224,144 @@ class HttpClientQueueService : Service() {
         val deferred = CompletableDeferred<HttpResponse>()
         val request = QueuedRequest(priority, Clock.System.now(), urlString, method, followRedirects, block, deferred)
 
-        val queue = hostQueues.computeIfAbsent(host) { PriorityBlockingQueue() }
-        queue.put(request)
-
-        val lock = hostLocks.computeIfAbsent(host) { Mutex() }
+        val queue = hostQueue(host)
+        queue.requests.put(request)
+        // stopService sets the flag before it drains the queues: a request added before that
+        // point is failed by the drain, one added after it is taken back here.
+        if (stopped.load()) {
+            queue.requests.remove(request)
+            throw stoppedError()
+        }
+        queue.wakeUp.trySend(Unit)
 
         try {
-            lock.withLock {
-                if (stopped.load()) {
-                    val next = queue.poll()
-                    next?.deferred?.completeWith(Result.failure(IllegalStateException(STOPPED_MESSAGE)))
-                    throw IllegalStateException(STOPPED_MESSAGE)
-                }
-
-                val next = queue.poll() ?: return@withLock
-
-                val waitTime = Clock.System.now() - next.queuedAt
-
-                if (waitTime > 2.seconds)
-                    logger.info("Request (${next.urlString}) was $waitTime in queue")
-
-                val last = hostLastRequest[host]
-                val now = Clock.System.now()
-
-                var delayTime = hostMinIntervals[host] ?: when {
-                    LYRICS_PROVIDER_HOSTS.any { host == it || host.endsWith(".$it") } -> 2.seconds
-                    host.contains("musicbrainz.org") -> 1.seconds
-                    host.contains("theaudiodb.com") -> 500.milliseconds
-                    host.contains("googleapis.com") || host.contains("youtube.com") -> 1.seconds
-                    host.contains("listenbrainz.org") -> 10.milliseconds
-                    host.contains("deezer.com") -> 100.milliseconds
-                    host.contains("spotify.com") -> 100.milliseconds
-                    host.contains("apple.com") -> 100.milliseconds
-                    host.contains("api.acoustid.org") -> 340.milliseconds
-                    else -> 250.milliseconds
-                }
-
-                hostRateLimits[host]?.let { rl ->
-                    val passed = Clock.System.now() - rl.updatedAt
-                    if (rl.remaining <= 0) {
-                        val wait = rl.resetIn.seconds - passed
-                        if (wait > 0.seconds) {
-                            delayTime = maxOf(delayTime, wait)
-                        }
-                    } else {
-                        val pace = (rl.resetIn.toDouble() / rl.remaining).seconds
-                        delayTime = maxOf(delayTime, pace)
-                    }
-                }
-
-                if (last != null) {
-                    val diff = now - last
-                    if (diff < delayTime) {
-                        delay(delayTime - diff)
-                    }
-                }
-
-                try {
-                    val client = clientFor(next.followRedirects)
-                    var response = client.request(next.urlString) {
-                        this.method = next.method
-                        next.block(this)
-                    }
-                    updateRateLimit(host, response)
-
-                    var attempts = 1
-                    while (response.status.value == 429 && attempts < 3) {
-                        val retryAfter = retryAfter(response) ?: (MISSING_RETRY_AFTER_BACKOFF * attempts)
-                        logger.warn("Rate limit exceeded for $host (attempt $attempts), waiting $retryAfter before retry")
-                        delay(retryAfter)
-                        response = client.request(next.urlString) {
-                            this.method = next.method
-                            next.block(this)
-                        }
-                        updateRateLimit(host, response)
-                        attempts++
-                    }
-
-                    next.deferred.complete(response)
-                } catch (e: CancellationException) {
-                    next.deferred.completeWith(Result.failure(e))
-                    throw e
-                } catch (e: HttpRequestTimeoutException) {
-                    logger.warn("Queued request for $host timed out: ${e.message}")
-                    next.deferred.completeWith(Result.failure(e))
-                } catch (e: Exception) {
-                    logger.error("Error executing queued request for $host", e)
-                    next.deferred.completeWith(Result.failure(e))
-                } finally {
-                    hostLastRequest[host] = Clock.System.now()
-                }
-            }
-        } catch (e: Exception) {
-            queue.remove(request)
+            return deferred.await()
+        } catch (e: CancellationException) {
+            // The caller is gone: drop the request if it is still waiting, and let the worker
+            // abort it if it is already running (see execute).
+            queue.requests.remove(request)
+            deferred.cancel(e)
             throw e
         }
-
-        return request.deferred.await()
     }
+
+    private fun hostQueue(host: String): HostQueue = hostQueues.computeIfAbsent(host) { _ ->
+        HostQueue().also { queue -> workers.launch { work(host, queue) } }
+    }
+
+    private suspend fun work(host: String, queue: HostQueue) {
+        while (true) {
+            val next = queue.requests.poll()
+            if (next == null) {
+                queue.wakeUp.receive()
+                continue
+            }
+            // Its caller was cancelled before the request's turn.
+            if (next.deferred.isCompleted) continue
+            execute(host, next)
+        }
+    }
+
+    /** Runs [next] and always completes its deferred, whatever happens to the worker. */
+    private suspend fun execute(host: String, next: QueuedRequest) {
+        try {
+            val waitTime = Clock.System.now() - next.queuedAt
+            if (waitTime > 2.seconds)
+                logger.info("Request (${next.urlString}) was $waitTime in queue")
+
+            val response = coroutineScope {
+                val call = async { pacedRequest(host, next) }
+                // The caller cancelled its await: stop waiting for a response nobody reads,
+                // so the requests behind it are not held up (e.g. by a 429 back-off).
+                val abandoned = next.deferred.invokeOnCompletion { if (it != null) call.cancel() }
+                try {
+                    call.await()
+                } finally {
+                    abandoned.dispose()
+                }
+            }
+            next.deferred.complete(response)
+        } catch (e: CancellationException) {
+            // The queue is stopping: the finally block fails the request with the stopped error.
+            currentCoroutineContext().ensureActive()
+            // Otherwise the caller abandoned the request (its deferred is already cancelled),
+            // or the client itself cancelled the call.
+            next.deferred.completeExceptionally(IllegalStateException("Queued request for $host was aborted", e))
+        } catch (e: HttpRequestTimeoutException) {
+            logger.warn("Queued request for $host timed out: ${e.message}")
+            next.deferred.completeExceptionally(e)
+        } catch (e: Exception) {
+            logger.error("Error executing queued request for $host", e)
+            next.deferred.completeExceptionally(e)
+        } finally {
+            if (!next.deferred.isCompleted) next.deferred.completeExceptionally(stoppedError())
+        }
+    }
+
+    private suspend fun pacedRequest(host: String, next: QueuedRequest): HttpResponse {
+        val last = hostLastRequest[host]
+        val now = Clock.System.now()
+
+        var delayTime = hostMinIntervals[host] ?: when {
+            LYRICS_PROVIDER_HOSTS.any { host == it || host.endsWith(".$it") } -> 2.seconds
+            host.contains("musicbrainz.org") -> 1.seconds
+            host.contains("theaudiodb.com") -> 500.milliseconds
+            host.contains("googleapis.com") || host.contains("youtube.com") -> 1.seconds
+            host.contains("listenbrainz.org") -> 10.milliseconds
+            host.contains("deezer.com") -> 100.milliseconds
+            host.contains("spotify.com") -> 100.milliseconds
+            host.contains("apple.com") -> 100.milliseconds
+            host.contains("api.acoustid.org") -> 340.milliseconds
+            else -> 250.milliseconds
+        }
+
+        hostRateLimits[host]?.let { rl ->
+            val passed = Clock.System.now() - rl.updatedAt
+            if (rl.remaining <= 0) {
+                val wait = rl.resetIn.seconds - passed
+                if (wait > 0.seconds) {
+                    delayTime = maxOf(delayTime, wait)
+                }
+            } else {
+                val pace = (rl.resetIn.toDouble() / rl.remaining).seconds
+                delayTime = maxOf(delayTime, pace)
+            }
+        }
+
+        if (last != null) {
+            val diff = now - last
+            if (diff < delayTime) {
+                delay(delayTime - diff)
+            }
+        }
+
+        try {
+            val client = clientFor(next.followRedirects)
+            var response = client.request(next.urlString) {
+                this.method = next.method
+                next.block(this)
+            }
+            updateRateLimit(host, response)
+
+            var attempts = 1
+            while (response.status.value == 429 && attempts < 3) {
+                val retryAfter = retryAfter(response) ?: (MISSING_RETRY_AFTER_BACKOFF * attempts)
+                logger.warn("Rate limit exceeded for $host (attempt $attempts), waiting $retryAfter before retry")
+                delay(retryAfter)
+                response = client.request(next.urlString) {
+                    this.method = next.method
+                    next.block(this)
+                }
+                updateRateLimit(host, response)
+                attempts++
+            }
+            return response
+        } finally {
+            hostLastRequest[host] = Clock.System.now()
+        }
+    }
+
+    private fun stoppedError() = IllegalStateException(STOPPED_MESSAGE)
 
     companion object {
         private const val STOPPED_MESSAGE = "HTTP queue stopped"
