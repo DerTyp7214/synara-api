@@ -152,7 +152,8 @@ class PlaylistImportContributionsTest {
 
     private fun List<UiComponent>.warning(): UiComponent.Card = of<UiComponent.Card>().single { it.title != null }
 
-    private fun UiComponent.Card.buttons(): List<UiComponent.Button> = actions.map { it as UiComponent.Button }
+    private fun UiComponent.Card.buttons(): List<UiComponent.Button> =
+        (children.last() as UiComponent.Column).children.map { it as UiComponent.Button }
 
     private fun UiComponent.Card.texts(): List<String> = children.of<UiComponent.Text>().map { it.text }
 

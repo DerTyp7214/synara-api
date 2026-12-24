@@ -578,6 +578,82 @@
                                             "trailing": null,
                                             "action": null,
                                             "image": null
+                                        },
+                                        {
+                                            "type": "column",
+                                            "children": [
+                                                {
+                                                    "type": "button",
+                                                    "label": "Use this match",
+                                                    "action": {
+                                                        "type": "invoke",
+                                                        "contributionId": "core.importer.playlist.review",
+                                                        "actionId": "confirm",
+                                                        "params": {
+                                                            "track": {
+                                                                "text": "00000000-0000-0001-0000-000000000001",
+                                                                "number": null,
+                                                                "flag": null,
+                                                                "items": null
+                                                            }
+                                                        },
+                                                        "formId": null,
+                                                        "confirmText": null
+                                                    },
+                                                    "style": "PRIMARY",
+                                                    "icon": {
+                                                        "type": "named",
+                                                        "name": "CHECK"
+                                                    },
+                                                    "enabled": true
+                                                },
+                                                {
+                                                    "type": "button",
+                                                    "label": "Search",
+                                                    "action": {
+                                                        "type": "openPage",
+                                                        "pageId": "core.importer.playlist.match",
+                                                        "params": {
+                                                            "track": "00000000-0000-0001-0000-000000000001"
+                                                        },
+                                                        "modal": true
+                                                    },
+                                                    "style": "SECONDARY",
+                                                    "icon": {
+                                                        "type": "named",
+                                                        "name": "SEARCH"
+                                                    },
+                                                    "enabled": true
+                                                },
+                                                {
+                                                    "type": "button",
+                                                    "label": "Leave out",
+                                                    "action": {
+                                                        "type": "invoke",
+                                                        "contributionId": "core.importer.playlist.review",
+                                                        "actionId": "skip",
+                                                        "params": {
+                                                            "track": {
+                                                                "text": "00000000-0000-0001-0000-000000000001",
+                                                                "number": null,
+                                                                "flag": null,
+                                                                "items": null
+                                                            }
+                                                        },
+                                                        "formId": null,
+                                                        "confirmText": null
+                                                    },
+                                                    "style": "TEXT",
+                                                    "icon": {
+                                                        "type": "named",
+                                                        "name": "CLOSE"
+                                                    },
+                                                    "enabled": true
+                                                }
+                                            ],
+                                            "spacing": "SMALL",
+                                            "align": "STRETCH",
+                                            "weights": null
                                         }
                                     ],
                                     "title": null,
@@ -585,76 +661,7 @@
                                     "icon": null,
                                     "image": null,
                                     "tone": "DEFAULT",
-                                    "actions": [
-                                        {
-                                            "type": "button",
-                                            "label": "Use this match",
-                                            "action": {
-                                                "type": "invoke",
-                                                "contributionId": "core.importer.playlist.review",
-                                                "actionId": "confirm",
-                                                "params": {
-                                                    "track": {
-                                                        "text": "00000000-0000-0001-0000-000000000001",
-                                                        "number": null,
-                                                        "flag": null,
-                                                        "items": null
-                                                    }
-                                                },
-                                                "formId": null,
-                                                "confirmText": null
-                                            },
-                                            "style": "PRIMARY",
-                                            "icon": {
-                                                "type": "named",
-                                                "name": "CHECK"
-                                            },
-                                            "enabled": true
-                                        },
-                                        {
-                                            "type": "button",
-                                            "label": "Search",
-                                            "action": {
-                                                "type": "openPage",
-                                                "pageId": "core.importer.playlist.match",
-                                                "params": {
-                                                    "track": "00000000-0000-0001-0000-000000000001"
-                                                },
-                                                "modal": true
-                                            },
-                                            "style": "SECONDARY",
-                                            "icon": {
-                                                "type": "named",
-                                                "name": "SEARCH"
-                                            },
-                                            "enabled": true
-                                        },
-                                        {
-                                            "type": "button",
-                                            "label": "Leave out",
-                                            "action": {
-                                                "type": "invoke",
-                                                "contributionId": "core.importer.playlist.review",
-                                                "actionId": "skip",
-                                                "params": {
-                                                    "track": {
-                                                        "text": "00000000-0000-0001-0000-000000000001",
-                                                        "number": null,
-                                                        "flag": null,
-                                                        "items": null
-                                                    }
-                                                },
-                                                "formId": null,
-                                                "confirmText": null
-                                            },
-                                            "style": "TEXT",
-                                            "icon": {
-                                                "type": "named",
-                                                "name": "CLOSE"
-                                            },
-                                            "enabled": true
-                                        }
-                                    ]
+                                    "actions": []
                                 }
                             ],
                             "title": "Needs review (1)",
@@ -692,6 +699,57 @@
                                             "style": "BODY",
                                             "tone": "MUTED",
                                             "emphasis": "MEDIUM"
+                                        },
+                                        {
+                                            "type": "column",
+                                            "children": [
+                                                {
+                                                    "type": "button",
+                                                    "label": "Search",
+                                                    "action": {
+                                                        "type": "openPage",
+                                                        "pageId": "core.importer.playlist.match",
+                                                        "params": {
+                                                            "track": "00000000-0000-0001-0000-000000000002"
+                                                        },
+                                                        "modal": true
+                                                    },
+                                                    "style": "SECONDARY",
+                                                    "icon": {
+                                                        "type": "named",
+                                                        "name": "SEARCH"
+                                                    },
+                                                    "enabled": true
+                                                },
+                                                {
+                                                    "type": "button",
+                                                    "label": "Leave out",
+                                                    "action": {
+                                                        "type": "invoke",
+                                                        "contributionId": "core.importer.playlist.review",
+                                                        "actionId": "skip",
+                                                        "params": {
+                                                            "track": {
+                                                                "text": "00000000-0000-0001-0000-000000000002",
+                                                                "number": null,
+                                                                "flag": null,
+                                                                "items": null
+                                                            }
+                                                        },
+                                                        "formId": null,
+                                                        "confirmText": null
+                                                    },
+                                                    "style": "TEXT",
+                                                    "icon": {
+                                                        "type": "named",
+                                                        "name": "CLOSE"
+                                                    },
+                                                    "enabled": true
+                                                }
+                                            ],
+                                            "spacing": "SMALL",
+                                            "align": "STRETCH",
+                                            "weights": null
                                         }
                                     ],
                                     "title": null,
@@ -699,51 +757,7 @@
                                     "icon": null,
                                     "image": null,
                                     "tone": "DEFAULT",
-                                    "actions": [
-                                        {
-                                            "type": "button",
-                                            "label": "Search",
-                                            "action": {
-                                                "type": "openPage",
-                                                "pageId": "core.importer.playlist.match",
-                                                "params": {
-                                                    "track": "00000000-0000-0001-0000-000000000002"
-                                                },
-                                                "modal": true
-                                            },
-                                            "style": "SECONDARY",
-                                            "icon": {
-                                                "type": "named",
-                                                "name": "SEARCH"
-                                            },
-                                            "enabled": true
-                                        },
-                                        {
-                                            "type": "button",
-                                            "label": "Leave out",
-                                            "action": {
-                                                "type": "invoke",
-                                                "contributionId": "core.importer.playlist.review",
-                                                "actionId": "skip",
-                                                "params": {
-                                                    "track": {
-                                                        "text": "00000000-0000-0001-0000-000000000002",
-                                                        "number": null,
-                                                        "flag": null,
-                                                        "items": null
-                                                    }
-                                                },
-                                                "formId": null,
-                                                "confirmText": null
-                                            },
-                                            "style": "TEXT",
-                                            "icon": {
-                                                "type": "named",
-                                                "name": "CLOSE"
-                                            },
-                                            "enabled": true
-                                        }
-                                    ]
+                                    "actions": []
                                 }
                             ],
                             "title": "No match (1)",

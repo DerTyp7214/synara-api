@@ -386,7 +386,7 @@ class PlaylistImportReviewPageContribution(
 
     /**
      * A song that needs a decision: what is looked for above what was found, the differences
-     * between them, and the same actions as [menu] as buttons.
+     * between them, and the same actions as [menu] as buttons stacked below each other.
      */
     private fun decision(scope: UiRenderScope, track: PlaylistImportTrack, withVideo: Boolean): UiComponent {
         val candidate = track.chosen ?: track.candidates.firstOrNull()
@@ -417,8 +417,12 @@ class PlaylistImportReviewPageContribution(
                     subtitle = joined(artistsOf(track), clock(track.source.durationMs)),
                     icon = songIcon(track),
                 ),
-            ) + found,
-            actions = decisionButtons(scope, track, withVideo),
+            ) + found + UiComponent.Column(
+                // Stacked full-width: side by side the buttons get squeezed on phones.
+                children = decisionButtons(scope, track, withVideo),
+                spacing = UiSpacing.SMALL,
+                align = UiAlign.STRETCH,
+            ),
         )
     }
 
