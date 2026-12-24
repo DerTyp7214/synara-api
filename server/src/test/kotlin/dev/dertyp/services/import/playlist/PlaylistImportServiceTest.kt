@@ -36,12 +36,14 @@ import io.mockk.spyk
 import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
@@ -647,6 +649,31 @@ class PlaylistImportServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `a song whose lookup never returns is left unmatched and the rest goes on`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        found("a", "b", "c")
+        matchClear("a", "c")
+        coEvery { matcher.match(track("b"), any(), any()) } coAnswers { CompletableDeferred<PlaylistTrackMatch>().await() }
+        val server = server()
+        server.drafts.matchTimeout = 200.milliseconds
+
+        val draft = server.reviewed()
+
+        assertEquals(
+            listOf(PlaylistImportTrackState.CLEAR, PlaylistImportTrackState.NONE, PlaylistImportTrackState.CLEAR),
+            draft.tracks.map { it.state },
+        )
+        assertEquals(listOf(PlaylistMatchSource.TIDAL), draft.tracks[1].failedSources)
+        assertEquals(listOf("b"), server.drafts.repeatable(draft).map { it.source.videoId })
+
+        matchClear("b")
+        coEvery { matcher.match(track("b"), any(), any()) } returns matches.getValue("b")
+        server.drafts.retry(user.id, draft.id)
+        assertEquals(3, server.await(draft.id, PlaylistImportStatus.REVIEW).included.size)
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `a draft matched without importers can be matched again after a sign-in`(dialect: DbDialect): Unit = runBlocking {
         setup(dialect)
         found("a")
@@ -798,6 +825,33 @@ class PlaylistImportServiceTest : KoinTest {
         assertNull(server.drafts.find(user.id, id))
         assertEquals(0, transaction(database) { PlaylistImportTrackTable.selectAll().count().toInt() })
         assertRefused(Reason.INVALID_LINK) { server.drafts.create(user.id, "https://tidal.com/playlist/1") }
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `a draft discarded while a match is being saved stays gone`(dialect: DbDialect): Unit = runBlocking {
+        setup(dialect)
+        found("a", "b")
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { matcher.match(track("a"), any(), any()) } coAnswers {
+            reached.complete(Unit)
+            // The job ignores its cancellation here and goes on writing after the discard.
+            withContext(NonCancellable) { release.await() }
+            PlaylistTrackMatch(PlaylistMatchRating.CLEAR, listOf(external("a")))
+        }
+        val server = server()
+        val id = server.drafts.create(user.id, link)
+        withTimeout(10.seconds) { reached.await() }
+
+        server.drafts.discard(user.id, id)
+        release.complete(Unit)
+
+        eventually { server.jobs.jobsOf(PlaylistImportService.JOB_KIND).all { it.info.status == JobStatus.CANCELLED } }
+        delay(100.milliseconds)
+        assertNull(server.drafts.find(user.id, id))
+        assertEquals(0, transaction(database) { PlaylistImportTable.selectAll().count().toInt() })
+        assertEquals(0, transaction(database) { PlaylistImportTrackTable.selectAll().count().toInt() })
     }
 
     @ParameterizedTest

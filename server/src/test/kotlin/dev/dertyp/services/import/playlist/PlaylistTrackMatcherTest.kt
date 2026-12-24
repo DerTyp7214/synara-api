@@ -291,6 +291,22 @@ class PlaylistTrackMatcherTest {
     }
 
     @Test
+    fun `decorative letters are searched and compared as plain text`(): Unit = runBlocking {
+        val styled = track(title = "𝐑𝐨𝐜𝐤 𝐨𝐟 𝐀𝐠𝐞𝐬", artists = listOf("Ｄｅｆ Ｌｅｐｐａｒｄ"))
+        coEvery { tidal.searchSongs("Rock of Ages Def Leppard", any(), any()) } returns
+            listOf(external("77", title = "Rock of Ages", artist = "Def Leppard"))
+
+        val result = match(styled)
+
+        assertEquals(PlaylistMatchRating.CLEAR, result.rating)
+        assertEquals("tidal:77", result.candidates.single().id)
+        coVerify { songs.rankedSearch(any(), any(), "Rock of Ages Def Leppard", any(), userId, any()) }
+
+        matcher.search("𝑹𝒐𝒄𝒌 ｏｆ ages", styled, userId)
+        coVerify { tidal.searchSongs("Rock of ages", any(), any()) }
+    }
+
+    @Test
     fun `keeps the best four candidates`() {
         coEvery { tidal.searchSongs(any(), any(), any()) } returns
             (1..6).map { external("$it", seconds = 260 - it) } + external("99", "Unrelated")

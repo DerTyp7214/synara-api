@@ -11,6 +11,7 @@ import dev.dertyp.ui.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -33,6 +34,13 @@ private fun joined(vararg parts: String?): String = parts.filterNot { it.isNullO
 private fun clock(durationMs: Long?): String? = durationMs?.milliseconds?.toComponents { hours, minutes, seconds, _ ->
     val twoDigits = seconds.toString().padStart(2, '0')
     if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$twoDigits" else "$minutes:$twoDigits"
+}
+
+/** A length difference such as "−19 s" or "+1:05". */
+private fun signedClock(differenceMs: Long): String {
+    val sign = if (differenceMs < 0) "\u2212" else "+"
+    val seconds = abs(differenceMs) / 1000
+    return if (seconds < 60) "$sign$seconds s" else "$sign${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 private fun UiRenderScope.sourceAndLength(candidate: PlaylistMatchCandidate): String =
@@ -308,12 +316,20 @@ class PlaylistImportReviewPageContribution(
         }
         val affected = imports.repeatable(draft)
         if (affected.isEmpty()) return null
+        val withVideo = imports.videoImportable(affected.first())
         return UiComponent.Card(
             title = scope.counted("playlistImport.sourceFailed.title", affected.size),
             subtitle = silentSources(scope, affected.flatMap { it.failedSources }),
             icon = UiIcon(UiIconName.WARNING),
             tone = UiTone.WARNING,
-            children = emptyList(),
+            children = listOf(
+                UiComponent.Section(
+                    title = scope.t("playlistImport.sourceFailed.section", "count" to affected.size.toString()),
+                    collapsible = true,
+                    collapsed = affected.size > GROUP_SIZE,
+                    children = affected.map { decision(scope, it, withVideo) },
+                ),
+            ),
             actions = listOf(searchAgain),
         )
     }
@@ -333,11 +349,103 @@ class PlaylistImportReviewPageContribution(
         val tracks = draft.tracks.filter { it.state == state }
         if (tracks.isEmpty()) return null
         val withVideo = imports.videoImportable(tracks.first())
+        val open = state == PlaylistImportTrackState.UNCERTAIN || state == PlaylistImportTrackState.NONE
         return UiComponent.Section(
             title = scope.t(titleKey, "count" to tracks.size.toString()),
             collapsible = true,
             collapsed = collapsed,
-            children = tracks.map { trackRow(scope, it, menu(scope, it, withVideo)) },
+            children = tracks.map {
+                if (open) decision(scope, it, withVideo) else trackRow(scope, it, menu(scope, it, withVideo))
+            },
+        )
+    }
+
+    /**
+     * A song that needs a decision: what is looked for above what was found, the differences
+     * between them, and the same actions as [menu] as buttons.
+     */
+    private fun decision(scope: UiRenderScope, track: PlaylistImportTrack, withVideo: Boolean): UiComponent {
+        val candidate = track.chosen ?: track.candidates.firstOrNull()
+        val found = if (candidate == null) listOf(
+            UiComponent.Text(
+                if (track.failedSources.isEmpty()) scope.t("playlistImport.notFound")
+                else silentSources(scope, track.failedSources),
+                tone = UiTone.MUTED,
+            ),
+        ) else listOfNotNull(
+            UiComponent.Text(scope.t("playlistImport.foundOn.${candidate.source.name}"), UiTextStyle.CAPTION, UiTone.MUTED),
+            UiComponent.ListItem(
+                title = candidate.title,
+                subtitle = joined(candidate.artists.joinToString(", "), candidate.album, clock(candidate.durationMs)),
+                icon = candidate.coverUrl?.let { UiIcon.Url(it) } ?: UiIcon(UiIconName.MUSIC),
+                image = candidate.coverId?.let { UiImageRef(it, rounded = false) },
+            ),
+            differences(scope, track, candidate),
+            track.failedSources.takeIf { it.isNotEmpty() }?.let {
+                UiComponent.Text(silentSources(scope, it), UiTextStyle.CAPTION, UiTone.MUTED)
+            },
+        )
+        return UiComponent.Card(
+            children = listOf(
+                UiComponent.Text(scope.t("playlistImport.lookingFor"), UiTextStyle.CAPTION, UiTone.MUTED),
+                UiComponent.ListItem(
+                    title = track.source.title,
+                    subtitle = joined(artistsOf(track), clock(track.source.durationMs)),
+                    icon = songIcon(track),
+                ),
+            ) + found,
+            actions = decisionButtons(scope, track, withVideo),
+        )
+    }
+
+    private fun differences(scope: UiRenderScope, track: PlaylistImportTrack, candidate: PlaylistMatchCandidate): UiComponent? {
+        if (candidate.source == PlaylistMatchSource.YOUTUBE) return null
+        val similarity = TrackProfile(track.source).compare(candidate.title, emptyList(), candidate.artists, candidate.durationMs)
+        val gap = (candidate.durationMs ?: 0) - (track.source.durationMs ?: 0)
+        val badges = listOfNotNull(
+            if (similarity.otherLength) scope.t("playlistImport.diff.length", "diff" to signedClock(gap)) else null,
+            if (similarity.otherArtist) scope.t("playlistImport.diff.artist") else null,
+            if (similarity.otherTitle) scope.t("playlistImport.diff.title")
+            else if (similarity.otherVersion) scope.t("playlistImport.diff.version") else null,
+        ).map { UiComponent.Badge(it, UiTone.WARNING) }
+        return if (badges.isEmpty()) null else UiComponent.Row(children = badges, spacing = UiSpacing.SMALL)
+    }
+
+    private fun decisionButtons(scope: UiRenderScope, track: PlaylistImportTrack, withVideo: Boolean): List<UiComponent> {
+        val params = mapOf(PARAM_TRACK to UiValue.of(track.id.toString()))
+        val best = track.candidates.firstOrNull()?.takeIf { track.state == PlaylistImportTrackState.UNCERTAIN }
+        val others = track.candidates.filter { it != best && it.id != track.chosen?.id }
+        return listOfNotNull(
+            best?.let {
+                UiComponent.Button(
+                    scope.t("playlistImport.action.confirm"),
+                    UiAction.Invoke(id, ACTION_CONFIRM, params = params),
+                    UiButtonStyle.PRIMARY,
+                    UiIcon(UiIconName.CHECK),
+                )
+            },
+            others.takeIf { it.isNotEmpty() }?.let { candidates ->
+                UiComponent.Button(
+                    scope.t("playlistImport.action.others"),
+                    UiAction.OpenMenu(
+                        candidates.map { choice(scope.optionLabel(it), it.id, UiIconName.MUSIC, params) },
+                        title = track.source.title,
+                    ),
+                    icon = UiIcon(UiIconName.MUSIC),
+                )
+            },
+            UiComponent.Button(scope.t("playlistImport.action.search"), searchPage(track), icon = UiIcon(UiIconName.SEARCH)),
+            if (withVideo && track.chosen?.source != PlaylistMatchSource.YOUTUBE) UiComponent.Button(
+                scope.t("playlistImport.action.video"),
+                choose("${PlaylistMatchSource.YOUTUBE.prefix}:${track.source.videoId}", params),
+                icon = UiIcon(UiIconName.PLAY),
+            ) else null,
+            if (track.state == PlaylistImportTrackState.SKIPPED) null else UiComponent.Button(
+                scope.t("playlistImport.action.skip"),
+                UiAction.Invoke(id, ACTION_SKIP, params = params),
+                UiButtonStyle.TEXT,
+                UiIcon(UiIconName.CLOSE),
+            ),
         )
     }
 
@@ -383,30 +491,14 @@ class PlaylistImportReviewPageContribution(
         return "${scope.sourceName(candidate.source)}: " + joined(candidate.title, otherArtists, clock(candidate.durationMs))
     }
 
+    /** Menu of a compact row (matched or left out); songs that need a decision get [decision] instead. */
     private fun menu(scope: UiRenderScope, track: PlaylistImportTrack, withVideo: Boolean): UiAction {
         val params = mapOf(PARAM_TRACK to UiValue.of(track.id.toString()))
-        val best = track.candidates.firstOrNull()?.takeIf { track.state == PlaylistImportTrackState.UNCERTAIN }
-        val others = track.candidates.filter { it != best && it.id != track.chosen?.id }
-        val items = listOfNotNull(
-            best?.let {
-                UiMenuItem(
-                    scope.t(
-                        "playlistImport.menu.confirm",
-                        "match" to "${it.title}, ${scope.sourceAndLength(it)}",
-                    ),
-                    UiAction.Invoke(id, ACTION_CONFIRM, params = params),
-                    UiIcon(UiIconName.CHECK),
-                    id = ACTION_CONFIRM,
-                )
-            },
-        ) + others.map { choice(scope.optionLabel(it), it.id, UiIconName.MUSIC, params) } + listOfNotNull(
+        val others = track.candidates.filter { it.id != track.chosen?.id }
+        val items = others.map { choice(scope.optionLabel(it), it.id, UiIconName.MUSIC, params) } + listOfNotNull(
             UiMenuItem(
                 scope.t("playlistImport.menu.search"),
-                UiAction.OpenPage(
-                    PlaylistImportMatchPageContribution.ID,
-                    params = mapOf(PlaylistImportMatchPageContribution.PARAM_TRACK to track.id.toString()),
-                    modal = true,
-                ),
+                searchPage(track),
                 UiIcon(UiIconName.SEARCH),
                 id = "search",
             ),
@@ -426,11 +518,16 @@ class PlaylistImportReviewPageContribution(
         return UiAction.OpenMenu(items, title = track.source.title)
     }
 
-    private fun choice(label: String, candidateId: String, icon: UiIconName, params: Map<String, UiValue>) = UiMenuItem(
-        label,
-        UiAction.Invoke(id, ACTION_CHOOSE, params = params + (PARAM_CANDIDATE to UiValue.of(candidateId))),
-        UiIcon(icon),
-        id = candidateId,
+    private fun choice(label: String, candidateId: String, icon: UiIconName, params: Map<String, UiValue>) =
+        UiMenuItem(label, choose(candidateId, params), UiIcon(icon), id = candidateId)
+
+    private fun choose(candidateId: String, params: Map<String, UiValue>) =
+        UiAction.Invoke(id, ACTION_CHOOSE, params = params + (PARAM_CANDIDATE to UiValue.of(candidateId)))
+
+    private fun searchPage(track: PlaylistImportTrack) = UiAction.OpenPage(
+        PlaylistImportMatchPageContribution.ID,
+        params = mapOf(PlaylistImportMatchPageContribution.PARAM_TRACK to track.id.toString()),
+        modal = true,
     )
 
     private fun submitForm(scope: UiRenderScope, draft: PlaylistImport): UiComponent {
@@ -594,7 +691,7 @@ class PlaylistImportReviewPageContribution(
     override suspend fun toolbar(scope: UiRenderScope): List<UiComponent> {
         val draft = draft(scope) ?: return emptyList()
         return when (draft.status) {
-            PlaylistImportStatus.REVIEW, PlaylistImportStatus.FAILED -> listOf(
+            PlaylistImportStatus.MATCHING, PlaylistImportStatus.REVIEW, PlaylistImportStatus.FAILED -> listOf(
                 UiComponent.Button(
                     scope.t("playlistImport.discard"),
                     UiAction.Invoke(
@@ -617,7 +714,7 @@ class PlaylistImportReviewPageContribution(
                 ),
             )
 
-            PlaylistImportStatus.MATCHING, PlaylistImportStatus.SUBMITTING -> emptyList()
+            PlaylistImportStatus.SUBMITTING -> emptyList()
         }
     }
 

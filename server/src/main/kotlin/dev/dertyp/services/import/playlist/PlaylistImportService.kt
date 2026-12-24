@@ -36,6 +36,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 class PlaylistImportService(
@@ -56,6 +57,9 @@ class PlaylistImportService(
 
     @Volatile
     private var stopping = false
+
+    /** Upper bound for matching one track, see [MATCH_TIMEOUT]. Tests shorten it. */
+    internal var matchTimeout: Duration = MATCH_TIMEOUT
 
     override suspend fun startService() {
         stopping = false
@@ -180,9 +184,13 @@ class PlaylistImportService(
     }
 
     suspend fun discard(user: UUID, id: UUID) {
-        ownImport(user, id)
-        if (!store.delete(id, user)) throw PlaylistImportException(Reason.NOT_EDITABLE)
+        val draft = ownImport(user, id)
+        if (draft.status == PlaylistImportStatus.SUBMITTING) throw PlaylistImportException(Reason.NOT_EDITABLE)
+        // Stop the matching job first so it does not keep writing while the rows go away. Whatever
+        // it still writes afterwards (saveMatch, move, fail on finish) only updates rows by id and
+        // touches nothing once they are deleted.
         matchingJobs().filter { it.payload == id }.forEach { jobService.cancel(it.id) }
+        if (!store.delete(id, user)) throw PlaylistImportException(Reason.NOT_EDITABLE)
         changed(id, user)
     }
 
@@ -325,13 +333,27 @@ class PlaylistImportService(
         if (matcher.importSources().isEmpty()) store.setLibraryOnly(id)
         val open = draft.tracks.filter { it.state == PlaylistImportTrackState.PENDING }
         open.forEachIndexed { index, track ->
-            store.saveMatch(track.id, matcher.match(track.source, draft.user))
+            store.saveMatch(track.id, matchWithin(track, draft.user))
             context.progress((draft.tracks.size - open.size + index + 1.0) / draft.tracks.size, null)
             changed(id, draft.user, progress = true)
         }
         store.move(id, PlaylistImportStatus.MATCHING, PlaylistImportStatus.REVIEW)
         changed(id, draft.user)
     }
+
+    /**
+     * A track whose lookup never returns must not stall the rest of the import: after [matchTimeout]
+     * it is saved without candidates and with its sources marked as failed, so the review page lists
+     * it under the lookups to repeat and "search again" matches it anew.
+     */
+    private suspend fun matchWithin(track: PlaylistImportTrack, user: UUID): PlaylistTrackMatch =
+        withTimeoutOrNull(matchTimeout) { matcher.match(track.source, user) } ?: run {
+            logger.warn("Matching \"${track.source.title}\" (${track.id}) took longer than $matchTimeout, leaving it unmatched")
+            PlaylistTrackMatch(
+                rating = PlaylistMatchRating.NONE,
+                failedSources = matcher.importSources().ifEmpty { listOf(PlaylistMatchSource.LIBRARY) },
+            )
+        }
 
     private suspend fun readTracks(id: UUID): PlaylistImport? {
         val draft = store.load(id)?.takeIf { it.status == PlaylistImportStatus.MATCHING } ?: return null
@@ -361,5 +383,12 @@ class PlaylistImportService(
         private const val RECENT_LIMIT = 20
         private val RETENTION = 30.days
         private val UPDATE_INTERVAL = 1.seconds
+
+        /**
+         * Upper bound for matching one track. Each external source may legitimately back off for a
+         * while (Tidal honours Retry-After up to 2 minutes per attempt, the HTTP queue retries a 429
+         * twice more), so this only catches lookups that hang.
+         */
+        internal val MATCH_TIMEOUT = 10.minutes
     }
 }

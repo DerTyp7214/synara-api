@@ -165,6 +165,117 @@ class HttpClientQueueServiceTest {
         assertTrue(started.elapsedNow() >= 2.seconds)
     }
 
+    @Test
+    fun `a caller cancelled while pacing does not strand the request it took from the queue`(): Unit = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        every { ApiClient.instance } returns HttpClient(MockEngine { request ->
+            if (request.url.encodedPath == "/first") {
+                firstStarted.complete(Unit)
+                releaseFirst.await()
+            }
+            respond("OK", HttpStatusCode.OK)
+        })
+        queueService.setMinInterval("cancel.example.com", 1.seconds)
+
+        val first = launch { queueService.enqueue("https://cancel.example.com/first") }
+        firstStarted.await()
+
+        // Queued behind the running request: a NORMAL one whose caller is cancelled later,
+        // and a HIGH one that is next in line.
+        val cancelled = launch { queueService.enqueue("https://cancel.example.com/cancelled") }
+        yield()
+        val high = async { queueService.enqueue("https://cancel.example.com/high", HttpClientPriority.HIGH) }
+        yield()
+
+        releaseFirst.complete(Unit)
+        first.join()
+        // The next request waits for the 1 s host interval; cancel the other caller meanwhile.
+        delay(300.milliseconds)
+        cancelled.cancelAndJoin()
+
+        val response = withTimeoutOrNull(5.seconds) { high.await() }
+        high.cancel()
+        assertEquals(HttpStatusCode.OK, response?.status, "HIGH request was never completed")
+    }
+
+    @Test
+    fun `a request whose caller was cancelled before its turn is never sent`(): Unit = runBlocking {
+        val releaseFirst = CompletableDeferred<Unit>()
+        val firstStarted = CompletableDeferred<Unit>()
+        val paths = CopyOnWriteArrayList<String>()
+        every { ApiClient.instance } returns HttpClient(MockEngine { request ->
+            paths += request.url.encodedPath
+            if (request.url.encodedPath == "/first") {
+                firstStarted.complete(Unit)
+                releaseFirst.await()
+            }
+            respond("OK", HttpStatusCode.OK)
+        })
+
+        val first = async { queueService.enqueue("https://skip.example.com/first") }
+        firstStarted.await()
+        val abandoned = launch { queueService.enqueue("https://skip.example.com/abandoned") }
+        val kept = async { queueService.enqueue("https://skip.example.com/kept") }
+        yield()
+        abandoned.cancelAndJoin()
+        releaseFirst.complete(Unit)
+
+        withTimeout(5.seconds) {
+            assertEquals(HttpStatusCode.OK, first.await().status)
+            assertEquals(HttpStatusCode.OK, kept.await().status)
+        }
+        assertEquals(listOf("/first", "/kept"), paths)
+    }
+
+    @Test
+    fun `cancelling the caller of a running request lets the next request through`(): Unit = runBlocking {
+        val slowStarted = CompletableDeferred<Unit>()
+        every { ApiClient.instance } returns HttpClient(MockEngine { request ->
+            if (request.url.encodedPath == "/slow") {
+                slowStarted.complete(Unit)
+                awaitCancellation()
+            }
+            respond("OK", HttpStatusCode.OK)
+        })
+
+        val slow = launch { queueService.enqueue("https://abort.example.com/slow") }
+        slowStarted.await()
+        val next = async { queueService.enqueue("https://abort.example.com/next") }
+        yield()
+        slow.cancelAndJoin()
+
+        val response = withTimeoutOrNull(5.seconds) { next.await() }
+        next.cancel()
+        assertEquals(HttpStatusCode.OK, response?.status)
+    }
+
+    @Test
+    fun `stopping fails requests that are still queued`(): Unit = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        every { ApiClient.instance } returns HttpClient(MockEngine { request ->
+            if (request.url.encodedPath == "/first") {
+                firstStarted.complete(Unit)
+                awaitCancellation()
+            }
+            respond("OK", HttpStatusCode.OK)
+        })
+
+        val first = async { runCatching { queueService.enqueue("https://stop.example.com/first") } }
+        firstStarted.await()
+        val queued = async { runCatching { queueService.enqueue("https://stop.example.com/queued") } }
+        yield()
+        queueService.stopService()
+
+        withTimeout(5.seconds) {
+            for (result in listOf(first.await(), queued.await())) {
+                val error = result.exceptionOrNull()
+                assertTrue(error is IllegalStateException, "expected the stopped error, got $error")
+                assertEquals("HTTP queue stopped", error?.message)
+            }
+        }
+    }
+
     private suspend fun assertRetryWaits(limited: Headers, atLeast: Duration) {
         val calls = AtomicInteger()
         every { ApiClient.instance } returns HttpClient(MockEngine { _ ->

@@ -6,6 +6,7 @@ import dev.dertyp.data.TitleTag
 import dev.dertyp.data.TitleTagKind
 import dev.dertyp.services.youtube.YoutubeMusicTrack
 import dev.dertyp.services.youtube.YoutubeMusicVideoType
+import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 
@@ -13,6 +14,11 @@ internal data class TrackSimilarity(
     val rating: PlaylistMatchRating,
     val differences: Int,
     val durationGapMs: Long,
+    val otherArtist: Boolean = false,
+    val otherTitle: Boolean = false,
+    val otherVersion: Boolean = false,
+    /** Both lengths are known and differ by more than the tolerance. */
+    val otherLength: Boolean = false,
 )
 
 internal class TrackProfile(track: YoutubeMusicTrack) {
@@ -32,7 +38,7 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
     val searchArtist: String? = readings.first().artists.firstOrNull()
 
     fun compare(title: String, tags: List<TitleTag>, artists: List<String>, durationMs: Long?): TrackSimilarity {
-        val split = title.splitTitleTags()
+        val split = title.plainText().splitTitleTags()
         val titleKey = split.title.matchKey()
         val versionKeys = versions(split.tags + tags).map { it.versionKey() }.toSet()
         val candidateArtists = artistKeys(artists)
@@ -55,6 +61,10 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
                 rating = rating,
                 differences = listOf(sharedArtist, sameTitle, sameVersion, closeDuration).count { !it },
                 durationGapMs = gap ?: Long.MAX_VALUE,
+                otherArtist = !sharedArtist,
+                otherTitle = !sameTitle,
+                otherVersion = !sameVersion,
+                otherLength = gap != null && !closeDuration,
             )
         }.minWith(compareBy({ it.rating }, { it.differences }))
     }
@@ -83,12 +93,14 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
 
         fun readings(track: YoutubeMusicTrack): List<Reading> {
             val isVideo = track.videoType != YoutubeMusicVideoType.SONG
-            val split = (if (isVideo) withoutVideoNotes(track.title) else track.title).splitTitleTags()
-            val whole = Reading(split.title, versions(split.tags), track.artists)
+            val title = track.title.plainText()
+            val artists = track.artists.map { it.plainText() }
+            val split = (if (isVideo) withoutVideoNotes(title) else title).splitTitleTags()
+            val whole = Reading(split.title, versions(split.tags), artists)
             if (!isVideo) return listOf(whole)
             val parts = split.title.split(artistTitleSeparator, limit = 2)
             if (parts.size < 2 || parts.any { it.isBlank() }) return listOf(whole)
-            val named = Reading(parts[1], whole.versions, listOf(parts[0]) + track.artists)
+            val named = Reading(parts[1], whole.versions, listOf(parts[0]) + artists)
             return listOf(named, whole)
         }
 
@@ -105,13 +117,14 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
             .map { it.label }
 
         fun String.versionKey(): String {
-            val key = normalizedKey()
+            val key = plainText().normalizedKey()
             return key.replace(versionWord, "").trim().ifEmpty { key }
         }
 
-        fun String.matchKey(): String = normalizedKey().ifEmpty { lowercase().trim() }
+        fun String.matchKey(): String = plainText().let { it.normalizedKey().ifEmpty { it.lowercase().trim() } }
 
         fun artistKeys(artists: List<String>): Set<String> = artists
+            .map { it.plainText() }
             .flatMap { it.split(artistSeparator) + it }
             .map { it.normalizedKey().removePrefix("the ") }
             .filter { it.isNotEmpty() }
@@ -121,3 +134,10 @@ internal class TrackProfile(track: YoutubeMusicTrack) {
             needle.isNotEmpty() && " $haystack ".contains(" $needle ")
     }
 }
+
+/**
+ * Folds decorative Unicode into plain text (NFKC): mathematical bold or italic letters such as
+ * "𝐑𝐨𝐜𝐤", full-width letters and brackets, ligatures. Playlist titles use them for styling, while
+ * catalogues and search APIs only know the plain spelling (Tidal even refuses such a query).
+ */
+internal fun String.plainText(): String = Normalizer.normalize(this, Normalizer.Form.NFKC)
