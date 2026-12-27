@@ -320,18 +320,38 @@ class HttpClientQueueServiceTest {
     }
 
     @Test
-    fun `the pause is capped at the maximum`(): Unit = runBlocking {
+    fun `the pause without Retry-After is capped at the maximum`(): Unit = runBlocking {
         queueService.setMinInterval("cap.example.com", 1.milliseconds)
-        queueService.setBackoff(100.milliseconds, 300.milliseconds)
+        queueService.setBackoff(100.milliseconds, 150.milliseconds)
         every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
-            respond("", HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.RetryAfter, "60"))
+            respond("", HttpStatusCode.ServiceUnavailable)
         })
 
+        // pauses 100 ms, 150 ms (200 capped), 150 ms (400 capped)
         queueService.enqueue("https://cap.example.com/a")
-        val started = TimeSource.Monotonic.markNow()
         queueService.enqueue("https://cap.example.com/b")
+        queueService.enqueue("https://cap.example.com/c")
+        val started = TimeSource.Monotonic.markNow()
+        queueService.enqueue("https://cap.example.com/d")
 
-        assertTrue(started.elapsedNow() < 1.seconds)
+        assertTrue(started.elapsedNow() < 300.milliseconds)
+    }
+
+    @Test
+    fun `a long Retry-After is honoured beyond the maximum`(): Unit = runBlocking {
+        queueService.setMinInterval("long.example.com", 1.milliseconds)
+        queueService.setBackoff(100.milliseconds, 200.milliseconds)
+        val calls = AtomicInteger()
+        every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
+            if (calls.getAndIncrement() == 0) respond("", HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.RetryAfter, "1"))
+            else respond("OK", HttpStatusCode.OK)
+        })
+
+        queueService.enqueue("https://long.example.com/a")
+        val started = TimeSource.Monotonic.markNow()
+        queueService.enqueue("https://long.example.com/b")
+
+        assertTrue(started.elapsedNow() >= 900.milliseconds)
     }
 
     @Test

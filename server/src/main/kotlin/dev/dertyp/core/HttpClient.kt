@@ -137,10 +137,10 @@ class HttpClientQueueService : Service() {
         }
         val previous = hostBackoffs[host]
         val retryAfter = retryAfter(response)
-        // An explicit Retry-After is the host's own answer and is used as is (only capped at the
-        // maximum); the exponential backoff covers 503/429 without one.
+        // An explicit Retry-After is the host's own answer and is used exactly as given;
+        // the exponential backoff (capped at the maximum) covers 503/429 without one.
         val failures = if (retryAfter != null) previous?.failures ?: 0 else (previous?.failures ?: 0) + 1
-        val pause = retryAfter?.let { minOf(it, backoffMax) }
+        val pause = retryAfter
             ?: minOf(backoffMax, backoffInitial * (1L shl (failures - 1).coerceAtMost(30)).toDouble())
         hostBackoffs[host] = BackoffState(failures, pause, Clock.System.now() + pause)
         if (previous == null) logger.warn("Host $host answered HTTP $status, backing off for $pause")
