@@ -29,6 +29,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
@@ -77,10 +78,13 @@ class MusicBrainzService : Service() {
         private const val MAX_URL_LOOKUP_RELEASES = 5
 
         val RETRY_POLICY = RetryPolicy(
-            maxAttempts = 3,
+            // 503/429 are retried without a wait of their own: the retry goes through the host
+            // queue, which pauses the whole host with an exponential backoff. More attempts are
+            // fine, they are paced by that pause.
+            maxAttempts = 6,
             retryOn = { it == HttpStatusCode.ServiceUnavailable || it == HttpStatusCode.TooManyRequests || it.value >= 500 },
             backoff = { status, _ ->
-                if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.TooManyRequests) 1.seconds
+                if (status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.TooManyRequests) Duration.ZERO
                 else 10.seconds
             },
             onError = RetryOnError.RETRY,

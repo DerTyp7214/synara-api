@@ -276,6 +276,100 @@ class HttpClientQueueServiceTest {
         }
     }
 
+    @Test
+    fun `consecutive 503s grow the host pause and a success resets it`(): Unit = runBlocking {
+        queueService.setMinInterval("busy.example.com", 1.milliseconds)
+        queueService.setBackoff(200.milliseconds, 5.seconds)
+        val times = CopyOnWriteArrayList<Long>()
+        val calls = AtomicInteger()
+        val start = TimeSource.Monotonic.markNow()
+        every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
+            times += start.elapsedNow().inWholeMilliseconds
+            when (calls.getAndIncrement()) {
+                0, 1, 2 -> respond("", HttpStatusCode.ServiceUnavailable)
+                else -> respond("OK", HttpStatusCode.OK)
+            }
+        })
+
+        repeat(5) { queueService.enqueue("https://busy.example.com/$it") }
+
+        // gaps: 200 ms, 400 ms after the first two 503s, 800 ms after the third.
+        val gaps = times.zipWithNext { a, b -> b - a }
+        assertTrue(gaps[0] in 200..350, "gaps $gaps")
+        assertTrue(gaps[1] in 400..550, "gaps $gaps")
+        assertTrue(gaps[2] in 800..950, "gaps $gaps")
+        // The 200 after the 503s reset the pause.
+        assertTrue(gaps[3] < 150, "gaps $gaps")
+    }
+
+    @Test
+    fun `Retry-After is honoured exactly and does not grow the pause`(): Unit = runBlocking {
+        queueService.setMinInterval("after.example.com", 1.milliseconds)
+        queueService.setBackoff(2.seconds, 10.seconds)
+        every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
+            respond("", HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.RetryAfter, "1"))
+        })
+
+        queueService.enqueue("https://after.example.com/a")
+        repeat(2) {
+            val started = TimeSource.Monotonic.markNow()
+            queueService.enqueue("https://after.example.com/next$it")
+            val elapsed = started.elapsedNow()
+            assertTrue(elapsed >= 1.seconds && elapsed < 1500.milliseconds, "elapsed $elapsed")
+        }
+    }
+
+    @Test
+    fun `the pause without Retry-After is capped at the maximum`(): Unit = runBlocking {
+        queueService.setMinInterval("cap.example.com", 1.milliseconds)
+        queueService.setBackoff(100.milliseconds, 150.milliseconds)
+        every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
+            respond("", HttpStatusCode.ServiceUnavailable)
+        })
+
+        // pauses 100 ms, 150 ms (200 capped), 150 ms (400 capped)
+        queueService.enqueue("https://cap.example.com/a")
+        queueService.enqueue("https://cap.example.com/b")
+        queueService.enqueue("https://cap.example.com/c")
+        val started = TimeSource.Monotonic.markNow()
+        queueService.enqueue("https://cap.example.com/d")
+
+        assertTrue(started.elapsedNow() < 300.milliseconds)
+    }
+
+    @Test
+    fun `a long Retry-After is honoured beyond the maximum`(): Unit = runBlocking {
+        queueService.setMinInterval("long.example.com", 1.milliseconds)
+        queueService.setBackoff(100.milliseconds, 200.milliseconds)
+        val calls = AtomicInteger()
+        every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
+            if (calls.getAndIncrement() == 0) respond("", HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.RetryAfter, "1"))
+            else respond("OK", HttpStatusCode.OK)
+        })
+
+        queueService.enqueue("https://long.example.com/a")
+        val started = TimeSource.Monotonic.markNow()
+        queueService.enqueue("https://long.example.com/b")
+
+        assertTrue(started.elapsedNow() >= 900.milliseconds)
+    }
+
+    @Test
+    fun `a host backoff does not delay other hosts`(): Unit = runBlocking {
+        queueService.setBackoff(2.seconds, 5.seconds)
+        every { ApiClient.instance } returns HttpClient(MockEngine { request ->
+            if (request.url.host == "down.example.com") respond("", HttpStatusCode.ServiceUnavailable)
+            else respond("OK", HttpStatusCode.OK)
+        })
+
+        queueService.enqueue("https://down.example.com/a")
+        val started = TimeSource.Monotonic.markNow()
+        queueService.enqueue("https://up.example.com/a")
+        queueService.enqueue("https://up.example.com/b")
+
+        assertTrue(started.elapsedNow() < 1.seconds)
+    }
+
     private suspend fun assertRetryWaits(limited: Headers, atLeast: Duration) {
         val calls = AtomicInteger()
         every { ApiClient.instance } returns HttpClient(MockEngine { _ ->
