@@ -22,6 +22,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -104,6 +105,46 @@ class HttpClientQueueService : Service() {
 
     fun setMinInterval(host: String, interval: Duration) {
         hostMinIntervals[host] = interval
+    }
+
+    /**
+     * Host-wide pause after a 503/429 response: the response's Retry-After if it has one,
+     * otherwise [initial] doubling per consecutive such response up to [max]. Resets on the
+     * first other response.
+     */
+    private class BackoffState(val failures: Int, val pause: Duration, val until: Instant)
+
+    private val hostBackoffs = ConcurrentHashMap<String, BackoffState>()
+
+    @Volatile
+    private var backoffInitial = DEFAULT_BACKOFF_INITIAL
+
+    @Volatile
+    private var backoffMax = DEFAULT_BACKOFF_MAX
+
+    fun setBackoff(initial: Duration, max: Duration) {
+        require(initial.isPositive() && max >= initial) { "invalid backoff range" }
+        backoffInitial = initial
+        backoffMax = max
+    }
+
+    /** Updates the host's backoff from the final [response] of a paced request. */
+    private fun updateBackoff(host: String, response: HttpResponse) {
+        val status = response.status.value
+        if (status != 503 && status != 429) {
+            if (hostBackoffs.remove(host) != null) logger.info("Host $host recovered (HTTP $status), backoff cleared")
+            return
+        }
+        val previous = hostBackoffs[host]
+        val retryAfter = retryAfter(response)
+        // An explicit Retry-After is the host's own answer and is used as is (only capped at the
+        // maximum); the exponential backoff covers 503/429 without one.
+        val failures = if (retryAfter != null) previous?.failures ?: 0 else (previous?.failures ?: 0) + 1
+        val pause = retryAfter?.let { minOf(it, backoffMax) }
+            ?: minOf(backoffMax, backoffInitial * (1L shl (failures - 1).coerceAtMost(30)).toDouble())
+        hostBackoffs[host] = BackoffState(failures, pause, Clock.System.now() + pause)
+        if (previous == null) logger.warn("Host $host answered HTTP $status, backing off for $pause")
+        else logger.debug("Host $host still answers HTTP $status, backing off for $pause")
     }
 
     private data class RateLimitState(
@@ -304,7 +345,7 @@ class HttpClientQueueService : Service() {
 
         var delayTime = hostMinIntervals[host] ?: when {
             LYRICS_PROVIDER_HOSTS.any { host == it || host.endsWith(".$it") } -> 2.seconds
-            host.contains("musicbrainz.org") -> 1.seconds
+            host.contains("musicbrainz.org") -> 1100.milliseconds
             host.contains("theaudiodb.com") -> 500.milliseconds
             host.contains("googleapis.com") || host.contains("youtube.com") -> 1.seconds
             host.contains("listenbrainz.org") -> 10.milliseconds
@@ -328,12 +369,9 @@ class HttpClientQueueService : Service() {
             }
         }
 
-        if (last != null) {
-            val diff = now - last
-            if (diff < delayTime) {
-                delay(delayTime - diff)
-            }
-        }
+        var wait = if (last != null) delayTime - (now - last) else Duration.ZERO
+        hostBackoffs[host]?.let { wait = maxOf(wait, it.until - now) }
+        if (wait.isPositive()) delay(wait)
 
         try {
             val client = clientFor(next.followRedirects)
@@ -355,6 +393,7 @@ class HttpClientQueueService : Service() {
                 updateRateLimit(host, response)
                 attempts++
             }
+            updateBackoff(host, response)
             return response
         } finally {
             hostLastRequest[host] = Clock.System.now()
@@ -366,6 +405,8 @@ class HttpClientQueueService : Service() {
     companion object {
         private const val STOPPED_MESSAGE = "HTTP queue stopped"
         private val MISSING_RETRY_AFTER_BACKOFF = 5.seconds
+        private val DEFAULT_BACKOFF_INITIAL = 5.seconds
+        private val DEFAULT_BACKOFF_MAX = 5.minutes
         private val LYRICS_PROVIDER_HOSTS = setOf(
             "lyrics-api.boidu.dev",
             "unison.betterlyrics.org",

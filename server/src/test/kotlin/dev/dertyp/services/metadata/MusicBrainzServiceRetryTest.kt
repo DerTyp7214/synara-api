@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 class MusicBrainzServiceRetryTest {
 
@@ -54,6 +56,8 @@ class MusicBrainzServiceRetryTest {
         }
         val queue = HttpClientQueueService()
         queue.startService()
+        queue.setBackoff(20.milliseconds, 200.milliseconds)
+        queue.setMinInterval("musicbrainz.org", 1.milliseconds)
         queueService = queue
         every { ApiClient.queueInstance } returns queue
     }
@@ -85,7 +89,7 @@ class MusicBrainzServiceRetryTest {
         useEngine { respondError(HttpStatusCode.ServiceUnavailable) }
 
         assertNull(service.fetchReleaseById(UUID.randomUUID()))
-        assertEquals(3, requests.size)
+        assertEquals(6, requests.size)
     }
 
     @Test
@@ -126,7 +130,7 @@ class MusicBrainzServiceRetryTest {
         useEngine { respondError(HttpStatusCode.ServiceUnavailable) }
 
         assertEquals(RecordingLookup.Unavailable, service.lookupRecordingById(UUID.randomUUID()))
-        assertEquals(3, requests.size)
+        assertEquals(6, requests.size)
     }
 
     @Test
@@ -143,5 +147,18 @@ class MusicBrainzServiceRetryTest {
         val lookup = service.lookupRecordingById(recordingId)
         assertEquals(recordingId, (lookup as RecordingLookup.Found).recording.id)
         assertEquals("Recording", service.fetchRecordingById(recordingId)?.title)
+    }
+
+    @Test
+    fun `a 503 pauses the whole host so retries wait for it`(): Unit = runBlocking {
+        useEngine { respondError(HttpStatusCode.ServiceUnavailable) }
+        queueService!!.setBackoff(100.milliseconds, 400.milliseconds)
+        val started = TimeSource.Monotonic.markNow()
+
+        assertNull(service.fetchReleaseById(UUID.randomUUID()))
+
+        // 6 attempts, pauses after the first five: 100, 200, 400, 400, 400 ms.
+        assertEquals(6, requests.size)
+        assertTrue(started.elapsedNow() >= 1500.milliseconds, "retries did not wait for the host pause")
     }
 }

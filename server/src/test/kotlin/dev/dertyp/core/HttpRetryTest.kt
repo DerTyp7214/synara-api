@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import java.io.IOException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -252,15 +253,15 @@ class HttpRetryTest {
     @Test
     fun `the service policies keep their status behaviour`() {
         val mb = MusicBrainzService.RETRY_POLICY
-        assertEquals(3, mb.maxAttempts)
+        assertEquals(6, mb.maxAttempts)
         assertTrue(
             mb.retryOn(HttpStatusCode.ServiceUnavailable) && mb.retryOn(HttpStatusCode.TooManyRequests) && mb.retryOn(
                 HttpStatusCode.BadGateway
             )
         )
         assertTrue(!mb.retryOn(HttpStatusCode.NotFound) && !mb.retryOn(HttpStatusCode.BadRequest))
-        assertEquals(1.seconds, mb.delayFor(response(HttpStatusCode.ServiceUnavailable), 0))
-        assertEquals(1.seconds, mb.delayFor(response(HttpStatusCode.TooManyRequests), 2))
+        assertEquals(Duration.ZERO, mb.delayFor(response(HttpStatusCode.ServiceUnavailable), 0))
+        assertEquals(Duration.ZERO, mb.delayFor(response(HttpStatusCode.TooManyRequests), 2))
         assertEquals(10.seconds, mb.delayFor(response(HttpStatusCode.InternalServerError), 0))
         assertEquals(10.seconds, mb.delayFor(null, 0))
         assertEquals(RetryOnError.RETRY, mb.onError)
