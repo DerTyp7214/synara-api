@@ -6,6 +6,7 @@ import dev.dertyp.core.*
 import dev.dertyp.data.*
 import dev.dertyp.db.*
 import dev.dertyp.core.db.dbQuery
+import dev.dertyp.credentials.ResolvedCredential
 import dev.dertyp.plugins.*
 import dev.dertyp.services.*
 import dev.dertyp.services.metadata.IMetadataService
@@ -28,7 +29,10 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.update
 import org.koin.core.component.get
 import org.koin.core.component.inject
+import java.io.File
+import java.nio.file.Path
 import java.util.UUID
+import kotlin.io.encoding.Base64
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.nameWithoutExtension
@@ -109,6 +113,8 @@ private data class TrackMetadata(
     }
 }
 
+private val CANT_STREAM = Regex("Can't stream")
+
 @OptIn(ExperimentalAtomicApi::class)
 abstract class TidalBaseImporter(
     indexer: IPluginIndexer,
@@ -160,6 +166,22 @@ abstract class TidalBaseImporter(
             }
         }.awaitAll().filterNotNull().toMap()
 
+        val region = checkStreamability(tidalTracks.values.toList(), onLiveOutput)
+        val downloadUrls = urls.mapNotNull { url ->
+            val track = tidalTracks[url] ?: return@mapNotNull url
+            when (val outcome = region?.outcome(track.id)) {
+                is TidalRegionCheck.Outcome.Substituted -> trackUrl(outcome.substitute.id)
+                TidalRegionCheck.Outcome.Missing -> null
+                else -> url
+            }
+        }.distinct()
+
+        if (downloadUrls.isEmpty()) {
+            val message = "Import result: no files downloaded${importReasons(region, 0).asSuffix()}"
+            onLiveOutput(message)
+            return@coroutineScope ProcessExecutionResult(0, message, "")
+        }
+
         val trackMetadataMap = mutableMapOf<String, TrackMetadata>()
         val tracksByAlbum = tidalTracks.values.groupBy { it.albumId ?: it.albumTitle ?: "unknown" }
 
@@ -175,6 +197,8 @@ abstract class TidalBaseImporter(
 
             var mbRelease: MusicBrainzRelease? = null
             var providerBarcode = providedAlbum?.barcode
+            var originalAlbum: IMetadataService.Album? = null
+            val albumHasSubstitutes = tracks.any { region?.outcome(it.id) is TidalRegionCheck.Outcome.Substituted }
 
             if (providedAlbum != null) {
                 mbRelease = providedRelease
@@ -183,6 +207,7 @@ abstract class TidalBaseImporter(
             if (providedAlbum == null && albumId != "unknown") {
                 try {
                     val tidalAlbum = metadataService.getAlbumsByIds(listOf(albumId)).firstOrNull()
+                    originalAlbum = tidalAlbum
                     val barcode = tidalAlbum?.barcode
                     providerBarcode = barcode
                     if (barcode != null && Barcodes.normalize(barcode) != null) {
@@ -234,7 +259,11 @@ abstract class TidalBaseImporter(
             }
 
             tracks.forEach { tidalTrack ->
-                val url = tidalTracks.entries.find { it.value.id == tidalTrack.id }?.key ?: return@forEach
+                val sourceUrl = tidalTracks.entries.find { it.value.id == tidalTrack.id }?.key ?: return@forEach
+                val outcome = region?.outcome(tidalTrack.id)
+                if (outcome == TidalRegionCheck.Outcome.Missing) return@forEach
+                val substituted = outcome as? TidalRegionCheck.Outcome.Substituted
+                val url = substituted?.let { trackUrl(it.substitute.id) } ?: sourceUrl
 
                 onLiveOutput("Resolving metadata for: ${tidalTrack.title}")
 
@@ -248,8 +277,8 @@ abstract class TidalBaseImporter(
                 var finalDate: String? = providedAlbum?.releaseDate?.toString()
                 var finalMbId: String? = null
                 var finalMbReleaseId: String? = null
-                var finalTrackNumber = provided?.trackNumber
-                var finalDiscNumber = provided?.discNumber
+                var finalTrackNumber = provided?.trackNumber ?: substituted?.position?.trackNumber
+                var finalDiscNumber = provided?.discNumber ?: substituted?.position?.volumeNumber
                 var releaseBarcode = mbRelease?.barcode
 
                 if (metadata is IMetadataService.Track) {
@@ -315,6 +344,8 @@ abstract class TidalBaseImporter(
                     }
                 }
 
+                if (finalDate == null && albumHasSubstitutes) finalDate = originalAlbum?.releaseDate?.toString()
+
                 val finalCoverUrl = providedAlbum?.images?.takeIf { it.isNotEmpty() }?.largest?.url
                     ?: finalMbReleaseId?.let { "https://coverartarchive.org/release/$it/front" }
                     ?: tidalCoverUrl
@@ -356,7 +387,7 @@ abstract class TidalBaseImporter(
 
                 trackMetadataMap[url] = TrackMetadata(
                     url = url,
-                    tidalId = tidalTrack.id,
+                    tidalId = substituted?.substitute?.id?.toString() ?: tidalTrack.id,
                     title = finalTitle,
                     artist = finalArtist,
                     album = finalAlbum,
@@ -365,14 +396,16 @@ abstract class TidalBaseImporter(
                     mbReleaseId = finalMbReleaseId,
                     coverUrl = finalCoverUrl,
                     coverData = null,
-                    originalTitle = tidalTrack.title,
-                    originalArtists = tidalTrack.artists,
+                    originalTitle = substituted?.substitute?.title ?: tidalTrack.title,
+                    originalArtists = substituted?.substitute?.artistNames?.takeIf { it.isNotEmpty() }
+                        ?: tidalTrack.artists,
                     animatedCoverUrl = animatedCoverUrl,
                     tidalAlbumId = tidalTrack.albumId,
                     trackNumber = finalTrackNumber,
                     discNumber = finalDiscNumber,
-                    trackTotal = providedAlbum?.trackCount?.takeIf { it > 0 },
-                    albumArtist = providedAlbum?.let {
+                    trackTotal = (providedAlbum?.trackCount ?: originalAlbum?.takeIf { albumHasSubstitutes }?.trackCount)
+                        ?.takeIf { it > 0 },
+                    albumArtist = (providedAlbum ?: originalAlbum?.takeIf { albumHasSubstitutes })?.let {
                         val names = mbRelease?.artistCredit
                             ?.mapNotNull { credit -> credit.name ?: credit.artist?.name }
                             ?.takeIf { credits -> credits.isNotEmpty() }
@@ -380,15 +413,15 @@ abstract class TidalBaseImporter(
                         names.joinToString(indexer.artistDelimiter).takeIf { joined -> joined.isNotBlank() }
                     },
                     barcode = listOf(providerBarcode, releaseBarcode).firstOrNull { Barcodes.normalize(it) != null },
-                    replaceCover = providedAlbum != null,
+                    replaceCover = providedAlbum != null || substituted != null,
                 )
             }
         }
 
         onLiveOutput("Metadata pre-fetch complete. Starting import process...")
 
-        val command = importCommand + urls
-        val (result, _) = collectImportedFiles(command, maxRetries, 0, aliveCheck, userId, onLiveOutput) { paths ->
+        val command = importCommand + downloadUrls
+        val (result, importedPaths) = collectImportedFiles(command, maxRetries, 0, aliveCheck, userId, onLiveOutput) { paths ->
             onLiveOutput("Waiting for cover art imports to finish...")
             val coverDataMap = coverDownloads.mapValues { it.value.await() }
 
@@ -411,10 +444,10 @@ abstract class TidalBaseImporter(
                     }
 
                     if (metadata != null) {
-                        if (providedAlbum != null) {
+                        if (providedAlbum != null || metadata.replaceCover) {
                             val position = metadata.trackNumber?.toString() ?: "?"
                             val total = metadata.trackTotal?.toString() ?: "?"
-                            onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist} (track $position/$total of ${metadata.album ?: providedAlbum.title})")
+                            onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist} (track $position/$total of ${metadata.album ?: providedAlbum?.title})")
                         } else {
                             onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist}")
                         }
@@ -463,6 +496,8 @@ abstract class TidalBaseImporter(
                 }
             }
         }
+
+        logImportResult(downloadUrls, result, importedPaths, region, userId, onLiveOutput)
 
         val animatedDataMap = animatedCoverDownloads.mapValues { it.value.await() }
         val insertables = trackMetadataMap.values
@@ -527,6 +562,109 @@ abstract class TidalBaseImporter(
         }
 
         result
+    }
+
+    /** The session of the account the download tool uses (token and, if known, its country). */
+    internal open suspend fun accountSession(): TidalAccountSession? = null
+
+    /** Catalog lookups in the country of [accountSession], or null if there is no usable session. */
+    internal open suspend fun accountCatalog(log: suspend (String) -> Unit): TidalAccountCatalog? {
+        val session = try {
+            accountSession()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Failed to read the Tidal session of $id", e)
+            null
+        }
+        if (session == null) {
+            log("Streamability check skipped: no Tidal session of $id available")
+            return null
+        }
+        val country = session.countryCode?.takeIf { it.isNotBlank() } ?: TidalApiCatalog.sessionCountry(session.token)
+        if (country == null) {
+            log("Streamability check skipped: the country of the Tidal account is unknown")
+            return null
+        }
+        return TidalApiCatalog(session.token, country)
+    }
+
+    /** Reads a credential file of this importer, from the credential server if it manages it. */
+    protected suspend fun readCredentialFile(role: String, localFile: File): ByteArray? {
+        val name = credentialName
+        if (name != null && credentialManagedRemotely()) {
+            val resolved = credentialProvider.resolve(name) as? ResolvedCredential.Files ?: return null
+            return resolved.files.firstOrNull { it.role == role }?.let { Base64.decode(it.contentBase64) }
+        }
+        return localFile.takeIf { it.isFile }?.readBytes()
+    }
+
+    private suspend fun checkStreamability(
+        tracks: List<IMetadataService.Track>,
+        log: suspend (String) -> Unit
+    ): TidalRegionCheck.Report? {
+        if (tracks.isEmpty()) return null
+        return try {
+            val catalog = accountCatalog(log) ?: return null
+            TidalRegionCheck(catalog).check(tracks, log)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Streamability check failed", e)
+            log("Streamability check failed (${e.message}), downloading the tracks as they are")
+            null
+        }
+    }
+
+    private fun trackUrl(id: Long) = "https://tidal.com/track/$id"
+
+    private fun importReasons(region: TidalRegionCheck.Report?, notStreamed: Int): List<String> = buildList {
+        if (region != null && region.blocked > 0) {
+            add("${region.streamable} of ${region.total} tracks streamable in ${region.countryCode}")
+            if (region.substituted > 0) add("${region.substituted} replaced by licensed copies")
+            if (region.missing > 0) add("${region.missing} without a licensed copy")
+        }
+        if (notStreamed > 0) add("$id could not stream $notStreamed tracks")
+    }
+
+    private fun List<String>.asSuffix(): String = if (isEmpty()) "" else " (${joinToString(", ")})"
+
+    private suspend fun logImportResult(
+        downloadUrls: List<String>,
+        result: ProcessExecutionResult,
+        paths: List<Path>,
+        region: TidalRegionCheck.Report?,
+        userId: PlatformUUID?,
+        log: suspend (String) -> Unit
+    ) {
+        val files = paths.filter { indexer.isAudio(it) }.map { it.absolutePathString() }.distinct().size
+        val notStreamed = CANT_STREAM.findAll(result.fullOutput).count()
+        val reasons = importReasons(region, notStreamed).asSuffix()
+
+        if (files == 0) {
+            log("Import result: no files downloaded$reasons")
+            return
+        }
+
+        val trackUrls = downloadUrls.filter { parseUrl(it)?.second == Type.SONG }
+        val inLibrary = if (userId != null && trackUrls.isNotEmpty()) {
+            try {
+                songService.byOriginalUrls(trackUrls, userId).values.count { it != null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Failed to count the imported songs", e)
+                null
+            }
+        } else null
+
+        val library = when {
+            inLibrary == null -> ""
+            inLibrary == 0 -> ", none of them indexed"
+            else -> ", $inLibrary of ${trackUrls.size} tracks in the library" +
+                (files - inLibrary).takeIf { it > 0 }?.let { " ($it files not indexed)" }.orEmpty()
+        }
+        log("Import result: $files files downloaded$library$reasons")
     }
 
     override suspend fun getWrapper(type: Type, ids: List<String>, user: User): IdsWrapper {

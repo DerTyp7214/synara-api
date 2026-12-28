@@ -264,6 +264,9 @@ class TidalProxyImporter(
     override val installed: Boolean get() = tiddl.installed || tdn.installed
     override val metadataType get() = current().metadataType
 
+    /** The backend (tiddl or tdn) imports currently run on. */
+    fun backend(): IImporter = current()
+
     private fun current(): IImporter {
         val default = importerProxy.defaultService.id
         if (default == TiddlService.ID && tiddl.enabled) return tiddl

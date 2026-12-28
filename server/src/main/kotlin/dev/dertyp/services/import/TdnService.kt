@@ -13,6 +13,9 @@ import dev.dertyp.plugins.IServerStorageService
 import dev.dertyp.utils.parsers.ParserFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -37,7 +40,15 @@ class TdnService(
 
     companion object {
         val ID = ImportBackend.Tdn.id
+
+        private val tokenJson = Json { ignoreUnknownKeys = true }
     }
+
+    @Serializable
+    private data class TokenFile(
+        @SerialName("access_token") val accessToken: String? = null,
+        @SerialName("expiry_time") val expiryTime: Double? = null,
+    )
 
     override fun authorizedCheck(result: ProcessExecutionResult) = result.fullOutput.contains("You are logged in.")
 
@@ -122,4 +133,14 @@ class TdnService(
     private fun tokenFile(): File = File(System.getProperty("user.home"), ".config/tidal_dl_ng/token.json")
 
     override fun tokenFileExists(): Boolean = credentialPresent(tokenFile())
+
+    /** The token tdn downloads with; tdn keeps no country, so it comes from the session endpoint. */
+    override suspend fun accountSession(): TidalAccountSession? {
+        val file = readCredentialFile(CredentialFileRoles.TDN_TOKEN, tokenFile())
+            ?.let { tokenJson.decodeFromString<TokenFile>(it.decodeToString()) }
+            ?: return null
+        val expiry = file.expiryTime
+        if (expiry != null && expiry < System.currentTimeMillis() / 1000.0) return null
+        return file.accessToken?.takeIf { it.isNotBlank() }?.let { TidalAccountSession(it, null) }
+    }
 }
