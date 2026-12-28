@@ -512,6 +512,7 @@ function StatusCell({ issues, upload }) {
             const value = upload.total ? upload.loaded / upload.total : 0;
             return html`<div class="up-status"><${Progress} value=${value} label="Upload progress" /><span class="hint">${Math.round(value * 100)} %</span></div>`;
         }
+        if (upload.status === 'processing') return html`<span class="muted up-inline"><span class="ui-spinner" aria-hidden="true"></span>Processing on the server…</span>`;
         if (upload.status === 'done') return html`<span class="up-ok"><${NamedIcon} name="CHECK" size=${16} />Uploaded</span>`;
         if (upload.status === 'waiting') return html`<span class="muted">Waiting</span>`;
         if (upload.status === 'failed') return html`<span class="up-error-text" title=${upload.error}><${NamedIcon} name="ERROR" size=${16} />Failed: ${upload.error}</span>`;
@@ -759,7 +760,7 @@ function UploadPanel({ state, actions, details }) {
     const done = count('done');
     const failed = count('failed');
     const cancelled = count('cancelled');
-    const active = count('uploading') + count('waiting');
+    const active = count('uploading') + count('waiting') + count('processing');
     const total = list.reduce((s, u) => s + (u.total ?? 0), 0);
     const loaded = list.reduce((s, u) => s + (u.status === 'done' ? u.total ?? 0 : u.loaded ?? 0), 0);
     return html`
@@ -776,22 +777,27 @@ function UploadPanel({ state, actions, details }) {
             <${Progress} value=${total ? loaded / total : 0} label="Overall upload progress" />
             <ol class="up-upload-list">
                 ${list.map(u => {
-                    const info = u.songId ? details[u.songId] : null;
-                    const albumId = u.albumId ?? info?.album?.id;
+                    const info = u.fileId ? details[u.fileId] : null;
+                    const song = info && !info.missing ? info : null;
+                    const albumName = song?.album?.name ?? u.meta?.album ?? u.album;
                     return html`
                         <li key=${u.id} class=${`up-upload up-upload-${u.status}`}>
-                            <span class="up-upload-name" title=${u.path}>${info?.title ?? u.title}<span class="muted"> · ${info?.album?.name ?? u.album ?? ''}</span></span>
+                            <span class="up-upload-name" title=${u.path}>${song?.title ?? u.meta?.title ?? u.title}${albumName && html`<span class="muted"> · ${albumName}</span>`}</span>
                             <span class="up-upload-state">
                                 ${u.status === 'uploading' && html`<${Progress} value=${u.total ? u.loaded / u.total : 0} label=${`Upload of ${u.title}`} />`}
                                 ${u.status === 'waiting' && html`<span class="muted">Waiting</span>`}
                                 ${u.status === 'uploading' && html`<span class="hint">${L.formatBytes(u.loaded)} of ${L.formatBytes(u.total)}</span>`}
+                                ${u.status === 'processing' && html`<span class="muted up-inline"><span class="ui-spinner" aria-hidden="true"></span>Processing on the server…</span>`}
                                 ${u.status === 'done' && html`<span class="up-ok"><${NamedIcon} name="CHECK" size=${16} />Done</span>`}
                                 ${u.status === 'failed' && html`<span class="up-error-text">${u.error}</span>`}
                                 ${u.status === 'cancelled' && html`<span class="muted">Cancelled</span>`}
                             </span>
                             <span class="up-upload-actions">
-                                ${u.status === 'done' && u.songId && html`<a href=${`/song/byId/${encodeURIComponent(u.songId)}`} target="_blank" rel="noopener">Song</a>`}
-                                ${u.status === 'done' && albumId && html`<a href=${`/album/byId/${encodeURIComponent(albumId)}`} target="_blank" rel="noopener">Album</a>`}
+                                ${u.status === 'done' && info === null && html`<span class="hint">Looking up the song…</span>`}
+                                ${song && html`<a href=${`/song/byId/${encodeURIComponent(song.id)}`} target="_blank" rel="noopener">Song</a>`}
+                                ${song?.album?.id && html`<a href=${`/album/byId/${encodeURIComponent(song.album.id)}`} target="_blank" rel="noopener">Album</a>`}
+                                ${u.status === 'done' && info?.missing && albumName && html`<a href=${`/album/search?${new URLSearchParams({ query: albumName, page: 0, pageSize: 10 })}`} target="_blank" rel="noopener"
+                                    title="The new song was not found yet; this opens the album search">Album search</a>`}
                                 ${(u.status === 'uploading' || u.status === 'waiting') && html`<button type="button" class="btn sm" onClick=${() => actions.cancelUpload(u.id)}>Cancel</button>`}
                                 ${(u.status === 'failed' || u.status === 'cancelled') && html`<button type="button" class="btn sm" onClick=${() => actions.retry([u.id])}>Retry</button>`}
                             </span>
@@ -865,8 +871,8 @@ export function UploadPage({ shell }) {
             warnings += (v?.album ?? []).filter(i => i.level === 'warning').length;
         }
         const tracks = state.albums.flatMap(a => a.trackIds);
-        const pending = tracks.filter(id => !['done', 'waiting', 'uploading'].includes(state.uploads[id]?.status));
-        const active = tracks.filter(id => ['waiting', 'uploading'].includes(state.uploads[id]?.status)).length;
+        const pending = tracks.filter(id => !['done', 'waiting', 'uploading', 'processing'].includes(state.uploads[id]?.status));
+        const active = tracks.filter(id => ['waiting', 'uploading', 'processing'].includes(state.uploads[id]?.status)).length;
         const size = pending.reduce((s, id) => s + (state.tracks[id]?.size ?? 0), 0);
         return { errors, warnings, firstProblem, count: tracks.length, pending, active, size };
     }, [state.albums, state.tracks, state.uploads, validations]);
@@ -1116,22 +1122,22 @@ export function UploadPage({ shell }) {
         return () => window.removeEventListener('keydown', onKey);
     }, [say]);
 
-    const missingDetails = useMemo(() => state.uploadOrder.map(id => state.uploads[id]).filter(u => u?.songId && !details[u.songId]).map(u => u.songId), [state.uploads, state.uploadOrder, details]);
+    const missingDetails = useMemo(() => state.uploadOrder.map(id => state.uploads[id])
+        .filter(u => u?.status === 'done' && u.fileId && details[u.fileId] === undefined), [state.uploads, state.uploadOrder, details]);
     useEffect(() => {
         if (!missingDetails.length) return undefined;
-        const timer = setTimeout(() => {
-            const ids = missingDetails.slice(0, 50);
-            api.songsByIds(ids).then(songs => {
-                setDetails(d => {
-                    const next = { ...d };
-                    ids.forEach(id => {
-                        next[id] = songs.find(s => s.id === id) ?? { id };
-                    });
-                    return next;
-                });
-            }).catch(() => setDetails(d => ({ ...d, ...Object.fromEntries(ids.map(id => [id, { id }])) })));
-        }, 800);
-        return () => clearTimeout(timer);
+        const batch = missingDetails.slice(0, 20);
+        setDetails(d => ({ ...d, ...Object.fromEntries(batch.map(u => [u.fileId, null])) }));
+        mapLimit(batch, 2, async u => {
+            let song = null;
+            try {
+                song = await api.findUploadedSong(u.fileId, u.meta ?? {});
+            } catch (e) {
+                song = null;
+            }
+            setDetails(d => ({ ...d, [u.fileId]: song ?? { missing: true } }));
+        });
+        return undefined;
     }, [missingDetails]);
 
     const pump = useCallback(() => {
@@ -1147,9 +1153,11 @@ export function UploadPage({ shell }) {
             const cover = album?.cover && (album.cover.source === 'dropped' || (!track.picture && album.cover.source !== 'embedded')) ? album.cover.blob : null;
             dispatch({ type: 'upload', patches: { [id]: { status: 'uploading', loaded: 0, total: track.size, error: null } } });
             let last = 0;
-            api.uploadOne(track.blob, track.name, L.uploadMetadata(track.meta), {
+            const meta = L.uploadMetadata(track.meta);
+            api.uploadOne(track.blob, track.name, meta, {
                 cover,
                 signal: controller.signal,
+                onSent: () => dispatch({ type: 'upload', patches: { [id]: { status: 'processing', loaded: track.size } } }),
                 onProgress: (loaded, total) => {
                     const now = performance.now();
                     if (now - last < 150 && loaded < total) return;
@@ -1157,7 +1165,7 @@ export function UploadPage({ shell }) {
                     dispatch({ type: 'upload', patches: { [id]: { loaded, total } } });
                 },
             }).then(result => {
-                dispatch({ type: 'upload', patches: { [id]: { status: 'done', loaded: track.size, songId: result.songId ?? null, albumId: result.albumId ?? null } } });
+                dispatch({ type: 'upload', patches: { [id]: { status: 'done', loaded: track.size, fileId: result.fileId ?? null, meta } } });
             }).catch(e => {
                 if (e?.name === 'AbortError') {
                     dispatch({ type: 'upload', patches: { [id]: { status: 'cancelled' } } });
@@ -1168,7 +1176,7 @@ export function UploadPage({ shell }) {
                     authLost(SESSION_EXPIRED);
                     return;
                 }
-                const message = e?.status === 413 ? 'The file is too large for the server.' : e?.status === 404 ? 'The server has no upload route for this (is it up to date?).' : errorMessage(e);
+                const message = e?.status === 404 ? 'The server has no upload route for this (is it up to date?).' : errorMessage(e);
                 dispatch({ type: 'upload', patches: { [id]: { status: 'failed', error: message } } });
             }).finally(() => {
                 r.active.delete(id);
@@ -1182,7 +1190,7 @@ export function UploadPage({ shell }) {
         const patches = {};
         for (const id of ids) {
             const t = s.tracks[id];
-            if (!t || s.uploads[id]?.status === 'uploading' || s.uploads[id]?.status === 'done') continue;
+            if (!t || ['uploading', 'processing', 'done'].includes(s.uploads[id]?.status)) continue;
             patches[id] = { status: 'waiting', loaded: 0, total: t.size, error: null, title: t.meta.title ?? t.name, album: t.meta.album, path: t.path };
             if (!runner.current.queue.includes(id)) runner.current.queue.push(id);
         }

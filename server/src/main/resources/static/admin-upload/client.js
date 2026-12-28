@@ -7,41 +7,55 @@ export const UPLOAD_REQUEST = {
     coverField: 'cover',
 };
 
-function responseIds(text) {
-    if (!text) return {};
-    let body;
-    try {
-        body = JSON.parse(text);
-    } catch (e) {
-        body = text.trim();
-    }
-    if (typeof body === 'string') return { songId: body || null };
-    if (body && typeof body === 'object') {
-        return {
-            songId: body.songId ?? body.id ?? body.song?.id ?? null,
-            albumId: body.albumId ?? body.album?.id ?? body.song?.album?.id ?? null,
-        };
-    }
-    return {};
+const UPLOAD_ERRORS = {
+    400: 'The server refused the request',
+    403: 'This account may not upload (it needs the EDIT capability).',
+    413: 'Too large: files up to 4 GiB, covers up to 32 MiB.',
+    415: 'The server did not accept the request format.',
+    422: 'The server could not import the file',
+};
+
+function authToken() {
+    const parts = `; ${document.cookie}`.split('; synara-auth=');
+    return parts.length === 2 ? parts.pop().split(';').shift() : null;
 }
 
-function sendOnce(file, fileName, metadata, cover, onProgress, signal) {
+function responseId(text) {
+    try {
+        const body = JSON.parse(text);
+        return typeof body === 'string' ? body : body?.id ?? null;
+    } catch (e) {
+        return text?.trim().replace(/^"|"$/g, '') || null;
+    }
+}
+
+function uploadError(xhr) {
+    const detail = (xhr.responseText || '').trim().replace(/^"|"$/g, '');
+    const known = UPLOAD_ERRORS[xhr.status];
+    const message = known && detail && !known.endsWith('.') ? `${known}: ${detail}` : known ?? (detail || `${xhr.status} ${xhr.statusText}`);
+    return new HttpError(xhr.status, message);
+}
+
+function sendOnce(file, fileName, metadata, cover, onProgress, onSent, signal) {
     return new Promise((resolve, reject) => {
         const form = new FormData();
-        form.append(UPLOAD_REQUEST.metadataField, new Blob([JSON.stringify(metadata)], { type: 'application/json' }), 'metadata.json');
+        form.append(UPLOAD_REQUEST.metadataField, JSON.stringify(metadata));
         if (cover) form.append(UPLOAD_REQUEST.coverField, cover, cover.name || `cover.${(cover.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`);
         form.append(UPLOAD_REQUEST.fileField, file, fileName);
         const xhr = new XMLHttpRequest();
         const abort = () => xhr.abort();
         xhr.open('POST', UPLOAD_REQUEST.url);
         xhr.withCredentials = true;
+        const token = authToken();
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
         xhr.upload.onprogress = e => {
             if (e.lengthComputable) onProgress?.(e.loaded, e.total);
         };
+        xhr.upload.onload = () => onSent?.();
         xhr.onload = () => {
             signal?.removeEventListener('abort', abort);
-            if (xhr.status >= 200 && xhr.status < 300) resolve(responseIds(xhr.responseText));
-            else reject(new HttpError(xhr.status, (xhr.responseText || '').trim().replace(/^"|"$/g, '') || `${xhr.status} ${xhr.statusText}`));
+            if (xhr.status >= 200 && xhr.status < 300) resolve({ fileId: responseId(xhr.responseText) });
+            else reject(uploadError(xhr));
         };
         xhr.onerror = () => {
             signal?.removeEventListener('abort', abort);
@@ -60,14 +74,14 @@ function sendOnce(file, fileName, metadata, cover, onProgress, signal) {
     });
 }
 
-export async function uploadOne(file, fileName, metadata, { cover = null, onProgress, signal } = {}) {
+export async function uploadOne(file, fileName, metadata, { cover = null, onProgress, onSent, signal } = {}) {
     try {
-        return await sendOnce(file, fileName, metadata, cover, onProgress, signal);
+        return await sendOnce(file, fileName, metadata, cover, onProgress, onSent, signal);
     } catch (e) {
         if (e.status !== 401) throw e;
         const check = await apiFetch('/userInfo');
         if (!check.ok) throw e;
-        return sendOnce(file, fileName, metadata, cover, onProgress, signal);
+        return sendOnce(file, fileName, metadata, cover, onProgress, onSent, signal);
     }
 }
 
@@ -110,6 +124,20 @@ export async function songsByIsrcs(isrcs) {
     return (await getOrNull(`/song/byOriginalTracks?${query({ tracks: JSON.stringify(tracks) })}`)) ?? [];
 }
 
-export const songsByIds = async ids => (ids.length ? (await getOrNull(`/song/byIds?${query({ ids })}`)) ?? [] : []);
+export const searchSongs = async text => (await getOrNull(`/song/search?${query({ query: text, explicit: true, page: 0, pageSize: 25 })}`))?.data ?? [];
+
+export async function findUploadedSong(fileId, metadata) {
+    if (!fileId) return null;
+    const stored = song => typeof song?.path === 'string' && song.path.includes(fileId);
+    const lookups = [];
+    if (metadata.musicBrainzRecordingId) lookups.push(() => songsByMbId(metadata.musicBrainzRecordingId));
+    if (metadata.isrc) lookups.push(() => songsByIsrcs([metadata.isrc]));
+    if (metadata.title) lookups.push(() => searchSongs([metadata.title, ...(metadata.artists ?? []).slice(0, 1)].join(' ')));
+    for (const lookup of lookups) {
+        const song = (await lookup()).find(stored);
+        if (song) return song;
+    }
+    return null;
+}
 
 export const imageUrl = (id, size = 160) => `/image/imageData/${encodeURIComponent(id)}?size=${size}`;
