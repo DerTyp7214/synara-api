@@ -59,8 +59,8 @@ class AdminPagesTest {
     }
 
     @Test
-    fun `both pages return the shell and every static file it needs is served`(): Unit = adminApplication {
-        listOf("/admin" to "start", "/admin/tasks" to "tasks").forEach { (path, id) ->
+    fun `every page returns the shell and every static file it needs is served`(): Unit = adminApplication {
+        listOf("/admin" to "start", "/admin/tasks" to "tasks", "/admin/upload" to "upload").forEach { (path, id) ->
             val response = client.get(path)
             val page = response.bodyAsText()
             assertEquals(HttpStatusCode.OK, response.status, path)
@@ -79,6 +79,11 @@ class AdminPagesTest {
                         "/static/admin/ui-renderer.js",
                         "/static/admin/icons.js",
                         "/static/admin-tasks.js",
+                        "/static/admin-upload.js",
+                        "/static/admin-upload/client.js",
+                        "/static/admin-upload/logic.js",
+                        "/static/admin-upload/tags.js",
+                        "/static/admin-upload/zip.js",
                         "/static/vendor/preact-htm.js",
                     )
                 ),
@@ -92,6 +97,14 @@ class AdminPagesTest {
     fun `the task styles are only loaded on the task page`(): Unit = adminApplication {
         assertTrue("/static/admin-tasks.css" !in client.get("/admin").bodyAsText())
         assertTrue("/static/admin-tasks.css" in client.get("/admin/tasks").bodyAsText())
+    }
+
+    @Test
+    fun `the upload styles are only loaded on the upload page`(): Unit = adminApplication {
+        assertTrue("/static/admin-upload.css" !in client.get("/admin").bodyAsText())
+        assertTrue("/static/admin-upload.css" !in client.get("/admin/tasks").bodyAsText())
+        assertTrue("/static/admin-upload.css" in client.get("/admin/upload").bodyAsText())
+        assertEquals(HttpStatusCode.OK, client.get("/static/admin-upload.css").status)
     }
 
     @Test

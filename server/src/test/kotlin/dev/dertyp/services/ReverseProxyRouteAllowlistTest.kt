@@ -300,6 +300,8 @@ class ReverseProxyRouteAllowlistTest {
             HttpMethod.Get to "/admin/mirror/remote-image/abc",
             HttpMethod.Get to "/admin/tasks",
             HttpMethod.Get to "/static/admin-tasks.js",
+            HttpMethod.Get to "/admin/upload",
+            HttpMethod.Get to "/static/admin-upload.js",
             HttpMethod.Get to "/static/admin/shell.js",
             HttpMethod.Get to "/handshake",
             HttpMethod.Get to "/rpc",

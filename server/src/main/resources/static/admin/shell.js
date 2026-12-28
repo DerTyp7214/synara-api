@@ -9,6 +9,8 @@ const ROOT = document.getElementById('app');
 const PAGE = ROOT.dataset.page;
 const START_URL = '/admin#/';
 const TASKS_URL = '/admin/tasks';
+const UPLOAD_URL = '/admin/upload';
+const OWN_PAGES = { tasks: '/ Admin / Tasks', upload: '/ Admin / Upload' };
 const PAGE_ROUTE = '#/page/';
 const SESSION_EXPIRED = 'Your session has expired. Sign in again.';
 const TOAST_MS = 6000;
@@ -24,7 +26,7 @@ function pageHref(pageId, params = {}) {
 }
 
 function readRoute() {
-    if (PAGE === 'tasks') return { view: 'tasks', key: 'tasks' };
+    if (OWN_PAGES[PAGE]) return { view: PAGE, key: PAGE };
     const start = { view: 'start', key: 'start' };
     const hash = location.hash;
     if (!hash.startsWith(PAGE_ROUTE)) return start;
@@ -43,7 +45,7 @@ function readRoute() {
 function useRoute() {
     const [route, setRoute] = useState(readRoute);
     useEffect(() => {
-        if (PAGE === 'tasks') return undefined;
+        if (OWN_PAGES[PAGE]) return undefined;
         const onHash = () => setRoute(readRoute());
         window.addEventListener('hashchange', onHash);
         onHash();
@@ -183,7 +185,7 @@ function Header({ user, status, menuOpen, onMenu, onSignOut }) {
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7fb2ff" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                     <path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" />
                 </svg>
-                <span class="brand-title">Synara <span class="muted">${PAGE === 'tasks' ? '/ Admin / Tasks' : '/ Admin'}</span></span>
+                <span class="brand-title">Synara <span class="muted">${OWN_PAGES[PAGE] ?? '/ Admin'}</span></span>
             </a>
             ${user && html`
                 <div class="status">
@@ -210,6 +212,7 @@ function Navigation({ route, slots, open, shell }) {
                 <ul class="nav-links">
                     <li><a class="nav-link" href=${START_URL} aria-current=${route.view === 'start' ? 'page' : undefined}>Overview</a></li>
                     <li><a class="nav-link" href=${TASKS_URL} aria-current=${route.view === 'tasks' ? 'page' : undefined}>Tasks</a></li>
+                    <li><a class="nav-link" href=${UPLOAD_URL} aria-current=${route.view === 'upload' ? 'page' : undefined}>Upload music</a></li>
                 </ul>
                 <${Groups} slots=${slots} variant="nav" activePageId=${route.pageId ?? null} shell=${shell} />
             </div>
@@ -222,11 +225,24 @@ function StartView({ slots, shell }) {
         <a class="card start-tasks" href=${TASKS_URL}>
             <b>Tasks</b><span class="muted">See what the scheduler is doing, start or cancel tasks and change their triggers.</span>
         </a>
+        <a class="card start-tasks" href=${UPLOAD_URL}>
+            <b>Upload music</b><span class="muted">Add audio files, folders or zip archives to the library, with tags checked against MusicBrainz.</span>
+        </a>
         ${slots.loading && html`<div class="muted" role="status">Loading…</div>`}
         ${slots.error && html`
             <div class="errbox" role="alert">Some entries could not be loaded: ${slots.error}</div>
             <div><button type="button" class="btn" onClick=${shell.refreshSlots}>Try again</button></div>`}
         <${Groups} slots=${slots} variant="start" activePageId=${null} shell=${shell} />`;
+}
+
+function UploadView({ shell }) {
+    const [loaded, setLoaded] = useState(null);
+    useEffect(() => {
+        import('../admin-upload.js').then(module => setLoaded({ module }), error => setLoaded({ error }));
+    }, []);
+    if (loaded?.error) return html`<main><div class="errbox" role="alert">The upload page could not be loaded: ${loaded.error.message}</div></main>`;
+    if (!loaded) return html`<main><div class="muted" role="status">Loading…</div></main>`;
+    return html`<${Guard}><${loaded.module.UploadPage} shell=${shell} /><//>`;
 }
 
 function App() {
@@ -293,7 +309,7 @@ function App() {
     }, [route, ready, closeAll, refresh]);
 
     useEffect(() => {
-        if (route.view === 'tasks') return;
+        if (OWN_PAGES[route.view]) return;
         document.title = pageTitle?.key === route.key ? `${pageTitle.title} · Synara admin` : 'Synara admin';
     }, [route, pageTitle]);
 
@@ -312,7 +328,7 @@ function App() {
         content = html`
             <div class="layout">
                 <${Navigation} route=${route} slots=${slots} open=${menuOpen} shell=${shell} />
-                ${route.view === 'tasks' ? html`<${TaskMonitor} shell=${shell} onLive=${setLive} />` : html`
+                ${route.view === 'tasks' ? html`<${TaskMonitor} shell=${shell} onLive=${setLive} />` : route.view === 'upload' ? html`<${UploadView} shell=${shell} />` : html`
                     <main ref=${mainRef} tabindex="-1">
                         ${route.view === 'start' ? html`<${StartView} slots=${slots} shell=${shell} />` : html`
                             <${Guard} key=${route.key}>
