@@ -1219,6 +1219,16 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
             }.data
         }
 
+    /** The [paths] that are the file of a song in the library. */
+    suspend fun existingFilePaths(paths: Collection<String>): Set<String> =
+        paths.distinct().chunked(PROVIDER_LOOKUP_CHUNK_SIZE).flatMap { chunk ->
+            dbQuery {
+                SongTable.select(SongTable.filePath)
+                    .where { SongTable.filePath inList chunk }
+                    .map { it[SongTable.filePath] }
+            }
+        }.toSet()
+
     override suspend fun byOriginalUrls(
         urls: Collection<String>,
         userId: UUID

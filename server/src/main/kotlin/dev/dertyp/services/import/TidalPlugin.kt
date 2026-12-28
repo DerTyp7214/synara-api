@@ -140,10 +140,14 @@ class TidalIndexer(context: PluginContext) : BaseIndexer(context, IMetadataServi
                     }
                 }
 
-                val albumUrl = audioFile.tag.getFirst("URL")
-                val tidalAlbumId = if (albumUrl.contains("/album/")) {
-                    albumUrl.substringAfter("/album/").substringBefore("/")
-                } else null
+                // A licensed copy of a blocked track lies in the folder of the copy's release; the release
+                // it is filed under is in ALBUM_URL, so that one wins over URL and the folder name.
+                val tidalAlbumId = listOfNotNull(audioFile.albumUrl, audioFile.tag.getFirst("URL"))
+                    .firstNotNullOfOrNull { url ->
+                        url.takeIf { it.contains("/album/") }
+                            ?.substringAfter("/album/")?.substringBefore("/")
+                            ?.takeIf { it.isNotBlank() }
+                    }
 
                 val originalId =
                     tidalAlbumId?.let { "tidal:$it" } ?: pluginStorages.firstNotNullOfOrNull { it.tracksPath }

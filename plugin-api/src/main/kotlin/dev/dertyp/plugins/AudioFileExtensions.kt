@@ -125,6 +125,20 @@ fun AudioFile.setOriginalUrl(url: String) {
     }
 }
 
+/**
+ * Custom tag with the provider URL of the release a file belongs to. An importer writes it when the file
+ * was downloaded from another release than the one it is filed under (a licensed copy of a blocked
+ * track), so the indexer does not take the release from the download folder.
+ */
+const val ALBUM_URL_FIELD = "ALBUM_URL"
+
+val AudioFile.albumUrl: String?
+    get() = tag?.customField(ALBUM_URL_FIELD)?.ifBlank { null }
+
+fun AudioFile.setAlbumUrl(url: String) {
+    tag?.setCustomField(ALBUM_URL_FIELD, url)
+}
+
 fun AudioFile.getAlbumArtists(delimiter: String = ";"): List<String> {
     val artists = tag.getAll(FieldKey.ALBUM_ARTISTS)?.filterNotNull() ?: emptyList()
     return artists

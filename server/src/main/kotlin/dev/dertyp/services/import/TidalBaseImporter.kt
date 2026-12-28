@@ -19,6 +19,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
@@ -30,16 +31,32 @@ import org.jetbrains.exposed.v1.jdbc.update
 import org.koin.core.component.get
 import org.koin.core.component.inject
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.exists
 import kotlin.io.path.nameWithoutExtension
 
+/**
+ * What a downloaded file is tagged with. For a licensed copy of a blocked track, [downloadUrl] and
+ * [fileTidalId] are the copy's, everything else (URL, ids, album, position) is the original track's,
+ * so the library files the copy exactly where the original would have gone.
+ */
 private data class TrackMetadata(
+    /** The URL the song is filed under: the original track's. */
     val url: String,
+    /** The URL handed to the download tool: the licensed copy's for a substituted track. */
+    val downloadUrl: String,
+    /** The Tidal id the song is filed under: the original track's. */
     val tidalId: String,
+    /** The Tidal id of the downloaded track (file names carry it). */
+    val fileTidalId: String,
+    /** The Tidal album the downloaded track comes from (the download folder carries it). */
+    val fileTidalAlbumId: String?,
     val title: String,
     val artist: String,
     val album: String?,
@@ -47,7 +64,6 @@ private data class TrackMetadata(
     val mbId: String?,
     val mbReleaseId: String?,
     val coverUrl: String?,
-    val coverData: ByteArray?,
     val originalTitle: String,
     val originalArtists: List<String>,
     val animatedCoverUrl: String? = null,
@@ -58,59 +74,9 @@ private data class TrackMetadata(
     val albumArtist: String? = null,
     val barcode: String? = null,
     val replaceCover: Boolean = false,
+    val isrc: String? = null,
 ) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (javaClass != other?.javaClass) return false
-
-        other as TrackMetadata
-
-        if (url != other.url) return false
-        if (tidalId != other.tidalId) return false
-        if (title != other.title) return false
-        if (artist != other.artist) return false
-        if (album != other.album) return false
-        if (date != other.date) return false
-        if (mbId != other.mbId) return false
-        if (mbReleaseId != other.mbReleaseId) return false
-        if (coverUrl != other.coverUrl) return false
-        if (coverData != null) {
-            if (other.coverData == null) return false
-            if (!coverData.contentEquals(other.coverData)) return false
-        } else if (other.coverData != null) return false
-        if (originalTitle != other.originalTitle) return false
-        if (originalArtists != other.originalArtists) return false
-        if (trackNumber != other.trackNumber) return false
-        if (discNumber != other.discNumber) return false
-        if (trackTotal != other.trackTotal) return false
-        if (albumArtist != other.albumArtist) return false
-        if (barcode != other.barcode) return false
-        if (replaceCover != other.replaceCover) return false
-
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = url.hashCode()
-        result = 31 * result + tidalId.hashCode()
-        result = 31 * result + title.hashCode()
-        result = 31 * result + artist.hashCode()
-        result = 31 * result + (album?.hashCode() ?: 0)
-        result = 31 * result + (date?.hashCode() ?: 0)
-        result = 31 * result + (mbId?.hashCode() ?: 0)
-        result = 31 * result + (mbReleaseId?.hashCode() ?: 0)
-        result = 31 * result + (coverUrl?.hashCode() ?: 0)
-        result = 31 * result + (coverData?.contentHashCode() ?: 0)
-        result = 31 * result + originalTitle.hashCode()
-        result = 31 * result + originalArtists.hashCode()
-        result = 31 * result + (trackNumber ?: 0)
-        result = 31 * result + (discNumber ?: 0)
-        result = 31 * result + (trackTotal ?: 0)
-        result = 31 * result + (albumArtist?.hashCode() ?: 0)
-        result = 31 * result + (barcode?.hashCode() ?: 0)
-        result = 31 * result + replaceCover.hashCode()
-        return result
-    }
+    val substituted: Boolean get() = fileTidalId != tidalId
 }
 
 private val CANT_STREAM = Regex("Can't stream")
@@ -386,8 +352,11 @@ abstract class TidalBaseImporter(
                 }
 
                 trackMetadataMap[url] = TrackMetadata(
-                    url = url,
-                    tidalId = substituted?.substitute?.id?.toString() ?: tidalTrack.id,
+                    url = sourceUrl,
+                    downloadUrl = url,
+                    tidalId = tidalTrack.id,
+                    fileTidalId = substituted?.substitute?.id?.toString() ?: tidalTrack.id,
+                    fileTidalAlbumId = if (substituted != null) substituted.substitute.album?.id?.toString() else tidalTrack.albumId,
                     title = finalTitle,
                     artist = finalArtist,
                     album = finalAlbum,
@@ -395,7 +364,6 @@ abstract class TidalBaseImporter(
                     mbId = finalMbId,
                     mbReleaseId = finalMbReleaseId,
                     coverUrl = finalCoverUrl,
-                    coverData = null,
                     originalTitle = substituted?.substitute?.title ?: tidalTrack.title,
                     originalArtists = substituted?.substitute?.artistNames?.takeIf { it.isNotEmpty() }
                         ?: tidalTrack.artists,
@@ -414,6 +382,7 @@ abstract class TidalBaseImporter(
                     },
                     barcode = listOf(providerBarcode, releaseBarcode).firstOrNull { Barcodes.normalize(it) != null },
                     replaceCover = providedAlbum != null || substituted != null,
+                    isrc = tidalTrack.isrc ?: provided?.isrc,
                 )
             }
         }
@@ -425,79 +394,94 @@ abstract class TidalBaseImporter(
             onLiveOutput("Waiting for cover art imports to finish...")
             val coverDataMap = coverDownloads.mapValues { it.value.await() }
 
-            paths.filter { indexer.isAudio(it) }.forEach { path ->
-                onLiveOutput("Post-processing: ${path.absolutePathString()}")
+            val libraryPaths = if (trackMetadataMap.values.any { it.substituted }) libraryFilePaths(paths) else emptySet()
+            paths.withIndex().filter { indexer.isAudio(it.value) }.forEach { (index, downloaded) ->
+                onLiveOutput("Post-processing: ${downloaded.absolutePathString()}")
                 try {
-                    val audioFile = AudioFileIO.read(path.toFile())
+                    var audioFile = AudioFileIO.read(downloaded.toFile())
+                    val metadata = matchTrackMetadata(trackMetadataMap.values, downloaded, audioFile)
+                    if (metadata == null) {
+                        onLiveOutput("Could not find metadata match for: ${downloaded.absolutePathString()}")
+                        return@forEach
+                    }
+
+                    val path = if (metadata.substituted) {
+                        relocateSubstitute(downloaded, metadata, downloaded.absolutePathString() in libraryPaths, onLiveOutput)
+                    } else downloaded
+                    if (path != downloaded) {
+                        paths[index] = path
+                        audioFile = AudioFileIO.read(path.toFile())
+                    }
                     val tag = audioFile.tag
-                    val fileTitle = audioFile.title
-                    val fileArtists = audioFile.getArtists(indexer.artistDelimiter)
 
-                    val metadata = trackMetadataMap.values.find { meta ->
-                        val filenameMatch = path.nameWithoutExtension == meta.tidalId
-                        val titleArtistMatch = meta.originalTitle.equals(fileTitle, true) &&
-                            meta.originalArtists.any { artist ->
-                                fileArtists.any { it.equals(artist, true) }
-                            }
-
-                        filenameMatch || titleArtistMatch
-                    }
-
-                    if (metadata != null) {
-                        if (providedAlbum != null || metadata.replaceCover) {
-                            val position = metadata.trackNumber?.toString() ?: "?"
-                            val total = metadata.trackTotal?.toString() ?: "?"
-                            onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist} (track $position/$total of ${metadata.album ?: providedAlbum?.title})")
-                        } else {
-                            onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist}")
-                        }
-                        tag.setField(FieldKey.TITLE, metadata.title)
-                        tag.setField(FieldKey.ARTIST, metadata.artist)
-                        metadata.album?.let { tag.setField(FieldKey.ALBUM, it) }
-                        metadata.date?.let { tag.setField(FieldKey.YEAR, it) }
-                        if (providedAlbum != null || tag.getFirst(FieldKey.MUSICBRAINZ_TRACK_ID).isNullOrBlank()) {
-                            metadata.mbId?.let { tag.setField(FieldKey.MUSICBRAINZ_TRACK_ID, it) }
-                        }
-                        if (providedAlbum != null || tag.getFirst(FieldKey.MUSICBRAINZ_RELEASEID).isNullOrBlank()) {
-                            metadata.mbReleaseId?.let { tag.setField(FieldKey.MUSICBRAINZ_RELEASEID, it) }
-                        }
-                        metadata.trackNumber?.let { tag.setField(FieldKey.TRACK, it.toString()) }
-                        metadata.discNumber?.let { tag.setField(FieldKey.DISC_NO, it.toString()) }
-                        metadata.trackTotal?.let { tag.setField(FieldKey.TRACK_TOTAL, it.toString()) }
-                        metadata.albumArtist?.let { tag.setField(FieldKey.ALBUM_ARTIST, it) }
-                        metadata.barcode?.let { tag.setField(FieldKey.BARCODE, it) }
-                        audioFile.setOriginalUrl(metadata.url)
-
-                        if (tag.getFirst(FieldKey.LYRICS).isNullOrBlank()) {
-                            val duration = (audioFile.audioHeader.preciseTrackLength * 1000).toLong()
-                            val lyricsResponse =
-                                lrcLibService.getLyrics(metadata.artist, metadata.title, metadata.album, duration)
-                            lyricsResponse?.syncedLyrics?.let { synced ->
-                                if (synced.isNotBlank()) {
-                                    tag.setField(FieldKey.LYRICS, synced)
-                                }
-                            }
-                        }
-
-                        if (audioFile.coverImage == null || metadata.replaceCover) {
-                            val coverData = metadata.coverUrl?.let { coverDataMap[it] }
-                            coverData?.let { data ->
-                                audioFile.setCoverImage(data, imageUrl = metadata.coverUrl)
-                            }
-                        }
-                        audioFile.commit()
+                    if (providedAlbum != null || metadata.replaceCover) {
+                        val position = metadata.trackNumber?.toString() ?: "?"
+                        val total = metadata.trackTotal?.toString() ?: "?"
+                        val disc = metadata.discNumber?.let { ", disc $it" }.orEmpty()
+                        onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist} (track $position/$total$disc of ${metadata.album ?: providedAlbum?.title})")
                     } else {
-                        onLiveOutput("Could not find metadata match for: ${path.absolutePathString()}")
+                        onLiveOutput("Tagged: ${metadata.title} - ${metadata.artist}")
                     }
+                    tag.setField(FieldKey.TITLE, metadata.title)
+                    tag.setField(FieldKey.ARTIST, metadata.artist)
+                    metadata.album?.let { tag.setField(FieldKey.ALBUM, it) }
+                    metadata.date?.let { tag.setField(FieldKey.YEAR, it) }
+                    // A licensed copy carries the ids of its own release; the original's (or none) replace them.
+                    val replaceIds = providedAlbum != null || metadata.substituted
+                    if (replaceIds || tag.getFirst(FieldKey.MUSICBRAINZ_TRACK_ID).isNullOrBlank()) {
+                        when {
+                            metadata.mbId != null -> tag.setField(FieldKey.MUSICBRAINZ_TRACK_ID, metadata.mbId)
+                            metadata.substituted -> tag.deleteField(FieldKey.MUSICBRAINZ_TRACK_ID)
+                        }
+                    }
+                    if (replaceIds || tag.getFirst(FieldKey.MUSICBRAINZ_RELEASEID).isNullOrBlank()) {
+                        when {
+                            metadata.mbReleaseId != null -> tag.setField(FieldKey.MUSICBRAINZ_RELEASEID, metadata.mbReleaseId)
+                            metadata.substituted -> tag.deleteField(FieldKey.MUSICBRAINZ_RELEASEID)
+                        }
+                    }
+                    metadata.trackNumber?.let { tag.setField(FieldKey.TRACK, it.toString()) }
+                    metadata.discNumber?.let { tag.setField(FieldKey.DISC_NO, it.toString()) }
+                    metadata.trackTotal?.let { tag.setField(FieldKey.TRACK_TOTAL, it.toString()) }
+                    metadata.albumArtist?.let { tag.setField(FieldKey.ALBUM_ARTIST, it) }
+                    metadata.barcode?.let { tag.setField(FieldKey.BARCODE, it) }
+                    if (metadata.substituted) {
+                        metadata.isrc?.let { tag.setField(FieldKey.ISRC, it) }
+                        metadata.tidalAlbumId?.let { audioFile.setAlbumUrl(albumUrl(it)) }
+                    }
+                    audioFile.setOriginalUrl(metadata.url)
+
+                    if (tag.getFirst(FieldKey.LYRICS).isNullOrBlank()) {
+                        val duration = (audioFile.audioHeader.preciseTrackLength * 1000).toLong()
+                        val lyricsResponse =
+                            lrcLibService.getLyrics(metadata.artist, metadata.title, metadata.album, duration)
+                        lyricsResponse?.syncedLyrics?.let { synced ->
+                            if (synced.isNotBlank()) {
+                                tag.setField(FieldKey.LYRICS, synced)
+                            }
+                        }
+                    }
+
+                    if (audioFile.coverImage == null || metadata.replaceCover) {
+                        val coverData = metadata.coverUrl?.let { coverDataMap[it] }
+                        coverData?.let { data ->
+                            audioFile.setCoverImage(data, imageUrl = metadata.coverUrl)
+                        }
+                    }
+                    audioFile.commit()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    logger.error("Failed to post-process $path", e)
+                    logger.error("Failed to post-process $downloaded", e)
                 }
             }
         }
 
-        logImportResult(downloadUrls, result, importedPaths, region, userId, onLiveOutput)
+        val libraryUrls = urls.filter { url ->
+            val track = tidalTracks[url] ?: return@filter true
+            region?.outcome(track.id) != TidalRegionCheck.Outcome.Missing
+        }.distinct()
+        logImportResult(libraryUrls, result, importedPaths, region, userId, onLiveOutput)
 
         val animatedDataMap = animatedCoverDownloads.mapValues { it.value.await() }
         val insertables = trackMetadataMap.values
@@ -618,6 +602,77 @@ abstract class TidalBaseImporter(
 
     private fun trackUrl(id: Long) = "https://tidal.com/track/$id"
 
+    private fun albumUrl(id: String) = "https://tidal.com/album/$id"
+
+    /** The metadata of a downloaded file: by the track id in its name first, then by title and artist. */
+    private fun matchTrackMetadata(candidates: Collection<TrackMetadata>, path: Path, audioFile: AudioFile): TrackMetadata? {
+        val name = path.nameWithoutExtension
+        candidates.find { name == it.fileTidalId || name.startsWith("${it.fileTidalId} ") }?.let { return it }
+
+        val fileTitle = audioFile.title
+        val fileArtists = audioFile.getArtists(indexer.artistDelimiter)
+        return candidates.find { meta ->
+            meta.originalTitle.equals(fileTitle, true) &&
+                meta.originalArtists.any { artist -> fileArtists.any { it.equals(artist, true) } }
+        }
+    }
+
+    /** Downloaded files that already belong to a song in the library; they are copied, never moved. */
+    private suspend fun libraryFilePaths(paths: List<Path>): Set<String> {
+        val audio = paths.filter { indexer.isAudio(it) }.map { it.absolutePathString() }
+        if (audio.isEmpty()) return emptySet()
+        return try {
+            songService.existingFilePaths(audio)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Failed to look up downloaded files in the library", e)
+            audio.toSet()
+        }
+    }
+
+    /**
+     * Moves a licensed copy to the path the original track would have been downloaded to: tiddl files a
+     * track under `<album id>/<track id>`, so the copy's ids in the folder and file name are replaced by
+     * the original's. Files in any other layout stay where they are (ALBUM_URL still files them). The file then neither shares its path with a direct download of the
+     * copy nor lands in the folder of the copy's release. A file that already belongs to a library song
+     * ([inLibrary], e.g. an earlier import of the copy's release) is copied instead of moved.
+     */
+    private suspend fun relocateSubstitute(
+        downloaded: Path,
+        metadata: TrackMetadata,
+        inLibrary: Boolean,
+        log: suspend (String) -> Unit,
+    ): Path {
+        val parent = downloaded.parent ?: return downloaded
+        val originalAlbumId = metadata.tidalAlbumId ?: return downloaded
+        if (parent.fileName?.toString() != metadata.fileTidalAlbumId) return downloaded
+        val targetFolder = parent.resolveSibling(originalAlbumId)
+        val name = downloaded.fileName.toString()
+        val targetName = if (downloaded.nameWithoutExtension == metadata.fileTidalId || name.startsWith("${metadata.fileTidalId} ")) {
+            metadata.tidalId + name.removePrefix(metadata.fileTidalId)
+        } else name
+        val target = targetFolder.resolve(targetName)
+        if (target == downloaded) return downloaded
+
+        return try {
+            Files.createDirectories(targetFolder)
+            val siblings = listOf(downloaded to target, downloaded.atmosSibling to target.atmosSibling)
+                .filter { (source, _) -> source.exists() }
+            siblings.forEach { (source, destination) ->
+                if (inLibrary) Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING)
+                else Files.move(source, destination, StandardCopyOption.REPLACE_EXISTING)
+            }
+            log("Filed licensed copy ${metadata.fileTidalId} as ${metadata.tidalId}: ${target.absolutePathString()}")
+            target
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Failed to move licensed copy $downloaded to $target", e)
+            downloaded
+        }
+    }
+
     private fun importReasons(region: TidalRegionCheck.Report?, notStreamed: Int): List<String> = buildList {
         if (region != null && region.blocked > 0) {
             add("${region.streamable} of ${region.total} tracks streamable in ${region.countryCode}")
@@ -630,7 +685,7 @@ abstract class TidalBaseImporter(
     private fun List<String>.asSuffix(): String = if (isEmpty()) "" else " (${joinToString(", ")})"
 
     private suspend fun logImportResult(
-        downloadUrls: List<String>,
+        libraryUrls: List<String>,
         result: ProcessExecutionResult,
         paths: List<Path>,
         region: TidalRegionCheck.Report?,
@@ -646,7 +701,7 @@ abstract class TidalBaseImporter(
             return
         }
 
-        val trackUrls = downloadUrls.filter { parseUrl(it)?.second == Type.SONG }
+        val trackUrls = libraryUrls.filter { parseUrl(it)?.second == Type.SONG }
         val inLibrary = if (userId != null && trackUrls.isNotEmpty()) {
             try {
                 songService.byOriginalUrls(trackUrls, userId).values.count { it != null }
