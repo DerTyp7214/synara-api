@@ -45,7 +45,9 @@ class UpcomingReleaseImportService(
         val title: String,
         val artists: List<String>,
         val releaseDate: LocalDate?,
-        val trackCount: Int
+        val trackCount: Int,
+        /** False for a MusicBrainz release that is already out: imported the same way, mapped onto the release. */
+        val upcoming: Boolean = true
     )
 
     data class Plan(
@@ -96,7 +98,12 @@ class UpcomingReleaseImportService(
         }
     }
 
-    suspend fun resolve(release: UpcomingRelease): Plan {
+    /**
+     * Maps the release's tracks onto Tidal tracks by ISRC. With an [importer] whose Tidal session is
+     * readable, only tracks the account may stream in its country are picked (a licensed copy of the
+     * same recording on another release counts); otherwise the first Tidal hit is taken.
+     */
+    suspend fun resolve(release: UpcomingRelease, importer: IImporter? = null): Plan {
         val apple = appleMusicService
         val source = release.source
 
@@ -153,11 +160,13 @@ class UpcomingReleaseImportService(
         )
 
         val tidal = tidalService
+        val catalog = importer?.tidalAccountCatalog { logger.info(it) }
         val semaphore = Semaphore(LOOKUP_PARALLELISM)
+        val notFound = if (release.upcoming) "not on Tidal yet" else "not on Tidal"
 
         val outcomes = coroutineScope {
             merged.map { track ->
-                async { lookupOnTidal(tidal, semaphore, track, album) }
+                async { lookupOnTidal(tidal, catalog, semaphore, track, album, notFound) }
             }.awaitAll()
         }
 
@@ -173,9 +182,23 @@ class UpcomingReleaseImportService(
         return Plan(album.copy(tracks = resolved.asFlow()), missing)
     }
 
+    /**
+     * Resolves [release] and queues the mapped tracks. A released MusicBrainz release that maps onto no
+     * Tidal track at all (no ISRCs, nothing licensed) is queued as its URL, the route it took before.
+     */
+    suspend fun importRelease(release: UpcomingRelease, importer: IImporter, user: User): Int {
+        val plan = resolve(release, importer)
+        val queued = submit(plan, importer, user)
+        if (!release.upcoming && plan.album.tracks.toList().isEmpty()) {
+            logger.info("No Tidal track mapped for '${release.title}', queueing ${release.url} as a URL import")
+            importService.addToQueue(UrlImportQueueEntry(urls = mutableListOf(release.url), byUser = user.id))
+        }
+        return queued
+    }
+
     suspend fun submit(plan: Plan, importer: IImporter, user: User): Int {
         if (plan.missing.isNotEmpty()) {
-            logger.info("Skipping ${plan.missing.size} tracks not yet on Tidal: ${plan.missing.joinToString(", ")}")
+            logger.info("Skipping ${plan.missing.size} tracks not available on Tidal: ${plan.missing.joinToString(", ")}")
         }
 
         var queued = 0
@@ -261,9 +284,9 @@ class UpcomingReleaseImportService(
         url: String,
         source: Source,
         release: MusicBrainzRelease
-    ): UpcomingRelease? {
+    ): UpcomingRelease {
         val end = periodEnd(release.date)
-        if (end != null && !end.isAfter(LocalDate.now())) return null
+        val upcoming = end == null || end.isAfter(LocalDate.now())
 
         return UpcomingRelease(
             url = url,
@@ -271,7 +294,8 @@ class UpcomingReleaseImportService(
             title = release.title.orEmpty(),
             artists = release.artistCredit.orEmpty().mapNotNull { it.name ?: it.artist?.name },
             releaseDate = periodStart(release.date),
-            trackCount = trackTotal(release)
+            trackCount = trackTotal(release),
+            upcoming = upcoming
         )
     }
 
@@ -297,11 +321,15 @@ class UpcomingReleaseImportService(
 
     private suspend fun lookupOnTidal(
         tidal: MetadataService,
+        catalog: TidalAccountCatalog?,
         semaphore: Semaphore,
         track: SourceTrack,
-        album: IMetadataService.Album
+        album: IMetadataService.Album,
+        notFound: String
     ): LookupOutcome {
         if (track.isrcs.isEmpty()) return LookupOutcome(null, "${track.title} (no ISRC)")
+
+        if (catalog != null) return lookupLicensed(catalog, semaphore, track, album, notFound)
 
         var failed = false
         for (isrc in track.isrcs) {
@@ -348,7 +376,67 @@ class UpcomingReleaseImportService(
             }
         }
 
-        return LookupOutcome(null, "${track.title} (${if (failed) "lookup failed" else "not on Tidal yet"})")
+        return LookupOutcome(null, "${track.title} (${if (failed) "lookup failed" else notFound})")
+    }
+
+    /** ISRC lookup in the account's country: only a track the account may stream is taken. */
+    private suspend fun lookupLicensed(
+        catalog: TidalAccountCatalog,
+        semaphore: Semaphore,
+        track: SourceTrack,
+        album: IMetadataService.Album,
+        notFound: String
+    ): LookupOutcome {
+        var failed = false
+        var blocked = false
+        for (isrc in track.isrcs) {
+            val hits = semaphore.withPermit {
+                withTimeoutOrNull(LOOKUP_TIMEOUT) {
+                    runCatchingCancellable { catalog.tracksByIsrc(isrc) }
+                }
+            }?.getOrNull()
+
+            if (hits == null) {
+                failed = true
+                logger.info("Tidal ISRC lookup failed for ${track.title} ($isrc)")
+                continue
+            }
+
+            val hit = TidalRegionCheck.pick(hits.filter { it.streamable }, album.title, 0)
+            if (hit == null) {
+                if (hits.isNotEmpty()) blocked = true
+                continue
+            }
+            if (hit.album?.title != null && hit.album.title != album.title) {
+                logger.info(
+                    "Tidal track ${hit.id} for ${track.title} comes from \"${hit.album.title}\" " +
+                        "instead of \"${album.title}\""
+                )
+            }
+            return LookupOutcome(
+                IMetadataService.Track(
+                    id = hit.id.toString(),
+                    title = track.title,
+                    artists = track.artists,
+                    duration = hit.duration.seconds,
+                    trackNumber = track.trackNumber,
+                    discNumber = track.discNumber,
+                    images = emptyList(),
+                    albumId = album.id,
+                    albumTitle = album.title,
+                    isrc = isrc,
+                    explicit = hit.explicit
+                ),
+                null
+            )
+        }
+
+        val reason = when {
+            blocked -> "not licensed in ${catalog.countryCode}"
+            failed -> "lookup failed"
+            else -> notFound
+        }
+        return LookupOutcome(null, "${track.title} ($reason)")
     }
 
     private fun mergeTracks(sourceTracks: List<SourceTrack>, mbTracks: List<SourceTrack>): List<SourceTrack> {

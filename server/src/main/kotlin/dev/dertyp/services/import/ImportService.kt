@@ -19,6 +19,7 @@ import dev.dertyp.services.metadata.LinkResolverService
 import dev.dertyp.services.sync.SyncService
 import dev.dertyp.stripPrefix
 import dev.dertyp.utils.LogParam
+import dev.dertyp.utils.parsers.ParserFactory
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationEnvironment
 import io.ktor.server.engine.launchOnCancellation
@@ -112,7 +113,11 @@ class ImportRpcService(
             importService.importIds(target.ids.asFlow(), target.type, user, target.importerId)
         }
 
-        val urlsToImport = targets.filterIsInstance<ImportTarget.Route>().map { it.url }
+        val routed = targets.filterIsInstance<ImportTarget.Route>().map { it.url }
+        if (routed.isEmpty()) return
+
+        val defaultImporter = importerProxy.getImporter(importerProxy.defaultService)
+        val urlsToImport = routed.filterNot { url -> importMusicBrainzRelease(url, defaultImporter) }
         if (urlsToImport.isEmpty()) return
 
         val resolved = urlsToImport.map { it to importerProxy.resolveImporter(it) }
@@ -122,7 +127,6 @@ class ImportRpcService(
 
         groups.forEach { (importer, groupUrls) ->
             if (importer == null) {
-                val defaultImporter = importerProxy.getImporter(importerProxy.defaultService)
                 val remaining = mutableListOf<String>()
                 groupUrls.forEach { url ->
                     val upcoming = upcomingReleases.detect(url, defaultImporter)
@@ -130,8 +134,7 @@ class ImportRpcService(
                         remaining += url
                         return@forEach
                     }
-                    val plan = upcomingReleases.resolve(upcoming)
-                    val queued = upcomingReleases.submit(plan, defaultImporter, user)
+                    val queued = upcomingReleases.importRelease(upcoming, defaultImporter, user)
                     importService.logger.info(
                         "Queued $queued already released tracks of upcoming release '${upcoming.title}' for ${defaultImporter.id}"
                     )
@@ -167,6 +170,18 @@ class ImportRpcService(
                 }
             }
         }
+    }
+
+    /**
+     * A MusicBrainz release URL is mapped onto Tidal tracks by ISRC (released or upcoming), so a release
+     * that is blocked in the account's country still imports with its own metadata. True if it was queued.
+     */
+    private suspend fun importMusicBrainzRelease(url: String, defaultImporter: IImporter): Boolean {
+        if (ParserFactory.getParser(url)?.name != "musicbrainz") return false
+        val release = upcomingReleases.detect(url, defaultImporter) ?: return false
+        val queued = upcomingReleases.importRelease(release, defaultImporter, user)
+        importService.logger.info("Queued $queued tracks of MusicBrainz release '${release.title}' for ${defaultImporter.id}")
+        return true
     }
 
     private sealed interface ImportTarget {
