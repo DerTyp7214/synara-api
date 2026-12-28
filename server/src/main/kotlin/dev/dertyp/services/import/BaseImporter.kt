@@ -2,6 +2,7 @@ package dev.dertyp.services.import
 
 import dev.dertyp.PlatformUUID
 import dev.dertyp.audio.AtmosProcessor
+import dev.dertyp.audio.LossyDownloadConverter
 import dev.dertyp.core.*
 import dev.dertyp.core.process.ExternalTool
 import dev.dertyp.data.User
@@ -10,6 +11,7 @@ import dev.dertyp.plugins.IImporter
 import dev.dertyp.plugins.IPluginIndexer
 import dev.dertyp.plugins.IServerStorageService
 import dev.dertyp.plugins.SearchResult
+import dev.dertyp.plugins.isAtmosVariant
 import dev.dertyp.services.Service
 import dev.dertyp.services.credentials.CredentialProvider
 import dev.dertyp.services.credentials.ImporterCredentialMaterializer
@@ -37,6 +39,7 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
 
     protected val pluginStorage by lazy { storageService.forImporter(ImportBackend(id)) }
     internal open val atmosProcessor: AtmosProcessor by inject()
+    internal open val lossyDownloadConverter: LossyDownloadConverter by inject()
     protected val credentialProvider by inject<CredentialProvider>()
     private val credentialMaterializer by inject<ImporterCredentialMaterializer>()
 
@@ -86,6 +89,10 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
         logProxy: suspend (String) -> Unit
     ): ProcessExecutionResult = result
 
+    /** A lossy download the indexer would skip; it is converted to the lossless format before indexing. */
+    private fun isLossyDownload(path: Path): Boolean =
+        path.extension.lowercase() in LossyDownloadConverter.EXTENSIONS && !path.isAtmosVariant && !indexer.isAudio(path)
+
     @OptIn(ExperimentalAtomicApi::class)
     internal open suspend fun collectImportedFiles(
         command: Collection<String>,
@@ -132,11 +139,18 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
 
             logProxy("Found ${paths.size} valid paths.")
 
-            if (paths.any { it.extension.equals("m4a", ignoreCase = true) }) {
-                for (m4a in paths.filter { atmosProcessor.isAtmos(it) }) {
-                    val lossless = atmosProcessor.process(m4a, logProxy) ?: continue
-                    paths[paths.indexOf(m4a)] = lossless
-                }
+            val atmosPaths = if (paths.any { it.extension.equals("m4a", ignoreCase = true) }) {
+                paths.filter { atmosProcessor.isAtmos(it) }.toSet()
+            } else emptySet()
+            for (m4a in atmosPaths) {
+                val lossless = atmosProcessor.process(m4a, logProxy) ?: continue
+                paths[paths.indexOf(m4a)] = lossless
+            }
+            for (index in paths.indices) {
+                val path = paths[index]
+                if (path in atmosPaths || !isLossyDownload(path)) continue
+                val lossless = lossyDownloadConverter.convert(path, logProxy) ?: continue
+                paths[index] = lossless
             }
             logProxy("Import process finished with exit code ${result.exitCode}.")
 
