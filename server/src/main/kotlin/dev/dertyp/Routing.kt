@@ -11,6 +11,8 @@ import dev.dertyp.routing.*
 import dev.dertyp.serializers.AppCbor
 import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.ApiKeyAuthenticationProvider
+import dev.dertyp.services.ApiPermissionCatalogue
+import dev.dertyp.services.CustomAudioService
 import dev.dertyp.services.HandshakeService
 import dev.dertyp.services.JwtService
 import dev.dertyp.services.quiz.QuizService
@@ -162,6 +164,9 @@ fun Application.configureRouting() {
         authenticate(JwtService.AUTH_PROVIDER, ApiKeyAuthenticationProvider.PROVIDER) {
             documentedRoute({ securitySchemeNames("UserAuth", "ApiKeyAuth") }) {
                 registerAuthenticatedRestServices(koin)
+            }
+            documentedRoute({ securitySchemeNames("UserAuth", "ApiKeyAuth") }) {
+                customAudioUploadRoutes(get<CustomAudioService>(), get<ApiPermissionCatalogue>())
             }
         }
 

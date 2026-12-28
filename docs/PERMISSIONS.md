@@ -10,6 +10,7 @@ An admin implicitly has every capability, so every method on this page is open t
 
 | Service | Method | Description |
 | :--- | :--- | :--- |
+| [IIndexer](RPC_SERVICES.md#devdertypiindexer) | `indexPaths` | Index only the given files and directories and stream progress updates. Paths under the folders of a plugin indexer are indexed by that plugin, as in a full scan. A path that does not exist or lies outside the library roots rejects the whole request. |
 | [IIndexer](RPC_SERVICES.md#devdertypiindexer) | `start` | Start indexing files in the media library and stream progress updates. |
 | [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `createBackup` | Start a full system backup as a background task and return once it has started. The result is null, progress and outcome appear in the scheduled task logs. |
 | [IBackupService](RPC_SERVICES.md#devdertypservicesibackupservice) | `deleteBackup` | Delete a system backup file from the server. |
