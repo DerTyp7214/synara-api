@@ -24,6 +24,7 @@ Authentication, request and response bodies, `Range` requests, `HEAD`, Server-Se
 - every generated route from [REST_API.md](REST_API.md)
 - the hand-written `POST /authenticate`, `POST /refresh-token`, `POST /register`, `GET /userInfo`, `GET /sessions` and `DELETE /sessions/{sessionId}`
 - the public friend quiz routes `GET /quiz/{quizId}/bundle` and `POST /quiz/{quizId}/result` (see [Friend quiz routes](#friend-quiz-routes))
+- the streamed upload `POST /customAudio/upload` (see [Uploading audio](#uploading-audio))
 - `OPTIONS` for those paths, which answers the CORS preflight
 
 Everything else answers `404` through the proxy: `/swagger`, `/api.json`, `/static`, the web UI, `/mcp`, the hand-written `/radio/**` stream routes and the Subsonic API at `/rest/**`. A path with a trailing slash is refused as it is on the server itself. A malformed request target answers `400`.
@@ -48,7 +49,7 @@ Two credentials exist. Details, lifetimes and the API-key scopes are in [AUTHENT
 - **JWT.** `POST /authenticate` with `{"username": …, "password": …}` returns `{token, refreshToken, expiresAt}` (`expiresAt` is epoch milliseconds; see [API_CONSTANTS.md#authentication](API_CONSTANTS.md#authentication) for the access token's lifetime). `POST /refresh-token` with `{"refreshToken": …}` returns a fresh pair. Use these two hand-written routes.
 - The generated `POST /auth/authenticate?username=&password=` reaches the same service but is **not** equivalent: the credentials travel in the query string (and therefore into logs and proxies), and a wrong password comes back as `400 Invalid username or password` — the RPC method throws `IllegalArgumentException`, which the REST layer maps to `400` — where `/authenticate` answers `401`. Handle both codes if you must call it.
 - Send the token as `Authorization: Bearer <jwt>` **or** as the cookie `synara-auth=<jwt>`. The cookie is checked first and wins if both are present. The server never sets that cookie itself — a web client writes it (`document.cookie`) after logging in. Behind the proxy, scope the cookie with `Path=/<instanceId>/`, see [Through the proxy](#through-the-proxy).
-- **API keys** (`?apiKey=`, header `X-API-Key`, or `Authorization: Bearer <key>`) are accepted by `/radio/**` and `/mcp`, by the Subsonic API at `/rest/**`, which takes a key with the `subsonic` scope in its `apiKey` parameter, and by the generated services when the key carries a matching `api:` grant: `api:<service>` for the whole service, `api:<service>:read` for its GET routes, `api:<service>.<method>` for one method. `GET /apiKey/apiPermissions` lists the services and methods a key can be granted. A key acts as its owner, so admin and capability checks still apply, and a call without a grant answers `403`. Keys never open `/rpc/services`, the `apiKey` service, the hand-written routes or the services that serve anonymous callers (`auth`, `serverStats`, `handshake`, `image`, `animatedImage`).
+- **API keys** (`?apiKey=`, header `X-API-Key`, or `Authorization: Bearer <key>`) are accepted by `/radio/**` and `/mcp`, by the Subsonic API at `/rest/**`, which takes a key with the `subsonic` scope in its `apiKey` parameter, and by the generated services when the key carries a matching `api:` grant: `api:<service>` for the whole service, `api:<service>:read` for its GET routes, `api:<service>.<method>` for one method. `GET /apiKey/apiPermissions` lists the services and methods a key can be granted. A key acts as its owner, so admin and capability checks still apply, and a call without a grant answers `403`. Keys never open `/rpc/services`, the `apiKey` service, the hand-written routes (except `POST /customAudio/upload`, which takes the grant of `customAudio.uploadCustomAudio`) or the services that serve anonymous callers (`auth`, `serverStats`, `handshake`, `image`, `animatedImage`).
 
 Routes marked `PUBLIC` in the route table need no credential at all: the handshake, the `/auth/*` and `/serverStats/*` routes, `GET /image/imageData/{id}`, `GET /animatedImage/imageData/{id}` and `GET /release/releaseImage/{releaseId}`.
 
@@ -373,6 +374,41 @@ An unknown, ended or expired quiz, a missing or wrong token and turned off frien
 The bundle is a 12-byte nonce followed by the AES-256-GCM ciphertext and its 16-byte tag, without associated data, under the quiz key. The plaintext starts with the ASCII magic `SQZ1`, a big-endian 32-bit manifest length and the UTF-8 manifest JSON, followed by the assets. Asset offsets in the manifest count from the first byte after the manifest.
 
 Every manifest question is `{"type", "prompt", "variants": [{"clip": String?, "options": [{"title", "artist", "cover"}], "correct": Int}]}` with at least one variant. `clip` and `cover` name assets by their `ref`. The player picks one variant of each question at random for a run, plays its clip and options, and sends that variant's index with the answer. The result is scored against the played variant.
+
+## Uploading audio
+
+`POST /customAudio/uploadCustomAudio` carries the file as a JSON array of bytes, about four times its size, and the server holds all of it in memory. `POST /customAudio/upload` streams the file to disk instead and runs the same processing: a lossless file in the configured format is stored as is, any other file is converted, given metadata overwrites the matching tags and the stored file is indexed. It needs the `EDIT` capability; an API key needs a grant that opens `customAudio.uploadCustomAudio`. The file may be up to 4 GiB.
+
+The body is one of:
+
+- **The raw file**, with `Content-Type: application/octet-stream` or `audio/*` and the file name in `?fileName=`. Metadata goes into query parameters with the names of the [CustomMetadata](MODELS.md#devdertypdatacustommetadata) fields, except that `artist` and `albumArtist` repeat once per name; a cover cannot be sent this way.
+- **`multipart/form-data`** with a `file` part (the audio, its file name is used when `?fileName=` is missing), an optional `metadata` part holding `CustomMetadata` as JSON (max 1 MiB; send the cover as its own part rather than as `coverData`) and an optional `cover` part with the image (max 32 MiB). This is what a browser `FormData` sends.
+
+Fields that are not given leave the tags of the file untouched. `musicBrainzRecordingId`, `musicBrainzReleaseId` and `barcode` are written to the tags the indexer uses to file the track onto an existing album. The answer is the id of the stored file as a JSON string; `415` means a JSON or URL encoded body, `413` a file, cover or metadata above its limit and `422` a file that could not be stored, converted or indexed.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/octet-stream' \
+  --data-binary @song.flac \
+  "$BASE/customAudio/upload?fileName=song.flac&title=Song&artist=A&artist=B&trackNumber=3&musicBrainzReleaseId=$MBID"
+
+curl -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@song.flac;type=audio/flac' \
+  -F 'metadata={"title":"Song","albumArtists":["A"],"album":"Album","trackNumber":3,"discNumber":1,"barcode":"0602445790364"};type=application/json' \
+  -F 'cover=@cover.jpg;type=image/jpeg' \
+  "$BASE/customAudio/upload"
+```
+
+```js
+const form = new FormData();
+form.append("metadata", JSON.stringify({ title: "Song", albumArtists: ["A"], trackNumber: 3 }));
+form.append("cover", coverBlob, "cover.jpg");
+form.append("file", file, file.name);
+const id = await (await fetch(`${base}/customAudio/upload`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  body: form,
+})).json();
+```
 
 ## Common mistakes
 

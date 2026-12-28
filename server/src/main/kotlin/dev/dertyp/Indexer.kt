@@ -1,6 +1,7 @@
 package dev.dertyp
 
 import dev.dertyp.core.ApplicationScope
+import dev.dertyp.data.IndexPathsRequest
 import dev.dertyp.data.User
 import dev.dertyp.plugins.*
 import dev.dertyp.services.*
@@ -20,10 +21,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import org.koin.core.component.KoinComponent
+import java.io.IOException
 import java.nio.file.Path
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.Path
+import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
 
 class RpcIndexer(private val indexer: Indexer, private val user: User) : IIndexer {
     @OptIn(ExperimentalAtomicApi::class)
@@ -62,7 +67,20 @@ class RpcIndexer(private val indexer: Indexer, private val user: User) : IIndexe
             indexer.isActive.store(false)
         }
     }
+
+    override fun indexPaths(request: IndexPathsRequest): Flow<String> {
+        val targets = indexer.resolveIndexTargets(request.paths)
+        return channelFlow {
+            send("Indexing ${targets.size} path(s)...")
+            indexer.queueTargets(targets, user.id) { stdout -> send(stdout) }
+            send("Finished indexing ${targets.size} path(s).")
+        }
+    }
 }
+
+data class IndexRoot(val path: Path, val owner: String?, val playlists: Boolean)
+
+data class IndexTarget(val path: Path, val root: IndexRoot)
 
 @Suppress("unused")
 @OptIn(ExperimentalAtomicApi::class)
@@ -147,6 +165,80 @@ class Indexer(
     }
 
     val otherIndexers = mutableSetOf<IPluginIndexer>()
+
+    fun indexRoots(): List<IndexRoot> {
+        val core = listOfNotNull(
+            storageService.tracksPath?.let { IndexRoot(rootPath(it), null, false) },
+            storageService.playlistsPath?.let { IndexRoot(rootPath(it), null, true) },
+            IndexRoot(rootPath(storageService.customAudioPath), null, false),
+        ) + storageService.secondaryTracksPaths.map { IndexRoot(rootPath(it), null, false) }
+        val plugins = otherIndexers.filter { it.enabled }.flatMap { plugin ->
+            plugin.importBackends.flatMap { backend ->
+                val storage = storageService.forImporter(backend)
+                listOfNotNull(
+                    storage.tracksPath?.let { IndexRoot(rootPath(it), plugin.id, false) },
+                    storage.playlistsPath?.let { IndexRoot(rootPath(it), plugin.id, true) },
+                )
+            }
+        }
+        return (core + plugins).distinct()
+    }
+
+    fun resolveIndexTargets(paths: List<String>): List<IndexTarget> {
+        require(paths.isNotEmpty()) { "No paths given" }
+        val roots = indexRoots()
+        return paths.map { raw -> resolveIndexTarget(raw, roots) }.distinctBy { it.path }
+    }
+
+    private fun resolveIndexTarget(raw: String, roots: List<IndexRoot>): IndexTarget {
+        require(raw.isNotBlank()) { "Empty path" }
+        val given = try {
+            Path(raw)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Invalid path: $raw", e)
+        }
+        require(given.isAbsolute) { "Path must be absolute: $raw" }
+        val real = try {
+            given.toRealPath()
+        } catch (e: IOException) {
+            throw IllegalArgumentException("Path does not exist: $raw", e)
+        }
+        val root = roots.filter { real.startsWith(it.path) }.maxByOrNull { it.path.nameCount }
+            ?: throw IllegalArgumentException("Path is outside the library roots: $raw")
+        when {
+            real.isDirectory() -> Unit
+            real.isRegularFile() -> require(canHandle(real)) { "Not an audio or playlist file: $raw" }
+            else -> throw IllegalArgumentException("Not a file or directory: $raw")
+        }
+        return IndexTarget(real, root)
+    }
+
+    suspend fun queueTargets(
+        targets: List<IndexTarget>,
+        userId: PlatformUUID?,
+        stdout: suspend (String) -> Unit,
+    ) {
+        targets.groupBy { it.root.owner }.map { (owner, group) ->
+            val (playlists, songs) = group.partition { it.root.playlists }
+            queue(
+                songPaths = songs.map { it.path },
+                playlistPaths = playlists.map { it.path },
+                type = owner,
+                userId = userId,
+                stdout = stdout,
+            )
+        }.awaitAll()
+    }
+
+    private fun rootPath(path: String): Path {
+        val absolute = Path(path).toAbsolutePath().normalize()
+        if (!absolute.exists()) return absolute
+        return try {
+            absolute.toRealPath()
+        } catch (_: IOException) {
+            absolute
+        }
+    }
 
     fun registerIndexer(indexer: IPluginIndexer) {
         if (indexer != this) {

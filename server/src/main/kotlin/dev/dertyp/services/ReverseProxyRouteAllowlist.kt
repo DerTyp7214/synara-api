@@ -1,5 +1,6 @@
 package dev.dertyp.services
 
+import dev.dertyp.routing.CustomAudioUploadRoutes
 import dev.dertyp.routing.QuizPublicRoutes
 import dev.dertyp.routing.rest.GeneratedRestRoutes
 import io.ktor.http.HttpMethod
@@ -13,7 +14,8 @@ object ReverseProxyRouteAllowlist {
         val generated = GeneratedRestRoutes.manifest.map { it.method to it.canonicalPath }
         val handWritten = JwtService.HTTP_ROUTES.map { (method, path) -> method.value to path }
         val quiz = QuizPublicRoutes.HTTP_ROUTES.map { (method, path) -> method.value to path }
-        (generated + handWritten + quiz)
+        val upload = CustomAudioUploadRoutes.HTTP_ROUTES.map { (method, path) -> method.value to path }
+        (generated + handWritten + quiz + upload)
             .groupBy({ it.first }, { templateOf(it.second) })
             .mapValues { (_, templates) -> templates.filterNotNull().distinct().groupBy { it.size } }
     }

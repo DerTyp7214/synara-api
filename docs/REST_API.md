@@ -139,6 +139,7 @@ RPC reference: [IIndexer](RPC_SERVICES.md#devdertypiindexer)
 
 | Method | Path | Parameters | Response | Auth | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| POST | `/indexer/indexPaths` <a name="devdertypiindexer-indexpaths"></a> | `request` (body, [IndexPathsRequest](MODELS.md#devdertypdataindexpathsrequest)): The files and directories to index. | SSE `String` | JWT + Admin | Index only the given files and directories and stream progress updates. Paths under the folders of a plugin indexer are indexed by that plugin, as in a full scan. A path that does not exist or lies outside the library roots rejects the whole request. ([indexPaths](RPC_SERVICES.md#devdertypiindexer)) |
 | POST | `/indexer/start` <a name="devdertypiindexer-start"></a> | - | SSE `String` | JWT + Admin | Start indexing files in the media library and stream progress updates. ([start](RPC_SERVICES.md#devdertypiindexer)) |
 
 ### /album — IAlbumService <a name="devdertypservicesialbumservice"></a>
