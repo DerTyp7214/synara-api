@@ -1,5 +1,6 @@
 package dev.dertyp.routing.rest
 
+import dev.dertyp.IIndexer
 import dev.dertyp.core.UnauthorizedException
 import dev.dertyp.data.*
 import dev.dertyp.rpc.rest.client.*
@@ -49,6 +50,7 @@ class RestClientRoundTripTest {
     private val importer = mockk<IImportService>()
     private val collection = mockk<ICollectionService>()
     private val hue = mockk<IHueService>()
+    private val indexer = mockk<IIndexer>()
 
     private lateinit var directory: File
     private lateinit var episodeFile: File
@@ -92,6 +94,7 @@ class RestClientRoundTripTest {
                     registerIImportServiceRest { importer }
                     registerICollectionServiceRest { collection }
                     registerIHueServiceRest { hue }
+                    registerIIndexerRest { indexer }
                 }
             }
         }
@@ -161,6 +164,18 @@ class RestClientRoundTripTest {
 
         assertEquals(progress(1234), result)
         coVerify { podcast.reportPlayback(report) }
+    }
+
+    @Test
+    fun `a rest body list is sent as the bare json array`() = testApplication {
+        setUpApplication()
+        val paths = listOf("/music/Tyler, The Creator/a.flac", "/c")
+        every { indexer.indexPaths(paths) } returns flowOf("Indexing 2 path(s)...", "done")
+
+        val messages = RestIndexer(config()).indexPaths(paths).toList()
+
+        assertEquals(listOf("Indexing 2 path(s)...", "done"), messages)
+        verify(exactly = 1) { indexer.indexPaths(paths) }
     }
 
     @Test

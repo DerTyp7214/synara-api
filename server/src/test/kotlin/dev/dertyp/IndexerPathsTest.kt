@@ -1,6 +1,5 @@
 package dev.dertyp
 
-import dev.dertyp.data.IndexPathsRequest
 import dev.dertyp.data.User
 import dev.dertyp.plugins.IPluginIndexer
 import dev.dertyp.plugins.IServerStorageService
@@ -149,7 +148,7 @@ class IndexerPathsTest {
         val secret = file(outside.resolve("b.flac"))
 
         assertThrows<IllegalArgumentException> {
-            RpcIndexer(indexer, user).indexPaths(IndexPathsRequest(listOf(song.toString(), secret.toString())))
+            RpcIndexer(indexer, user).indexPaths(listOf(song.toString(), secret.toString()))
         }
 
         coVerify(exactly = 0) { indexer.queue(any(), any(), any(), any(), any()) }
@@ -166,15 +165,13 @@ class IndexerPathsTest {
         coEvery { indexer.queue(any(), any(), null, any(), any()) } returns CompletableDeferred(Unit)
 
         val messages = RpcIndexer(indexer, user).indexPaths(
-            IndexPathsRequest(
-                listOf(
-                    song.toString(),
-                    folder.toString(),
-                    playlist.toString(),
-                    pluginSong.toString(),
-                    pluginPlaylist.toString(),
-                    song.toString(),
-                ),
+            listOf(
+                song.toString(),
+                folder.toString(),
+                playlist.toString(),
+                pluginSong.toString(),
+                pluginPlaylist.toString(),
+                song.toString(),
             ),
         ).toList()
 

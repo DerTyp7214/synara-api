@@ -1,7 +1,6 @@
 package dev.dertyp
 
 import dev.dertyp.core.ApplicationScope
-import dev.dertyp.data.IndexPathsRequest
 import dev.dertyp.data.User
 import dev.dertyp.plugins.*
 import dev.dertyp.services.*
@@ -68,8 +67,8 @@ class RpcIndexer(private val indexer: Indexer, private val user: User) : IIndexe
         }
     }
 
-    override fun indexPaths(request: IndexPathsRequest): Flow<String> {
-        val targets = indexer.resolveIndexTargets(request.paths)
+    override fun indexPaths(paths: List<String>): Flow<String> {
+        val targets = indexer.resolveIndexTargets(paths)
         return channelFlow {
             send("Indexing ${targets.size} path(s)...")
             indexer.queueTargets(targets, user.id) { stdout -> send(stdout) }
