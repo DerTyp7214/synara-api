@@ -432,10 +432,6 @@ class AlbumService(private val searchIndexWorker: SearchIndexWorker? = null) : A
             }
         val before = entityStates(EntityType.SONG, dbSongs.map { it.songId })
 
-        // Each song is matched to one track at most, best evidence first across all tracks: recording,
-        // then ISRC, then title variants. A plain first-match per track let a remix and its original (the
-        // same title once the remix tag is split off) both take one song, which then got the other
-        // track's recording and position as well.
         fun MusicBrainzTrack.titleOf() = title ?: recording?.title
         val tiers: List<(MusicBrainzTrack, DbSongMatch) -> Boolean> = listOf(
             { track, song -> track.recording?.id != null && song.musicBrainzId == track.recording?.id },

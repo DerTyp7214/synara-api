@@ -172,10 +172,6 @@ class ImportRpcService(
         }
     }
 
-    /**
-     * A MusicBrainz release URL is mapped onto Tidal tracks by ISRC (released or upcoming), so a release
-     * that is blocked in the account's country still imports with its own metadata. True if it was queued.
-     */
     private suspend fun importMusicBrainzRelease(url: String, defaultImporter: IImporter): Boolean {
         if (ParserFactory.getParser(url)?.name != "musicbrainz") return false
         val release = upcomingReleases.detect(url, defaultImporter) ?: return false

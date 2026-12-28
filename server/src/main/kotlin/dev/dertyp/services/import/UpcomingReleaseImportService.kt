@@ -46,7 +46,6 @@ class UpcomingReleaseImportService(
         val artists: List<String>,
         val releaseDate: LocalDate?,
         val trackCount: Int,
-        /** False for a MusicBrainz release that is already out: imported the same way, mapped onto the release. */
         val upcoming: Boolean = true
     )
 
@@ -98,11 +97,6 @@ class UpcomingReleaseImportService(
         }
     }
 
-    /**
-     * Maps the release's tracks onto Tidal tracks by ISRC. With an [importer] whose Tidal session is
-     * readable, only tracks the account may stream in its country are picked (a licensed copy of the
-     * same recording on another release counts); otherwise the first Tidal hit is taken.
-     */
     suspend fun resolve(release: UpcomingRelease, importer: IImporter? = null): Plan {
         val apple = appleMusicService
         val source = release.source
@@ -182,10 +176,6 @@ class UpcomingReleaseImportService(
         return Plan(album.copy(tracks = resolved.asFlow()), missing)
     }
 
-    /**
-     * Resolves [release] and queues the mapped tracks. A released MusicBrainz release that maps onto no
-     * Tidal track at all (no ISRCs, nothing licensed) is queued as its URL, the route it took before.
-     */
     suspend fun importRelease(release: UpcomingRelease, importer: IImporter, user: User): Int {
         val plan = resolve(release, importer)
         val queued = submit(plan, importer, user)
@@ -379,7 +369,6 @@ class UpcomingReleaseImportService(
         return LookupOutcome(null, "${track.title} (${if (failed) "lookup failed" else notFound})")
     }
 
-    /** ISRC lookup in the account's country: only a track the account may stream is taken. */
     private suspend fun lookupLicensed(
         catalog: TidalAccountCatalog,
         semaphore: Semaphore,

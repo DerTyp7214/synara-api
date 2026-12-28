@@ -1,6 +1,5 @@
 package dev.dertyp.services.import
 
-/** In-memory [TidalAccountCatalog] that records which lookups were made. */
 class FakeTidalCatalog(
     override val countryCode: String = "DE",
     private val availability: Map<String, Boolean> = emptyMap(),

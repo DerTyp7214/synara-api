@@ -89,7 +89,6 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
         logProxy: suspend (String) -> Unit
     ): ProcessExecutionResult = result
 
-    /** A lossy download the indexer would skip; it is converted to the lossless format before indexing. */
     private fun isLossyDownload(path: Path): Boolean =
         path.extension.lowercase() in LossyDownloadConverter.EXTENSIONS && !path.isAtmosVariant && !indexer.isAudio(path)
 

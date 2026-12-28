@@ -140,8 +140,6 @@ class TidalIndexer(context: PluginContext) : BaseIndexer(context, IMetadataServi
                     }
                 }
 
-                // A licensed copy of a blocked track lies in the folder of the copy's release; the release
-                // it is filed under is in ALBUM_URL, so that one wins over URL and the folder name.
                 val tidalAlbumId = listOfNotNull(audioFile.albumUrl, audioFile.tag.getFirst("URL"))
                     .firstNotNullOfOrNull { url ->
                         url.takeIf { it.contains("/album/") }
@@ -268,7 +266,6 @@ class TidalProxyImporter(
     override val installed: Boolean get() = tiddl.installed || tdn.installed
     override val metadataType get() = current().metadataType
 
-    /** The backend (tiddl or tdn) imports currently run on. */
     fun backend(): IImporter = current()
 
     private fun current(): IImporter {
