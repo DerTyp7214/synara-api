@@ -14,6 +14,7 @@ private enum class AdminPage(
 ) {
     START("/admin", "start", "Synara admin"),
     TASKS("/admin/tasks", "tasks", "Synara tasks", listOf("/static/admin-tasks.css")),
+    UPLOAD("/admin/upload", "upload", "Synara upload", listOf("/static/admin-upload.css")),
 }
 
 private val sharedStylesheets = listOf("/static/admin/admin.css", "/static/admin/ui.css")
