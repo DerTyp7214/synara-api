@@ -432,28 +432,46 @@ class AlbumService(private val searchIndexWorker: SearchIndexWorker? = null) : A
             }
         val before = entityStates(EntityType.SONG, dbSongs.map { it.songId })
 
-        for ((discNo, trackNo, mbTrack) in mbTracks) {
-            val mbRecordingId = mbTrack.recording?.id
-            val mbTitle = mbTrack.title ?: mbTrack.recording?.title
-            val mbDuration = mbTrack.recording?.length
-            val mbIsrc = mbTrack.recording?.isrcs?.firstOrNull()
+        // Each song is matched to one track at most, best evidence first across all tracks: recording,
+        // then ISRC, then title variants. A plain first-match per track let a remix and its original (the
+        // same title once the remix tag is split off) both take one song, which then got the other
+        // track's recording and position as well.
+        fun MusicBrainzTrack.titleOf() = title ?: recording?.title
+        val tiers: List<(MusicBrainzTrack, DbSongMatch) -> Boolean> = listOf(
+            { track, song -> track.recording?.id != null && song.musicBrainzId == track.recording?.id },
+            { track, song -> track.recording?.isrcs?.firstOrNull()?.let { song.isrc == it } == true },
+            { track, song -> track.titleOf()?.let { song.fullTitle.equals(it, ignoreCase = true) } == true },
+            { track, song ->
+                track.titleOf()?.let { song.fullTitle.cleanTitle().equals(it.cleanTitle(), ignoreCase = true) } == true
+            },
+            { track, song -> track.titleOf()?.let { song.title.equals(it, ignoreCase = true) } == true },
+            { track, song ->
+                track.titleOf()?.let { song.title.cleanTitle().equals(it.cleanTitle(), ignoreCase = true) } == true
+            },
+            { track, song ->
+                val title = track.titleOf()
+                val length = track.recording?.length
+                title != null && length != null && abs(song.duration - length) < 2000 &&
+                    song.title.cleanTitle().contains(title.cleanTitle(), ignoreCase = true)
+            },
+        )
+        val claimed = mutableSetOf<UUID>()
+        val matches = arrayOfNulls<DbSongMatch>(mbTracks.size)
+        for (tier in tiers) {
+            mbTracks.forEachIndexed { index, (_, _, mbTrack) ->
+                if (matches[index] != null) return@forEachIndexed
+                dbSongs.find { it.songId !in claimed && tier(mbTrack, it) }?.let {
+                    matches[index] = it
+                    claimed += it.songId
+                }
+            }
+        }
 
-            val matchedSong = dbSongs.find { it.musicBrainzId == mbRecordingId }
-                ?: dbSongs.find { mbIsrc != null && it.isrc == mbIsrc }
-                ?: dbSongs.find { mbTitle != null && it.fullTitle.equals(mbTitle, ignoreCase = true) }
-                ?: dbSongs.find {
-                    mbTitle != null && it.fullTitle.cleanTitle().equals(mbTitle.cleanTitle(), ignoreCase = true)
-                }
-                ?: dbSongs.find { mbTitle != null && it.title.equals(mbTitle, ignoreCase = true) }
-                ?: dbSongs.find {
-                    mbTitle != null && it.title.cleanTitle().equals(mbTitle.cleanTitle(), ignoreCase = true)
-                }
-                ?: dbSongs.find {
-                    mbTitle != null &&
-                        mbDuration != null &&
-                        abs(it.duration - mbDuration) < 2000 &&
-                        it.title.cleanTitle().contains(mbTitle.cleanTitle(), ignoreCase = true)
-                }
+        for ((index, entry) in mbTracks.withIndex()) {
+            val (discNo, trackNo, mbTrack) = entry
+            val mbRecordingId = mbTrack.recording?.id
+            val mbIsrc = mbTrack.recording?.isrcs?.firstOrNull()
+            val matchedSong = matches[index]
 
             if (matchedSong != null) {
                 SongTable.update({ SongTable.id eq matchedSong.songId }) {

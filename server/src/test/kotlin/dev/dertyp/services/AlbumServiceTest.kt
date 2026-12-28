@@ -1484,6 +1484,73 @@ class AlbumServiceTest : KoinTest {
 
     @ParameterizedTest
     @EnumSource(DbDialect::class)
+    fun `syncSongsWithMusicBrainz gives a remix and its original their own track and recording`(dialect: DbDialect) =
+        runBlocking {
+            setup(dialect)
+            val albumId = UUID.randomUUID()
+            val remixSong = UUID.randomUUID()
+            val originalSong = UUID.randomUUID()
+            val originalRecording = UUID.randomUUID()
+            val remixRecording = UUID.randomUUID()
+
+            transaction(database) {
+                AlbumTable.insert {
+                    it[id] = albumId
+                    it[name] = "Arma-goddamn-motherfuckin-geddon"
+                }
+                SongTable.insert {
+                    it[id] = remixSong
+                    it[SongTable.albumId] = albumId
+                    it[filePath] = "/music/remix.flac"
+                    it[title] = "Arma-Goddamn-Motherfuckin-Geddon (Teddybears remix)"
+                    it[trackNumber] = 7
+                }
+                SongTable.insert {
+                    it[id] = originalSong
+                    it[SongTable.albumId] = albumId
+                    it[filePath] = "/music/original.flac"
+                    it[title] = "Arma-goddamn-motherfuckin-geddon (Album Version)"
+                    it[trackNumber] = 8
+                }
+                MBRecordingTable.insert {
+                    it[id] = originalRecording
+                    it[title] = "Arma-goddamn-motherfuckin-geddon"
+                }
+                MBRecordingTable.insert {
+                    it[id] = remixRecording
+                    it[title] = "Arma-Goddamn-Motherfuckin-Geddon (Teddybears remix)"
+                }
+            }
+
+            fun track(recording: UUID, title: String) = MusicBrainzTrack(
+                id = UUID.randomUUID(),
+                title = title,
+                recording = MusicBrainzRecording(id = recording, title = title, artistCredit = emptyList())
+            )
+
+            service.syncSongsWithMusicBrainz(
+                albumId,
+                listOf(
+                    Triple(1, 1, track(originalRecording, "Arma-goddamn-motherfuckin-geddon")),
+                    Triple(1, 2, track(remixRecording, "Arma-Goddamn-Motherfuckin-Geddon (Teddybears remix)")),
+                )
+            )
+
+            val stored = transaction(database) {
+                listOf(originalSong, remixSong).associateWith { songId ->
+                    val trackNo = SongTable.selectAll().where { SongTable.id eq songId }.single()[SongTable.trackNumber]
+                    val recording = SongMusicBrainzTable.selectAll().where { SongMusicBrainzTable.songId eq songId }
+                        .singleOrNull()?.get(SongMusicBrainzTable.musicBrainzId)?.value
+                    trackNo to recording
+                }
+            }
+
+            assertEquals(1 to originalRecording, stored[originalSong])
+            assertEquals(2 to remixRecording, stored[remixSong])
+        }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
     fun `fetchMusicBrainzId should match by Barcode`(dialect: DbDialect) = runBlocking {
         setup(dialect)
         val albumId = UUID.randomUUID()
