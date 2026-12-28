@@ -13,21 +13,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/**
- * The importer's own Tidal session: the token and country of the account tiddl/tdn download with.
- * Tidal licenses per country, so streamability has to be asked with this country, not the `US` the
- * metadata service uses.
- */
 data class TidalAccountSession(val token: String, val countryCode: String?)
 
-/** Catalog lookups in the country of the Tidal account [this] importer downloads with, if it is one. */
 suspend fun IImporter.tidalAccountCatalog(log: suspend (String) -> Unit): TidalAccountCatalog? = when (this) {
     is TidalBaseImporter -> accountCatalog(log)
     is TidalProxyImporter -> backend().tidalAccountCatalog(log)
     else -> null
 }
 
-/** A Tidal track as the account's country sees it (v1 API shape). */
 @Serializable
 data class TidalCatalogTrack(
     val id: Long,
@@ -52,29 +45,18 @@ data class TidalCatalogTrack(
     val artistNames: List<String> get() = artists.map { it.name }
 }
 
-/** Tidal catalog lookups in the country of the importer's account. */
 interface TidalAccountCatalog {
     val countryCode: String
 
-    /** Streamability per track id; ids Tidal did not answer for are left out (unknown). */
     suspend fun streamability(trackIds: List<String>): Map<String, Boolean>
 
-    /** The tracks of an album with their positions, or null if the lookup failed. */
     suspend fun albumTracks(albumId: String): List<TidalCatalogTrack>?
 
-    /** All Tidal tracks carrying this ISRC, or null if the lookup failed. */
     suspend fun tracksByIsrc(isrc: String): List<TidalCatalogTrack>?
 
-    /** Track search, or null if the lookup failed. */
     suspend fun searchTracks(query: String): List<TidalCatalogTrack>?
 }
 
-/**
- * [TidalAccountCatalog] on Tidal's APIs with the account's own token: streamability in batches of
- * 20 ids through openapi v2 (`availability` contains `STREAM` only where the track is licensed),
- * positions, ISRC lookups and search through v1 (`allowStreaming`/`streamReady`). All requests
- * go through the shared HTTP queue.
- */
 class TidalApiCatalog(
     private val token: String,
     override val countryCode: String,
@@ -92,7 +74,6 @@ class TidalApiCatalog(
             coerceInputValues = true
         }
 
-        /** The country of the account behind [token], from the session endpoint. */
         suspend fun sessionCountry(token: String): String? =
             get<SessionInfo>(token, "$V1/sessions", emptyList())?.countryCode?.takeIf { it.isNotBlank() }
 

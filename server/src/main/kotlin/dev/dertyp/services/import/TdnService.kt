@@ -134,7 +134,6 @@ class TdnService(
 
     override fun tokenFileExists(): Boolean = credentialPresent(tokenFile())
 
-    /** The token tdn downloads with; tdn keeps no country, so it comes from the session endpoint. */
     override suspend fun accountSession(): TidalAccountSession? {
         val file = readCredentialFile(CredentialFileRoles.TDN_TOKEN, tokenFile())
             ?.let { tokenJson.decodeFromString<TokenFile>(it.decodeToString()) }

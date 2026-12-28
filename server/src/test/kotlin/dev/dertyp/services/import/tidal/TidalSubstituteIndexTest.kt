@@ -55,11 +55,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Licensed copies of blocked tracks, run through the real tagging of [TidalBaseImporter] and the real
- * [TidalIndexer] on FLAC files: what reaches `songLibrary.createBatch` must be the original track on the
- * original album, whatever release the copy was downloaded from.
- */
 class TidalSubstituteIndexTest {
     private val storageService = mockk<IServerStorageService>(relaxed = true)
     private val musicBrainzService = mockk<IMusicBrainzService>(relaxed = true)
@@ -72,7 +67,6 @@ class TidalSubstituteIndexTest {
     @TempDir
     lateinit var tempDir: Path
 
-    /** Runs the tagging step on [files] as if the download tool had just written them, then indexes them. */
     private inner class Importer(private val files: List<Path>, private val catalog: TidalAccountCatalog) :
         TidalBaseImporter(indexer, storageService) {
         override val id: String = "test"
@@ -156,7 +150,6 @@ class TidalSubstituteIndexTest {
         stopKoin()
     }
 
-    /** A FLAC file tagged the way the download tool tags the track it downloaded. */
     private fun download(
         albumId: Long,
         fileName: String,
@@ -341,7 +334,6 @@ class TidalSubstituteIndexTest {
             assertTrue(importer.log.any { it.contains("(track 1/21, disc 2 of ") }, importer.log.joinToString("\n"))
         }
 
-    /** The track id of the licensed copy of [id] on the DE edition 86866458. */
     private fun copyOf(id: Long) = id + 716_000
 
     private fun ferdinandCatalog(vararg blocked: Pair<Long, Int>) = FakeTidalCatalog(
@@ -391,7 +383,6 @@ class TidalSubstituteIndexTest {
             val firstRun = inserted.first().album
             inserted.clear()
 
-            // A later run with a track that is streamable as it is: same album identity.
             val later = download(86150473, "86150476", "Song 3", leftBoy, "Ferdinand", 3, "DEA621800203")
             Importer(listOf(later), ferdinandCatalog()).run(listOf("https://tidal.com/track/86150476"))
 

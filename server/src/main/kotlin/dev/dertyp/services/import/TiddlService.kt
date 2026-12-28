@@ -63,7 +63,6 @@ open class TiddlService(
 
     override fun tokenFileExists(): Boolean = credentialPresent(authFile())
 
-    /** The token and country tiddl downloads with; an expiring token is refreshed by tiddl first. */
     override suspend fun accountSession(): TidalAccountSession? {
         var auth = readAuth() ?: return null
         val expiresAt = auth.expiresAt

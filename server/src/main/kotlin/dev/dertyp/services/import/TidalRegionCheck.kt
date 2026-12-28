@@ -5,17 +5,10 @@ import dev.dertyp.services.metadata.IMetadataService
 import dev.dertyp.utils.Isrcs
 import kotlin.math.abs
 
-/**
- * Checks which Tidal tracks the importer's account may stream in its country and finds a licensed
- * copy of the same recording for the others: another Tidal track with the same ISRC (a territory
- * edition, the single), else one with the same title and artist within [DURATION_TOLERANCE_SECONDS].
- * Only tracks that are not streamable cost per-track lookups.
- */
 class TidalRegionCheck(private val catalog: TidalAccountCatalog) {
     companion object {
         const val DURATION_TOLERANCE_SECONDS = 2
 
-        /** The best licensed candidate: from an album titled like [albumTitle] first, then the closest duration. */
         fun pick(candidates: List<TidalCatalogTrack>, albumTitle: String?, seconds: Int): TidalCatalogTrack? {
             val wanted = albumTitle?.let(::normalizeTitle)
             return candidates.minWithOrNull(
@@ -30,14 +23,11 @@ class TidalRegionCheck(private val catalog: TidalAccountCatalog) {
     sealed interface Outcome {
         data object Streamable : Outcome
 
-        /** Not licensed in the account's country; [substitute] is the same recording on a licensed release. */
         data class Substituted(val position: TidalCatalogTrack?, val substitute: TidalCatalogTrack) : Outcome
 
-        /** Not licensed in the account's country and no licensed copy was found. */
         data object Missing : Outcome
     }
 
-    /** Outcome per Tidal track id; tracks Tidal gave no answer for are absent and stay as they are. */
     data class Report(val countryCode: String, val total: Int, val outcomes: Map<String, Outcome>) {
         val blocked: Int get() = outcomes.values.count { it !is Outcome.Streamable }
         val missing: Int get() = outcomes.values.count { it is Outcome.Missing }

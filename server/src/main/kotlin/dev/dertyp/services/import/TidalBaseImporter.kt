@@ -41,21 +41,11 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
 import kotlin.io.path.nameWithoutExtension
 
-/**
- * What a downloaded file is tagged with. For a licensed copy of a blocked track, [downloadUrl] and
- * [fileTidalId] are the copy's, everything else (URL, ids, album, position) is the original track's,
- * so the library files the copy exactly where the original would have gone.
- */
 private data class TrackMetadata(
-    /** The URL the song is filed under: the original track's. */
     val url: String,
-    /** The URL handed to the download tool: the licensed copy's for a substituted track. */
     val downloadUrl: String,
-    /** The Tidal id the song is filed under: the original track's. */
     val tidalId: String,
-    /** The Tidal id of the downloaded track (file names carry it). */
     val fileTidalId: String,
-    /** The Tidal album the downloaded track comes from (the download folder carries it). */
     val fileTidalAlbumId: String?,
     val title: String,
     val artist: String,
@@ -325,6 +315,8 @@ abstract class TidalBaseImporter(
                                     onLiveOutput("Fetching enriched cover art for: $finalTitle")
                                 }
                                 ApiClient.queueInstance.safeQueuedGetImage(finalCoverUrl)
+                                    ?: tidalCoverUrl?.takeIf { it != finalCoverUrl }
+                                        ?.let { ApiClient.queueInstance.safeQueuedGetImage(it) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
@@ -426,7 +418,6 @@ abstract class TidalBaseImporter(
                     tag.setField(FieldKey.ARTIST, metadata.artist)
                     metadata.album?.let { tag.setField(FieldKey.ALBUM, it) }
                     metadata.date?.let { tag.setField(FieldKey.YEAR, it) }
-                    // A licensed copy carries the ids of its own release; the original's (or none) replace them.
                     val replaceIds = providedAlbum != null || metadata.substituted
                     if (replaceIds || tag.getFirst(FieldKey.MUSICBRAINZ_TRACK_ID).isNullOrBlank()) {
                         when {
@@ -548,10 +539,8 @@ abstract class TidalBaseImporter(
         result
     }
 
-    /** The session of the account the download tool uses (token and, if known, its country). */
     internal open suspend fun accountSession(): TidalAccountSession? = null
 
-    /** Catalog lookups in the country of [accountSession], or null if there is no usable session. */
     internal open suspend fun accountCatalog(log: suspend (String) -> Unit): TidalAccountCatalog? {
         val session = try {
             accountSession()
@@ -573,7 +562,6 @@ abstract class TidalBaseImporter(
         return TidalApiCatalog(session.token, country)
     }
 
-    /** Reads a credential file of this importer, from the credential server if it manages it. */
     protected suspend fun readCredentialFile(role: String, localFile: File): ByteArray? {
         val name = credentialName
         if (name != null && credentialManagedRemotely()) {
@@ -604,7 +592,6 @@ abstract class TidalBaseImporter(
 
     private fun albumUrl(id: String) = "https://tidal.com/album/$id"
 
-    /** The metadata of a downloaded file: by the track id in its name first, then by title and artist. */
     private fun matchTrackMetadata(candidates: Collection<TrackMetadata>, path: Path, audioFile: AudioFile): TrackMetadata? {
         val name = path.nameWithoutExtension
         candidates.find { name == it.fileTidalId || name.startsWith("${it.fileTidalId} ") }?.let { return it }
@@ -617,7 +604,6 @@ abstract class TidalBaseImporter(
         }
     }
 
-    /** Downloaded files that already belong to a song in the library; they are copied, never moved. */
     private suspend fun libraryFilePaths(paths: List<Path>): Set<String> {
         val audio = paths.filter { indexer.isAudio(it) }.map { it.absolutePathString() }
         if (audio.isEmpty()) return emptySet()
@@ -631,13 +617,6 @@ abstract class TidalBaseImporter(
         }
     }
 
-    /**
-     * Moves a licensed copy to the path the original track would have been downloaded to: tiddl files a
-     * track under `<album id>/<track id>`, so the copy's ids in the folder and file name are replaced by
-     * the original's. Files in any other layout stay where they are (ALBUM_URL still files them). The file then neither shares its path with a direct download of the
-     * copy nor lands in the folder of the copy's release. A file that already belongs to a library song
-     * ([inLibrary], e.g. an earlier import of the copy's release) is copied instead of moved.
-     */
     private suspend fun relocateSubstitute(
         downloaded: Path,
         metadata: TrackMetadata,
