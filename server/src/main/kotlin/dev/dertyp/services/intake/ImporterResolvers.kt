@@ -96,7 +96,7 @@ class ImporterResolvers(
         override suspend fun offer(items: List<IntakeItem>, user: UserInfo): IntakeOffer? {
             val targets = items.mapNotNull { item -> target(item)?.let { item to it } }
             if (targets.isEmpty()) return null
-            val upcoming = targets.any { it.second is Target.Upcoming }
+            val upcoming = targets.any { (it.second as? Target.Upcoming)?.release?.upcoming == true }
             return IntakeOffer(
                 accepted = targets.map { it.first },
                 titleArgs = titleArgs,
@@ -124,8 +124,7 @@ class ImporterResolvers(
                     }
 
                     is Target.Upcoming -> {
-                        val plan = upcomingReleases.resolve(target.release)
-                        queued += upcomingReleases.submit(plan, importer, account)
+                        queued += upcomingReleases.importRelease(target.release, importer, account)
                     }
                 }
             }
@@ -140,7 +139,11 @@ class ImporterResolvers(
                 )
             }
             if (targets.all { it is Target.Upcoming }) {
-                return IntakeReceipt(accepted = queued, messageKey = "intake.import.upcomingQueued")
+                val allUpcoming = targets.all { (it as Target.Upcoming).release.upcoming }
+                return IntakeReceipt(
+                    accepted = queued,
+                    messageKey = if (allUpcoming) "intake.import.upcomingQueued" else "importer.queued"
+                )
             }
             return IntakeReceipt(accepted = targets.size, messageKey = "importer.queued")
         }

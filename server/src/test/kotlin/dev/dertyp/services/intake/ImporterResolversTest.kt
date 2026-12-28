@@ -103,19 +103,16 @@ class ImporterResolversTest {
 
     @Test
     fun `submitting an upcoming release resolves the plan and reports the queued tracks`() = runBlocking {
-        val plan = mockk<UpcomingReleaseImportService.Plan>()
         coEvery { importerProxy.resolveImporter(appleUrl, any()) } returns null
         coEvery { upcomingReleases.detect(appleUrl, tiddl) } returns release
-        coEvery { upcomingReleases.resolve(release) } returns plan
-        coEvery { upcomingReleases.submit(plan, tiddl, user) } returns 7
+        coEvery { upcomingReleases.importRelease(release, tiddl, user) } returns 7
 
         val offer = resolver(ImportBackend.Tiddl).offer(listOf(IntakeItem.Url(appleUrl)), info)
         val receipt = assertNotNull(offer).submit!!.invoke()
 
         assertEquals(7, receipt.accepted)
         assertEquals("intake.import.upcomingQueued", receipt.messageKey)
-        coVerify(exactly = 1) { upcomingReleases.resolve(release) }
-        coVerify(exactly = 1) { upcomingReleases.submit(plan, tiddl, user) }
+        coVerify(exactly = 1) { upcomingReleases.importRelease(release, tiddl, user) }
     }
 
     @Test

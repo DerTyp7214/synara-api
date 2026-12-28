@@ -516,6 +516,99 @@ class UpcomingReleaseImportServiceTest {
         assertEquals(listOf(20, 5), queued.map { it.urls.size })
     }
 
+    @Test
+    fun `detect accepts a musicbrainz release that is already out as a released mapping`() = runBlocking {
+        val releaseId = UUID.randomUUID()
+        coEvery { musicBrainzService.getRelease(releaseId) } returns mbRelease(
+            date = "2009-05-20",
+            tracks = listOf(mbTrack(1, "One", "US1111111111"))
+        )
+
+        val detected = assertNotNull(service.detect("https://musicbrainz.org/release/$releaseId", tidalImporter()))
+
+        assertEquals(UpcomingReleaseImportService.Source.MbRelease(releaseId), detected.source)
+        assertEquals(false, detected.upcoming)
+        assertEquals(LocalDate.of(2009, 5, 20), detected.releaseDate)
+    }
+
+    @Test
+    fun `resolve maps a released musicbrainz release onto tracks licensed in the account country`() = runBlocking {
+        val release = mbRelease(
+            title = "The High End Of Low",
+            barcode = "0602527059801",
+            date = "2009-05-20",
+            tracks = listOf(mbTrack(1, "Devour", "USUM70905501"), mbTrack(2, "Pretty As A Swastika", "USUM70905502"))
+        )
+        coEvery { musicBrainzService.getRelease(release.id) } returns release
+        every { appleMock.catalogEnabled } returns false
+
+        val catalog = FakeTidalCatalog(
+            byIsrc = mapOf(
+                "USUM70905501" to listOf(
+                    FakeTidalCatalog.track(35752941, "Devour", false, 35752940, "The High End Of Low (Deluxe)", "USUM70905501"),
+                    FakeTidalCatalog.track(2834679, "Devour", true, 2834678, "Devour", "USUM70905501"),
+                ),
+                "USUM70905502" to listOf(
+                    FakeTidalCatalog.track(35752942, "Pretty As A Swastika", false, 35752940, "The High End Of Low (Deluxe)", "USUM70905502")
+                ),
+            )
+        )
+        val importer = mockk<TidalBaseImporter>()
+        coEvery { importer.accountCatalog(any()) } returns catalog
+
+        val plan = service.resolve(
+            UpcomingReleaseImportService.UpcomingRelease(
+                url = "https://musicbrainz.org/release/${release.id}",
+                source = UpcomingReleaseImportService.Source.MbRelease(release.id),
+                title = "The High End Of Low",
+                artists = listOf("MB Artist"),
+                releaseDate = LocalDate.of(2009, 5, 20),
+                trackCount = 2,
+                upcoming = false
+            ),
+            importer
+        )
+
+        val tracks = plan.album.tracks.toList()
+        assertEquals(release.id.toString(), plan.album.id)
+        assertEquals("0602527059801", plan.album.barcode)
+        val track = tracks.single()
+        assertEquals("2834679", track.id)
+        assertEquals("Devour", track.title)
+        assertEquals(1, track.trackNumber)
+        assertEquals(1, track.discNumber)
+        assertEquals("The High End Of Low", track.albumTitle)
+        assertEquals(release.id.toString(), track.albumId)
+        assertEquals(listOf("Pretty As A Swastika (not licensed in DE)"), plan.missing)
+        coVerify(exactly = 0) { tidalMock.getTrackByIsrc(any(), any<HttpClientPriority>()) }
+    }
+
+    @Test
+    fun `importRelease queues a released release that maps onto nothing as a url import`() = runBlocking {
+        val release = mbRelease(date = "2009-05-20", tracks = listOf(mbTrack(1, "One", null)))
+        coEvery { musicBrainzService.getRelease(release.id) } returns release
+        every { appleMock.catalogEnabled } returns false
+        val url = "https://musicbrainz.org/release/${release.id}"
+
+        val count = service.importRelease(
+            UpcomingReleaseImportService.UpcomingRelease(
+                url = url,
+                source = UpcomingReleaseImportService.Source.MbRelease(release.id),
+                title = "MB Album",
+                artists = listOf("MB Artist"),
+                releaseDate = LocalDate.of(2009, 5, 20),
+                trackCount = 1,
+                upcoming = false
+            ),
+            tidalImporter(),
+            user
+        )
+
+        assertEquals(0, count)
+        assertEquals(listOf(url), queued.single().urls)
+        assertNull(queued.single().importer)
+    }
+
     private fun appleRelease() = UpcomingReleaseImportService.UpcomingRelease(
         url = APPLE_ALBUM_URL,
         source = UpcomingReleaseImportService.Source.Apple(APPLE_ID),
