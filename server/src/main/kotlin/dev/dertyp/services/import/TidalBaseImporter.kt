@@ -325,6 +325,8 @@ abstract class TidalBaseImporter(
                                     onLiveOutput("Fetching enriched cover art for: $finalTitle")
                                 }
                                 ApiClient.queueInstance.safeQueuedGetImage(finalCoverUrl)
+                                    ?: tidalCoverUrl?.takeIf { it != finalCoverUrl }
+                                        ?.let { ApiClient.queueInstance.safeQueuedGetImage(it) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
