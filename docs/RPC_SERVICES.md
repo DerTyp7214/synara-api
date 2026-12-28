@@ -72,7 +72,7 @@ Local file system media scanning.
 | Function | Parameters | Returns | Permissions | Errors | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `start` <a name="devdertypiindexer-start"></a> | - | `Flow`<`String`> | **Admin** |  | Start indexing files in the media library and stream progress updates. |
-| `indexPaths` <a name="devdertypiindexer-indexpaths"></a> | `request` ([IndexPathsRequest](MODELS.md#devdertypdataindexpathsrequest)): The files and directories to index. | `Flow`<`String`> | **Admin** |  | Index only the given files and directories and stream progress updates. Paths under the folders of a plugin indexer are indexed by that plugin, as in a full scan. A path that does not exist or lies outside the library roots rejects the whole request. |
+| `indexPaths` <a name="devdertypiindexer-indexpaths"></a> | `paths` (`List`<`String`>): Absolute paths of files or directories. Each must exist and resolve, after normalising and following symlinks, inside a configured library root: the tracks, secondary tracks, playlists or custom audio path, or the tracks or playlists path of an enabled plugin indexer. On REST the request body is the JSON array of paths. | `Flow`<`String`> | **Admin** |  | Index only the given files and directories and stream progress updates. Paths under the folders of a plugin indexer are indexed by that plugin, as in a full scan. A path that does not exist or lies outside the library roots rejects the whole request. |
 
 ### IAlbumService <a name="devdertypservicesialbumservice"></a>
 Manages albums and their metadata.

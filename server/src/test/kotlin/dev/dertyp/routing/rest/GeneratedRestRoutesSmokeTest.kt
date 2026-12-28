@@ -1,5 +1,6 @@
 package dev.dertyp.routing.rest
 
+import dev.dertyp.IIndexer
 import dev.dertyp.StreamInfo
 import dev.dertyp.core.wire.fixtures.LegacyLyricsFixture
 import dev.dertyp.core.UnauthorizedException
@@ -80,6 +81,7 @@ class GeneratedRestRoutesSmokeTest {
     private val clientRequest = mockk<IClientRequestService>()
     private val remoteControl = mockk<IRemoteControlService>()
     private val songs = mockk<ISongService>()
+    private val indexer = mockk<IIndexer>()
 
     private lateinit var directory: File
     private lateinit var episodeFile: File
@@ -125,6 +127,7 @@ class GeneratedRestRoutesSmokeTest {
                 registerIHueServiceRest { hue }
                 registerIClientRequestServiceRest { clientRequest }
                 registerIRemoteControlServiceRest { remoteControl }
+                registerIIndexerRest { indexer }
             }
             tree = RestGoldenSupport.collectLeaves(plugin(RoutingRoot))
         }
@@ -576,6 +579,37 @@ class GeneratedRestRoutesSmokeTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         coVerify { remoteMirror.getRemoteStats(config) }
+    }
+
+    @Test
+    fun `a rest body list of paths keeps the commas inside each path`() = testApplication {
+        setUpApplication()
+        val paths = listOf("/music/Tyler, The Creator/a.flac")
+        every { indexer.indexPaths(any()) } returns flowOf("done")
+
+        val response = client.post("/indexer/indexPaths") {
+            contentType(ContentType.Application.Json)
+            setBody("[\"/music/Tyler, The Creator/a.flac\"]")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Text.EventStream, response.contentType()?.withoutParameters())
+        assertTrue(response.bodyAsText().contains("done"))
+        verify(exactly = 1) { indexer.indexPaths(paths) }
+    }
+
+    @Test
+    fun `a rest body list ignores query values of the same name`() = testApplication {
+        setUpApplication()
+        every { indexer.indexPaths(any()) } returns flowOf("done")
+
+        val response = client.post("/indexer/indexPaths?paths=/x,/y") {
+            contentType(ContentType.Application.Json)
+            setBody("[\"/a, b/x.flac\", \"/c\"]")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        verify(exactly = 1) { indexer.indexPaths(listOf("/a, b/x.flac", "/c")) }
     }
 
     @Test
