@@ -94,11 +94,12 @@ class TidalMetadataEnrichmentTest : KoinTest {
             aliveCheck: suspend () -> Boolean,
             userId: PlatformUUID?,
             logProxy: suspend (String) -> Unit,
-            onFilesFound: suspend (List<Path>) -> Unit
+            onFilesFound: suspend (MutableList<Path>) -> Unit
         ): Pair<ProcessExecutionResult, List<Path>> {
             logProxy("Mock collectDownloadedFiles calling onFilesFound with ${mockFiles.size} files")
-            onFilesFound(mockFiles)
-            return Pair(ProcessExecutionResult(0, "Success", ""), mockFiles)
+            val paths = mockFiles.toMutableList()
+            onFilesFound(paths)
+            return Pair(ProcessExecutionResult(0, "Success", ""), paths)
         }
 
         suspend fun testDownloadContent(

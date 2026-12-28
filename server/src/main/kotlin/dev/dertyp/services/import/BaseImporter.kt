@@ -101,7 +101,7 @@ abstract class BaseImporter(override var indexer: IPluginIndexer, internal val s
         aliveCheck: suspend () -> Boolean,
         userId: PlatformUUID? = null,
         logProxy: suspend (String) -> Unit,
-        onFilesFound: suspend (List<Path>) -> Unit = {}
+        onFilesFound: suspend (MutableList<Path>) -> Unit = {}
     ): Pair<ProcessExecutionResult, List<Path>> {
         val startTime = Instant.now().toEpochMilli()
         val pathLines = mutableListOf<String>()

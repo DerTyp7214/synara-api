@@ -82,11 +82,12 @@ class TidalRegionImportTest {
             aliveCheck: suspend () -> Boolean,
             userId: PlatformUUID?,
             logProxy: suspend (String) -> Unit,
-            onFilesFound: suspend (List<Path>) -> Unit
+            onFilesFound: suspend (MutableList<Path>) -> Unit
         ): Pair<ProcessExecutionResult, List<Path>> {
             this.command = command
-            onFilesFound(files)
-            return Pair(ProcessExecutionResult(0, output, ""), files)
+            val paths = files.toMutableList()
+            onFilesFound(paths)
+            return Pair(ProcessExecutionResult(0, output, ""), paths)
         }
 
         suspend fun run(urls: List<String>) = importContent(urls, 1, { true }, null, null) { log += it }
