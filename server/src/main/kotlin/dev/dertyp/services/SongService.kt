@@ -710,6 +710,7 @@ class SongService(private val searchIndexWorker: SearchIndexWorker? = null) : So
                 it[title] = normalized.title
                 it[titleTags] = encodeTitleTags(normalized.tags)
                 normalized.album?.id?.let { albumUuid -> it[albumId] = EntityID(albumUuid, AlbumTable) }
+                normalized.coverId?.let { coverUuid -> it[cover] = EntityID(coverUuid, ImageTable) }
                 it[releaseDate] = getISOFromDate(normalized.releaseDate)
                 it[trackNumber] = normalized.trackNumber
                 it[discNumber] = normalized.discNumber

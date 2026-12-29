@@ -7,6 +7,7 @@ import dev.dertyp.data.EntityType
 import dev.dertyp.data.InsertableAlbum
 import dev.dertyp.data.InsertableSong
 import dev.dertyp.db.AlbumTable
+import dev.dertyp.db.ImageTable
 import dev.dertyp.db.MBRecordingTable
 import dev.dertyp.db.SongArtistTable
 import dev.dertyp.db.SongProviderTable
@@ -27,6 +28,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -187,6 +189,29 @@ class SongEntityChangeTest : EntityChangeLibraryTest() {
 
         songService.updateSong(songService.byId(song)!!, owner)
         assertEquals(emptySet<Any>(), recordedChanges(database))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DbDialect::class)
+    fun `updating a song sets a new cover and keeps it when the cover is null`(dialect: DbDialect) = runBlocking {
+        setup(dialect)
+        val album = album("Album")
+        val song = song(album, "Title")
+        val cover = db {
+            ImageTable.insertAndGetId {
+                it[ImageTable.path] = "/covers/new.jpg"
+                it[ImageTable.imageHash] = "new-cover"
+                it[ImageTable.origin] = "test"
+            }.value
+        }
+
+        songService.updateSong(songService.byId(song)!!.copy(coverId = cover), owner)
+        assertEquals(cover, songService.byId(song)!!.coverId)
+        assertEquals(setOf(updated(EntityType.SONG, song)), recordedChanges(database))
+        clearRecordedChanges(database)
+
+        songService.updateSong(songService.byId(song)!!.copy(coverId = null, title = "Renamed"), owner)
+        assertEquals(cover, songService.byId(song)!!.coverId)
     }
 
     @ParameterizedTest

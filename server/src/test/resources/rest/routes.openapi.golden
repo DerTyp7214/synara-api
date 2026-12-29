@@ -406,7 +406,7 @@ POST /song/moveSongs ISongService.moveSongs | Batch update song file paths. | so
 POST /song/musicBrainzId/{id} ISongService.fetchMusicBrainzId | Trigger automatic MusicBrainz ID matching for a song. | song | UserAuth,ApiKeyAuth | id:path | body:no
 PUT /song/musicBrainzId/{id} ISongService.setMusicBrainzId | Link a song to its MusicBrainz Recording record. | song | UserAuth,ApiKeyAuth | id:path,musicBrainzId:query | body:no
 GET /song/search ISongService.rankedSearch | Perform a ranked search for songs. | song | UserAuth,ApiKeyAuth | page:query,pageSize:query,query:query,explicit:query,liked:query | body:no
-PUT /song/song ISongService.updateSong | Update a song's editable metadata (title, artists and their credited names, MusicBrainz link, album, release date, track and disc number). | song | UserAuth,ApiKeyAuth | - | body:yes
+PUT /song/song ISongService.updateSong | Update a song's editable metadata (title, artists and their credited names, MusicBrainz link, album, cover image, release date, track and disc number). A null coverId keeps the current cover. | song | UserAuth,ApiKeyAuth | - | body:yes
 GET /song/songIdsByAlbum/{albumId} ISongService.songIdsByAlbum | Stream song IDs belonging to an album. | song | UserAuth,ApiKeyAuth | albumId:path | body:no
 GET /song/songIdsByArtist/{artistId} ISongService.songIdsByArtist | Stream song IDs belonging to an artist. | song | UserAuth,ApiKeyAuth | artistId:path | body:no
 GET /song/songIdsByPlaylist/{playlistId} ISongService.songIdsByPlaylist | Stream song IDs belonging to a system playlist. | song | UserAuth,ApiKeyAuth | playlistId:path | body:no

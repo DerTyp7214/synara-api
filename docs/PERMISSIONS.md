@@ -117,7 +117,7 @@ An admin implicitly has every capability, so every method on this page is open t
 | [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `setArtists` | Update song artists. |
 | [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `setLyrics` | Manually set song lyrics. |
 | [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `setMusicBrainzId` | Link a song to its MusicBrainz Recording record. |
-| [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `updateSong` | Update a song's editable metadata (title, artists and their credited names, MusicBrainz link, album, release date, track and disc number). |
+| [ISongService](RPC_SERVICES.md#devdertypservicesisongservice) | `updateSong` | Update a song's editable metadata (title, artists and their credited names, MusicBrainz link, album, cover image, release date, track and disc number). A null coverId keeps the current cover. |
 
 ## IMPORT
 
