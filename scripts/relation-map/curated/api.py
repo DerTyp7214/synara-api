@@ -94,18 +94,19 @@ node("e-auth-rest", "Auth REST", "entry", "Hand-written JSON routes: POST /authe
 node("e-radio", "Radio routes", "entry", "GET /radio/stream, /radio/{sessionId}/stream and /radio/channel/{channelId}/stream. Endless audio/aac in ADTS with optional ICY metadata every 16000 bytes.", "API key, scope radio", None, S + "routing/RadioRoutes.kt:40")
 node("e-mcp", "POST /mcp", "entry", "Stateless Streamable HTTP with JSON responses. GET and DELETE answer 405. Seven read-only listen history tools.", "API key, scope mcp", None, S + "routing/McpRoutes.kt:54")
 node("e-subsonic", "Subsonic /rest/*", "entry", "32 authenticated endpoints plus getOpenSubsonicExtensions, each as GET and POST, with and without .view. Mounted by the built-in SubsonicPlugin through IRoutePlugin, outside the JWT block.", "built-in plugin", None, S + "services/subsonic/SubsonicRoutes.kt:74")
-node("e-mirror-admin", "/admin/mirror", "entry", "An HTML page served without authentication that carries its own login form, and an admin API behind it: start, stop, reset, stats, remote-users, remote-playlists, remote-user-playlists, remote-instances, local-users, remote-image and an SSE progress stream.", "page public, API admin",
+node("e-mirror-admin", "/admin/mirror", "entry", "An HTML page served without authentication that uses the sign-in of /admin, and an admin API behind it: start, stop, reset, stats, remote-users, remote-playlists, remote-user-playlists, remote-instances, local-users, remote-image and an SSE progress stream.", "page public, API admin",
      [["Cache", "remote-image is cached 14 days, the admin check runs before the lookup"]], S + "routing/Mirror.kt:88")
 node("e-static", "/static/*", "entry", "Static resources. The only file is mirror.js.", None, None, S + "Routing.kt:110")
 node("e-docs", "/api.json, /swagger", "entry", "The OpenAPI document and its explorer.", None, None, S + "Routing.kt:112")
 node("e-health", "Health", "entry", "KHealth with an available check and the readiness checks indexer_ready and transcoder_ready. The paths are the library defaults.", "KHealth", None, S + "Routing.kt:63", ["unverified"])
 
 node("a-jwt", "JWT + session check", "auth", "Access token as HS256 with the claims usr and ses, valid 24 h. Validation also requires an active session row, so deactivating a session revokes its tokens at once. Refresh tokens are 192 random bytes, Base64 encoded and cut to 255 characters, valid 30 days.", "Bearer or cookie",
-     [["Skipped for", "paths ending in /callback or containing /proxy/"]], S + "services/JwtService.kt:84")
+     [["Skipped for", "/sync/{service}/callback"]], S + "services/JwtService.kt:84")
 node("a-cookie", "Cookie synara-auth", "auth", "The same access token as a cookie. When both are present the cookie wins.", None, None, S + "services/JwtService.kt:67")
 node("a-apikey", "API key", "auth", "synara_<base64>, stored as a sha256 hash plus the encrypted raw key, with comma-separated scopes, expiry and revocation. Read from ?apiKey, X-API-Key or Bearer. It does not open kRPC or the generated REST layer.", "scopes radio, mcp, subsonic", None, S + "services/ApiKeyService.kt:30")
 node("a-subsonic", "Subsonic credentials", "auth", "apiKey with scope subsonic, or u + t + s as md5 of secret and salt, or u + p, checked against a per-user secret.", "SubsonicAuthenticator", None, S + "services/subsonic/SubsonicAuth.kt:23")
 node("a-login", "Login and refresh", "auth", "authenticate checks the BCrypt hash and creates a session row with user agent and IP. refresh issues a new pair on the same session. createDeviceSession mints a second session for another device.", "IAuthService", None, S + "services/RpcAuthService.kt:20")
+node("a-oidc", "OpenID Connect sign-in", "auth", "Authorization code flow with PKCE against the configured provider. startOidcLogin returns the address of the provider, GET /oidc/callback checks the ID token and matches the identity by issuer and subject, POST /oidc/confirm asks for consent before an app gets its one-time code, and finishOidcLogin turns the code into a normal session.", "only when configured", None, S + "services/oidc/OidcLoginService.kt:88")
 
 node("w-compat", "withClientCompat", "chain", "Outermost on kRPC and REST. ResponseShaper walks every result, also inside flows, and applies the compat rules that are active for the caller's ClientInfo: TitleTagsCompat, ReleaseVersionsCompat, AlbumTitleTagsCompat, AlbumVersionsCompat and UiSchemaCompat.", "X-Api-Version", None, S + "utils/ClientCompat.kt:30")
 node("w-metrics", "withMetrics", "chain", "Feeds RpcMetricsCollector. Present only when metrics are enabled.", "metrics.enabled", None, S + "routing/RpcRegistry.kt:59")
@@ -288,6 +289,10 @@ edge("a-jwt", "t-session", "session check", "always",
      flow("Active session", "validation reads the session row", "the ses claim. getUser() launches an update of lastActive on each call", S + "services/JwtService.kt:90", "per request"))
 edge("a-jwt", "t-user", "load user", "always",
      flow("User lookup", "getUser()", "the usr claim resolved to a user with capabilities", S + "core/Call.kt:36", "per request"))
+edge("e-auth-rest", "a-oidc", "single sign-on", "optional",
+     flow("Sign-in through a provider", "startOidcLogin, /oidc/callback, finishOidcLogin", "PKCE challenge, one-time code and verifier", S + "routing/OidcRoutes.kt:160", "single sign-on"))
+edge("a-oidc", "t-session", "create", "optional",
+     flow("Session and tokens", "AuthService.openSession", "the same session and tokens as a password login", S + "services/oidc/OidcLoginService.kt:88", "single sign-on"))
 edge("a-login", "t-user", "BCrypt check", "always",
      flow("Password check", "BCrypt against the stored hash", "user name and password", S + "services/JwtService.kt:142", "login"))
 edge("a-login", "t-session", "create", "always",
@@ -402,7 +407,7 @@ edge("d-admin", "m-target", "mirror control", "always",
 edge("d-public", "px-tunnel", "getProxyInfo", "optional",
      flow("Proxy address for clients", "IServerStatsService.getProxyInfo or GET /serverStats/proxyInfo", "host, controlPort, ssl and id. The client then uses ws(s)://host:port/<id>", S + "services/ServerStatsService.kt:130", "client asks", "tunnel configured"))
 
-note("Token check is skipped for two path patterns", "The JWT provider has a skipWhen for every path that ends in /callback or contains /proxy/.", S + "services/JwtService.kt:78")
+note("Token check is skipped for the sync callbacks", "The JWT provider has a skipWhen for the exact paths /sync/{service}/callback.", S + "services/JwtService.kt:85")
 note("checkSslSupport sends a plain GET to /handshake", "BaseRpcServiceManager.checkSslSupport requests <base>/handshake over HTTP and decodes a HandshakeResponse. The server defines /handshake as a WebSocket route and the generated REST route is /handshake/handshake. The client treats every error that is not an SSL error as success.", C + "rpc/BaseRpcServiceManager.kt:204")
 note("Calls through the proxy carry a stand-in call object", "ProxyCall, the ApplicationCall built for a proxied client, throws on request.cookies and reports 127.0.0.1 as the remote host. createDeviceSession records call.request.origin.remoteHost and reads the cookie when no user is resolved first. The effect on proxied device sessions was read from code and not run.", S + "services/ReverseProxyService.kt:298", ["unverified"])
 note("The tunnel is started by its worker", "ReverseProxyService.startService is called from ReverseProxyWorker, cron 0 * * * *, and from nowhere else. The service is not in the start list of Services.kt.", S + "services/schedule/ReverseProxyWorker.kt:23")
@@ -414,7 +419,7 @@ note("Logging and metrics differ between kRPC and REST", "Every HTTP request, RE
 note("Order of caching and authorization", "wrap() applies withCaching around the adapter that already carries withAuthorization, and the cache key is built from interface, method and arguments. No method carries @Cached, so nothing is cached at present.", S + "utils/Caching.kt:60")
 note("IStorageService is REST only", "IStorageService is registered in RestRegistry and has no entry in RpcRegistry.", S + "routing/RestRegistry.kt:254")
 note("No Ktor rate limit plugin", "The server installs no RateLimit plugin. The RateLimitState in core/HttpClient.kt paces outbound requests.", S + "core/HttpClient.kt:101")
-note("The mirror page carries its own login", "GET /admin/mirror is defined outside the authenticate block and serves the HTML page. The API routes under it are inside authenticate.", S + "routing/Mirror.kt:88")
+note("The mirror page signs in through /admin", "GET /admin/mirror is defined outside the authenticate block and serves the HTML page. The API routes under it are inside authenticate.", S + "routing/Mirror.kt:88")
 
 def build(root):
     return {
