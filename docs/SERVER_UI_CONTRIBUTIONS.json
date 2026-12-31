@@ -9,6 +9,7 @@
         {
             "id": "settings",
             "contributions": [
+                "core.oidc.entry",
                 "core.hue.entry",
                 "core.listenshare.entry",
                 "credentials.entry"
@@ -18,6 +19,7 @@
             "id": "admin.dashboard",
             "contributions": [
                 "core.serversettings.admin.entry",
+                "core.oidc.admin.entry",
                 "core.listenshare.admin.entry"
             ]
         },
@@ -1654,6 +1656,258 @@
                     "image": null,
                     "tone": "DEFAULT",
                     "actions": []
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.oidc.admin",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Single sign-on (admin)",
+            "description": "See and remove the identities connected to accounts",
+            "titleKey": "oidc.admin.title",
+            "descriptionKey": "oidc.admin.description",
+            "icon": "LOGIN",
+            "order": 55,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": true,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.OidcAdminContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "column",
+                    "children": [
+                        {
+                            "type": "card",
+                            "children": [
+                                {
+                                    "type": "listItem",
+                                    "title": "mira",
+                                    "subtitle": "https://auth.example.com",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "LINK"
+                                    },
+                                    "trailing": null,
+                                    "action": null,
+                                    "image": null
+                                },
+                                {
+                                    "type": "text",
+                                    "text": "Last sign-in: Jan 1, 2026, 12:00 AM UTC",
+                                    "style": "CAPTION",
+                                    "tone": "MUTED",
+                                    "emphasis": "MEDIUM"
+                                }
+                            ],
+                            "title": "admin",
+                            "subtitle": null,
+                            "icon": {
+                                "type": "named",
+                                "name": "USER"
+                            },
+                            "image": null,
+                            "tone": "DEFAULT",
+                            "actions": [
+                                {
+                                    "type": "button",
+                                    "label": "Remove",
+                                    "action": {
+                                        "type": "invoke",
+                                        "contributionId": "core.oidc.admin",
+                                        "actionId": "remove",
+                                        "params": {
+                                            "identityId": {
+                                                "text": "00000000-0000-0000-0000-000000000006",
+                                                "number": null,
+                                                "flag": null,
+                                                "items": null
+                                            }
+                                        },
+                                        "formId": null,
+                                        "confirmText": "Remove this identity from the account admin? It can then no longer be used to sign in to the account."
+                                    },
+                                    "style": "DESTRUCTIVE",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "CLOSE"
+                                    },
+                                    "enabled": true
+                                }
+                            ]
+                        }
+                    ],
+                    "spacing": "MEDIUM",
+                    "align": "STRETCH",
+                    "weights": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.oidc.admin.entry",
+            "kind": "SLOT",
+            "slot": "admin.dashboard",
+            "source": "server",
+            "title": "Single sign-on (admin)",
+            "description": "See and remove the identities connected to accounts",
+            "titleKey": "oidc.admin.title",
+            "descriptionKey": "oidc.admin.description",
+            "icon": "LOGIN",
+            "order": 55,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": true,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.OidcAdminEntryContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "listItem",
+                    "title": "Single sign-on (admin)",
+                    "subtitle": "See and remove the identities connected to accounts",
+                    "icon": {
+                        "type": "named",
+                        "name": "LOGIN"
+                    },
+                    "trailing": null,
+                    "action": {
+                        "type": "openPage",
+                        "pageId": "core.oidc.admin",
+                        "params": {},
+                        "modal": false
+                    },
+                    "image": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.oidc.entry",
+            "kind": "SLOT",
+            "slot": "settings",
+            "source": "server",
+            "title": "Single sign-on",
+            "description": "Connect your account to your sign-in provider",
+            "titleKey": "oidc.title",
+            "descriptionKey": "oidc.description",
+            "icon": "LOGIN",
+            "order": 55,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": false,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.OidcEntryContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "listItem",
+                    "title": "Single sign-on",
+                    "subtitle": "Connect your account to your sign-in provider",
+                    "icon": {
+                        "type": "named",
+                        "name": "LOGIN"
+                    },
+                    "trailing": null,
+                    "action": {
+                        "type": "openPage",
+                        "pageId": "core.oidc.settings",
+                        "params": {},
+                        "modal": false
+                    },
+                    "image": null
+                },
+                "toolbar": [],
+                "error": null
+            }
+        },
+        {
+            "id": "core.oidc.settings",
+            "kind": "PAGE",
+            "slot": null,
+            "source": "server",
+            "title": "Single sign-on",
+            "description": "Connect your account to your sign-in provider",
+            "titleKey": "oidc.title",
+            "descriptionKey": "oidc.description",
+            "icon": "LOGIN",
+            "order": 55,
+            "cardSize": null,
+            "hooks": [],
+            "access": {
+                "requiresAdmin": false,
+                "capabilities": []
+            },
+            "className": "dev.dertyp.services.ui.OidcSettingsContribution",
+            "file": "server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt",
+            "render": {
+                "tree": {
+                    "type": "column",
+                    "children": [
+                        {
+                            "type": "card",
+                            "children": [
+                                {
+                                    "type": "text",
+                                    "text": "Connected since Jan 1, 2026, 12:00 AM UTC",
+                                    "style": "CAPTION",
+                                    "tone": "MUTED",
+                                    "emphasis": "MEDIUM"
+                                },
+                                {
+                                    "type": "text",
+                                    "text": "Last sign-in: Jan 1, 2026, 12:00 AM UTC",
+                                    "style": "CAPTION",
+                                    "tone": "MUTED",
+                                    "emphasis": "MEDIUM"
+                                }
+                            ],
+                            "title": "mira",
+                            "subtitle": "https://auth.example.com",
+                            "icon": {
+                                "type": "named",
+                                "name": "USER"
+                            },
+                            "image": null,
+                            "tone": "DEFAULT",
+                            "actions": [
+                                {
+                                    "type": "button",
+                                    "label": "Disconnect",
+                                    "action": {
+                                        "type": "invoke",
+                                        "contributionId": "core.oidc.settings",
+                                        "actionId": "disconnect",
+                                        "params": {},
+                                        "formId": null,
+                                        "confirmText": "Disconnect this identity? You then sign in with your password only."
+                                    },
+                                    "style": "DESTRUCTIVE",
+                                    "icon": {
+                                        "type": "named",
+                                        "name": "CLOSE"
+                                    },
+                                    "enabled": true
+                                }
+                            ]
+                        }
+                    ],
+                    "spacing": "MEDIUM",
+                    "align": "STRETCH",
+                    "weights": null
                 },
                 "toolbar": [],
                 "error": null

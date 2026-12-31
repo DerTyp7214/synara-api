@@ -1,5 +1,6 @@
 package dev.dertyp.proxy
 
+import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -120,6 +121,8 @@ fun Application.module() {
     if (proxyKey.isEmpty()) {
         logger.error("PROXY_KEY is empty: every server tunnel is refused until a key is configured")
     }
+
+    val trustedProxies = TrustedProxies.parse(environment.config.propertyOrNull("proxy.trustedProxies")?.getString())
 
     routing {
         get("/instances") {
@@ -248,7 +251,11 @@ fun Application.module() {
             tunnel.clients[clientId] = this
 
             val headers = call.request.headers.entries().associate { it.key to it.value.joinToString(",") }
-            tunnel.sendChannel.send(ProxyMessage.NewClient(clientId, uri, headers, call.request.local.remoteAddress))
+            val clientAddress = trustedProxies.clientAddress(
+                call.request.local.remoteAddress,
+                call.request.headers.getAll(HttpHeaders.XForwardedFor).orEmpty()
+            )
+            tunnel.sendChannel.send(ProxyMessage.NewClient(clientId, uri, headers, clientAddress))
 
             try {
                 for (frame in incoming) {
@@ -267,6 +274,6 @@ fun Application.module() {
             }
         }
 
-        httpTunnel(tunnels)
+        httpTunnel(tunnels, trustedProxies)
     }
 }

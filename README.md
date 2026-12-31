@@ -22,6 +22,7 @@ Synara is a powerful, modern music server and API designed for high-fidelity aud
 - **Modern Communication**: Built on `kotlinx.rpc` and Ktor, utilizing **CBOR** for high-performance, type-safe RPC communication (the wire format is negotiated per client, REST speaks JSON).
 - **More Ways In**: Subsonic-compatible API for existing clients, a read-only MCP server over the listening history ([docs/MCP.md](docs/MCP.md)), and Philips Hue light sync for playback.
 - **Plugins**: Importers, indexers, scheduled tasks and server-driven UI from plugin jars ([docs/PLUGINS.md](docs/PLUGINS.md)), with secrets kept locally or on a separate credential server ([docs/CREDENTIAL_SERVER.md](docs/CREDENTIAL_SERVER.md)).
+- **Single Sign-On**: Optional sign-in through an OpenID Connect provider, see [docs/SERVER_ADMINISTRATION.md](docs/SERVER_ADMINISTRATION.md#single-sign-on-openid-connect).
 - **Multi-Device Sync**: Playback state synchronization and session management across all your devices.
 - **Extensible Architecture**: Includes built-in support for reverse proxies, image caching, and scheduled maintenance tasks.
 - **Admin Tools**: Integrated backup/restore system and detailed server statistics.

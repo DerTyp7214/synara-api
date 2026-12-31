@@ -1,6 +1,6 @@
 # Server Administration
 
-This page covers the parts of running a Synara server that are not about a single API call: backups and restores, setting a new server up from a backup or from another server, the task monitor, the mDNS announcement on the local network, and the external services the server talks to on its own. Every environment variable mentioned here is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). The image cache has its own page, [IMAGE_CACHE.md](IMAGE_CACHE.md).
+This page covers the parts of running a Synara server that are not about a single API call: backups and restores, setting a new server up from a backup or from another server, running behind a reverse proxy, the single sign-on through an OpenID Connect provider, the task monitor, the mDNS announcement on the local network, and the external services the server talks to on its own. Every environment variable mentioned here is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). The image cache has its own page, [IMAGE_CACHE.md](IMAGE_CACHE.md).
 
 ## Backups
 
@@ -74,7 +74,7 @@ The receiving server connects to the source server over kRPC (`RemoteMirrorServi
 
 ### The mirror page
 
-`GET /admin/mirror` on the receiving server serves the mirror page (`routing/Mirror.kt`, script `static/mirror.js`). The page signs in with an admin account of the receiving server and then calls the admin-only routes under `/admin/mirror/` on the same server. The page loads Tailwind from `cdn.jsdelivr.net`, so the browser needs internet access.
+`GET /admin/mirror` on the receiving server serves the mirror page (`routing/Mirror.kt`, script `static/mirror.js`). The page uses the sign-in of the [web admin](#web-admin): without an admin session it opens `/admin?next=%2Fadmin%2Fmirror`, which returns to the mirror page after the sign-in. It then calls the admin-only routes under `/admin/mirror/` on the same server. The page loads Tailwind from `cdn.jsdelivr.net`, so the browser needs internet access.
 
 1. **Source server:** host, port, whether to use HTTPS/WSS, and an admin username and password of the source server.
 2. **Connect & Preview** reads the source's song, album, artist and image counts, its users, playlists and user playlists.
@@ -114,7 +114,7 @@ Only the scheme, host and port of `SETUP_FROM_MIRROR_URL` are used. Without a sc
 
 `GET /admin` serves the web admin, a page for administrators to run the server from a browser. It shows the same server pages as the apps: the server settings, credentials, shared listens, Philips Hue, the importer and whatever plugins add. The server describes these pages (see [Server-Driven UI](SERVER_DRIVEN_UI.md)), so a new one appears here without a change to the web admin.
 
-- **Sign-in.** The page posts to `/authenticate`, keeps the tokens in the `synara-auth` and `synara-refresh` cookies and renews them through `/refresh-token`. Only admin accounts get past the login. Other accounts see an error and are signed out again.
+- **Sign-in.** The page asks `/auth/loginOptions` and shows the password form, the button of the [single sign-on](#single-sign-on-openid-connect), or both. With `PASSWORD_LOGIN` set to `admins` or `off` the button comes first, and with `off` there is no form. The password form posts to `/authenticate`. The page keeps the tokens in the `synara-auth` and `synara-refresh` cookies and renews them through `/refresh-token`. Only admin accounts get past the login. Other accounts see an error and are signed out again.
 - **Navigation.** The sidebar lists the task monitor and the entries of the `admin.dashboard`, `settings` and `library` slots. A group without entries is hidden. An open page is part of the address (`/admin#/page/<id>?<params>`), so reload, back and bookmarks work.
 - **Live pages.** A page follows changes on the server while it is open, for example the import queue and the import log. What you typed into a form stays when the page updates. The connections are closed while the browser tab is in the background.
 - **Personal settings.** Entries of the `settings` slot belong to the account you signed in with, as in the apps.
@@ -128,6 +128,7 @@ The page is a hand-written route (`routing/AdminPages.kt`). Its files are in `st
 |---|---|
 | `shell.js`, `admin.css` | Header, navigation, addresses, dialogs, messages and the shared styles |
 | `session.js` | Sign-in, tokens and requests |
+| `signin.js` | Helpers of the sign-in: PKCE, the answer of the single sign-on and the page to return to |
 | `sse.js` | Event streams with reconnect |
 | `ui-host.js` | Server pages and slots, live updates and actions |
 | `ui-renderer.js`, `ui.css` | The components and forms |
@@ -157,6 +158,168 @@ Like the mirror page, `/admin`, `/admin/tasks` and `/admin/upload` are refused b
 - **Editing.** Album fields apply to all tracks of the album. Track cells are edited in place (Enter and the arrow keys move between cells, Escape restores the value). Rows are selected with click, Shift-click, Ctrl-click or the select-all box; the bar at the bottom sets a field on all selected tracks, fills down, numbers them, applies title case, moves "feat." artists from the title into the artists, moves tracks into another or a new album, or removes them. Albums can be merged or removed, and a cover is replaced by dropping an image on it. Undo (button or Ctrl+Z) reverts the last change.
 - **Checks.** A missing title or artist, a malformed number or date and an unreadable file are errors and block the upload. Missing album names, duplicate track numbers, files already in the library and uncertain matches are warnings; the upload asks once before it goes ahead.
 - **Upload.** Two files at a time, each as `multipart/form-data` to `POST /customAudio/upload` with the parts `metadata` (the edited details as CustomMetadata JSON), `cover` (only when the cover was replaced or comes from the folder or archive) and `file` (the File or Blob itself, not read into memory). After the bytes are sent the file shows "Processing on the server" until the server has converted, tagged and indexed it. The answer is the id of the stored file, so the page then looks for the song whose path contains that id (`/song/byMusicBrainzId/{musicBrainzId}`, `/song/byOriginalTracks`, `/song/search`) and links the song and its album; if it is not found, it links the album search. Uploads can be cancelled while they are waiting or sending, failed ones retried. The page warns before it is closed while files are still waiting.
+
+## Behind a reverse proxy
+
+A reverse proxy such as nginx, Caddy or Traefik in front of Synara connects to the server itself, so the server sees the address of the reverse proxy and not that of the user. All users then share one address in the session list, for the throttling of failed logins and for the limits of the single sign-on, and one user can lock out everybody. Tell the server which peers are reverse proxies:
+
+```bash
+TRUSTED_PROXIES=127.0.0.1,172.18.0.0/16
+```
+
+- The value is a comma separated list of IPv4 and IPv6 addresses or CIDR ranges. Host names are not possible. An entry that cannot be read is logged and ignored.
+- For a connection from one of these addresses the server takes the client from the header `X-Forwarded-For`: the last entry that is not in the list itself. The reverse proxy has to append the address of its peer to that header, in nginx with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- From every other address the header is ignored, because anybody can send it. So list only the reverse proxies and never the network of your users, who could then claim any address.
+- In a container the reverse proxy often has an address of the container network. While the list is empty, the server logs one warning with the address it saw when a request from a local address carries `X-Forwarded-For`.
+
+The standalone [Synara proxy](ARCHITECTURE.md#reverse-proxy) reads the same variable for a reverse proxy in front of it. The two settings are separate: set it on the Synara proxy for connections that arrive there, and on the server for connections that reach the server directly. The server gets the client address from the Synara proxy without any setting and never uses `X-Forwarded-For` for it.
+
+## Single sign-on (OpenID Connect)
+
+Users can sign in through an OpenID Connect provider next to their password. The provider only checks who the user is. Synara keeps its own accounts and sessions. Without this configuration nothing changes. How clients use it is described in [AUTHENTICATION.md](AUTHENTICATION.md#single-sign-on), and every variable is listed in [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md).
+
+### Setting it up
+
+1. **Decide the public address.** `OIDC_PUBLIC_URL` is the address the browser of a user reaches this server at, for example `https://music.example.com`.
+2. **Register a client at the provider** for the authorization code flow, with the redirect URI `<OIDC_PUBLIC_URL>/oidc/callback`.
+3. **Set the variables.** The first three turn the sign-in on.
+
+   ```bash
+   OIDC_ISSUER=https://id.example.com
+   OIDC_CLIENT_ID=synara
+   OIDC_PUBLIC_URL=https://music.example.com
+   OIDC_CLIENT_SECRET=…
+   OIDC_LABEL=Example ID
+   ```
+
+   If a reverse proxy terminates HTTPS in front of the server, also set [`TRUSTED_PROXIES`](#behind-a-reverse-proxy). Otherwise all users share one address, and with it the limit of 300 started sign-ins in 10 minutes.
+
+4. **Restart the server.** A configuration that is incomplete or invalid leaves the single sign-on off. The server still starts and logs each problem as `OpenID Connect sign-in is off: …`.
+5. **Connect your admin account.** Sign in to the [web admin](#web-admin) with your password, open **Single sign-on** under the settings entries, choose **Connect**, open the link, sign in at the provider and confirm on the page that follows. An app with server-driven UI offers the same entry in its settings.
+6. **Test it.** Log out and use the button `Sign in with <label>`. In an app the browser also asks **Sign in to Synara?** before it returns to the app. Users should only agree when they started the sign-in themselves.
+7. **Only now, if you want, restrict the password login** with [`PASSWORD_LOGIN`](#turning-off-the-password-login).
+
+The issuer and every address must use `https`. `http` is accepted only for a loopback address (`localhost`, `127.x.x.x` or `[::1]`), so a provider reached over `http` under a container name is refused.
+
+### What the provider has to offer
+
+- A discovery document at `<OIDC_ISSUER>/.well-known/openid-configuration` whose `issuer` is exactly `OIDC_ISSUER`, including a trailing slash if the provider states one. The server does not follow redirects, and its Java runtime has to trust the certificate.
+- The authorization code flow with PKCE (`S256`). With `OIDC_CLIENT_SECRET` the server authenticates at the token endpoint with `client_secret_basic`, or with `client_secret_post` when the provider only offers that. Without a secret, register a public client.
+- ID tokens signed with `RS256`, `RS384`, `RS512`, `ES256`, `ES384` or `ES512`. `HS*` and unsigned tokens are refused.
+- The scopes in `OIDC_SCOPES` (default `openid profile email`). Creating accounts needs the claim `preferred_username`, and `name` becomes the display name. For [group mapping](#mapping-provider-groups) the provider has to send the groups claim, in the ID token or from the userinfo endpoint. Some providers only do so when a further scope is requested, which you add to `OIDC_SCOPES`.
+
+The server contacts the provider at the first sign-in, not at startup, so a provider that is down never stops the server from starting.
+
+### Several web addresses
+
+The web admin can only finish a sign-in at `/admin` below `OIDC_PUBLIC_URL` or below one of the addresses in `OIDC_WEB_URLS`. List every further address you open it at:
+
+```bash
+OIDC_WEB_URLS=https://music.lan.example.com,https://music.example.org
+```
+
+The redirect URI at the provider stays the one below `OIDC_PUBLIC_URL`, so the browser must be able to reach that address too. A web admin opened at a plain `http` address of your network cannot use the single sign-on.
+
+### Behind the Synara proxy
+
+A server that is reached through the standalone [Synara proxy](ARCHITECTURE.md#reverse-proxy) uses its instance address:
+
+```bash
+PROXY_ID=home
+OIDC_PUBLIC_URL=https://proxy.example.com/home
+```
+
+- Set `PROXY_ID`. Without it the server gets a new random id at every start, and the address registered at the provider stops working.
+- The proxy needs to be served over HTTPS, see [Proxy configuration](ARCHITECTURE.md#proxy-configuration).
+- The callback passes through the proxy, so apps can sign in and connect accounts that way.
+- The proxy does not serve the web admin, so `/admin` below the instance address is refused as a return address, also when it is listed in `OIDC_WEB_URLS`. To use the single sign-on in the web admin, add the server's own address to `OIDC_WEB_URLS`.
+- If a reverse proxy serves HTTPS in front of the Synara proxy, set `TRUSTED_PROXIES` on the Synara proxy, see [Behind a reverse proxy](#behind-a-reverse-proxy).
+
+**Instances on one Synara proxy have to trust each other.** They share one web origin, because they differ only in the path, and one `PROXY_KEY`. A browser does not separate them, so a page served by one instance can reach what a browser stores for the others, and whoever has the key can register an instance under any free id. Put servers whose operators do not trust each other behind separate Synara proxies with their own host names and keys.
+
+### Connecting and disconnecting accounts
+
+An identity is recognised by the issuer and its subject, never by user name or email address. An account holds one identity, and an identity belongs to one account.
+
+- **Users** connect and disconnect under **Single sign-on** in their settings. Disconnecting is refused when the user could not sign in afterwards, because the account has no password or `PASSWORD_LOGIN` does not allow them to use it.
+- **Admins** see all connected identities under **Single sign-on (admin)** on the admin dashboard and can remove any of them. The confirmation says when the user can then no longer sign in.
+
+An API key cannot do any of this, whatever its permissions are, because a connected identity would outlive the key. Removing a connection does not end sessions that exist. Backups contain the connections. [Mirroring](#mirroring-from-another-server) does not copy them.
+
+### Creating accounts at the first sign-in
+
+By default only connected identities can sign in, and everybody else gets the error `not_linked`. With `OIDC_CREATE_ACCOUNTS=true` the server creates an account for an unknown identity. The user name is the `preferred_username` of the provider and the display name its `name`. The account is no admin and has no capabilities, apart from [mapped groups](#mapping-provider-groups).
+
+Everybody the provider lets sign in to this client gets an account, so limit that at the provider.
+
+The user name is stored in its normalized Unicode form (NFKC), so for example full-width letters become normal ones. A name with control characters, invisible characters or unusual spaces is refused with `username_missing`, because it could pass for the name of somebody else.
+
+When the user name already exists, in any spelling of upper and lower case, the sign-in is refused with `username_taken`. The owner of that account signs in with the password and connects the identity.
+
+A created account has no password, and there is no function to set one. It can only sign in through the provider. If its connection is removed, it cannot sign in anymore.
+
+### Mapping provider groups
+
+```bash
+OIDC_ADMIN_GROUPS=synara-admins
+OIDC_CAPABILITY_GROUPS='EDIT=music-editors,staff;DELETE=staff;IMPORT=music-editors'
+OIDC_GROUPS_CLAIM=groups
+```
+
+Admins are the members of any group in `OIDC_ADMIN_GROUPS` (separated by commas). `OIDC_CAPABILITY_GROUPS` lists `CAPABILITY=group,group` entries separated by semicolons. The capabilities are `IMPORT`, `EDIT`, `DELETE` and `PODCAST_EDIT`, and [PERMISSIONS.md](PERMISSIONS.md) lists what they open. Group names are compared exactly, including upper and lower case. A group name that contains a comma cannot be configured, and neither can one with a semicolon in `OIDC_CAPABILITY_GROUPS`.
+
+- The mapping is applied at every sign-in through the provider, in both directions: the right is granted to members and revoked from everyone else. It is not applied when a session is refreshed, at a password login or when an identity is connected.
+- Only mapped rights are touched. Without `OIDC_ADMIN_GROUPS`, admin rights stay managed in Synara, and so does every capability without an entry.
+- A provider that sends no groups claim counts as "in no group", so mapped rights are revoked. The server logs a warning.
+- The last remaining admin is never demoted.
+
+### Turning off the password login
+
+`PASSWORD_LOGIN` is `everyone` (default), `admins` or `off`. With `admins` only admins may use their password, with `off` nobody. It applies only while the OpenID Connect configuration is complete. Otherwise the server ignores it, logs an error and accepts passwords from everyone.
+
+Before you change it, make sure that every user who needs to sign in has a connected identity, or that the server creates accounts. Note what stops working:
+
+- Apps that do not offer the single sign-on cannot sign in anymore.
+- Another server cannot [mirror](#mirroring-from-another-server) from this one with an account that may not use its password, because mirroring signs in by password. With `off` it cannot mirror at all, including `SETUP_FROM_MIRROR_URL`.
+
+Sessions that exist stay valid. API keys, device sessions and the Subsonic API are not affected.
+
+### Getting back in
+
+If nobody can sign in, for example because the provider is down, set `PASSWORD_LOGIN=everyone` and restart. Accounts with a password work again.
+
+If no admin with a known password is left, also set `CLIENT_ID` to a user name that does not exist yet and `CLIENT_SECRET` to its password. The server creates that admin at startup. Changing only `CLIENT_SECRET` does not reset the password of an existing account.
+
+### Access revoked at the provider
+
+Synara asks the provider only during a sign-in. Disabling a user or removing them from a group at the provider does not end existing Synara sessions and does not change rights until that user signs in through the provider again. A user ends their own sessions in the session list, see [Sessions and logging out](AUTHENTICATION.md#sessions-and-logging-out). API keys of the account keep working as well.
+
+### Changing the issuer
+
+Connections are stored under the issuer. After `OIDC_ISSUER` changes, the old ones no longer match, and every user has to connect again with the password. Accounts that were created at a sign-in have no password and cannot do that. With `OIDC_CREATE_ACCOUNTS=true` their next sign-in is refused with `username_taken`. Set `PASSWORD_LOGIN=everyone` before such a change.
+
+### Troubleshooting
+
+The user sees only a short error. The reason is in the server log.
+
+| Log message | What to check |
+|---|---|
+| `OpenID Connect sign-in is off: …` | The variable named in the message. |
+| `The discovery document names the issuer "…" and not "…" from OIDC_ISSUER` | Set `OIDC_ISSUER` to the first value exactly. |
+| `The … of the OpenID Connect provider cannot be reached: …` | Whether the server can reach the provider from where it runs, and whether it trusts its certificate. |
+| `The … of the OpenID Connect provider answered <status> (…)` | The value in brackets is the error of the provider. At the token endpoint, check client id, secret and redirect URI. |
+| `The provider supports neither client_secret_basic nor client_secret_post at its token endpoint` | The client authentication method at the provider. |
+| `The ID token of the OpenID Connect provider was refused: …` | The reason follows. For an exception about expiry or time, check the clocks of both hosts (60 seconds of difference are allowed). Also check the signing algorithm and the client id. |
+| `The callback names another issuer than OIDC_ISSUER` | `OIDC_ISSUER`. |
+| `The OpenID Connect provider ended the sign-in with the error "…"` | The error is from the provider, for example a scope it does not allow for this client. |
+| `The provider sent no "…" claim for "…", the mapped rights are treated as if the user was in no group` | `OIDC_GROUPS_CLAIM`, `OIDC_SCOPES` and the claims the provider sends for this client. |
+| `"…" is in no admin group, but stays admin as the last remaining one` | `OIDC_ADMIN_GROUPS` and the groups of that user. |
+
+A browser that shows `This sign-in is no longer valid` came back after more than 10 minutes, used the same return twice, or the server was restarted in between. A sign-in refused because of the redirect address means that the web admin was opened at an address missing from `OIDC_PUBLIC_URL` and `OIDC_WEB_URLS`, or at the instance address on the Synara proxy.
+
+`This confirmation is no longer valid` means that the page that asks for confirmation was open for more than 5 minutes or was used before.
+
+`Too many sign-in attempts` for users who hardly ever sign in means that all of them share one address, see [Behind a reverse proxy](#behind-a-reverse-proxy).
 
 ## Discovery on the local network (mDNS)
 

@@ -8,7 +8,8 @@ import dev.dertyp.core.sniffMediaType
 import dev.dertyp.core.wire.WireJson
 import dev.dertyp.services.ApiKeyPrincipal
 import dev.dertyp.services.ApiPermissionCatalogue
-import dev.dertyp.services.LoginThrottledException
+import dev.dertyp.services.ThrottledException
+import dev.dertyp.services.oidc.OidcProviderException
 import dev.dertyp.utils.ResponseShaper
 import dev.dertyp.utils.unwrapProxyTarget
 import dev.dertyp.utils.withApiKeyGrants
@@ -203,10 +204,15 @@ class RestCall<S : Any>(
         if (cause is CancellationException) throw cause
         if (cause !is Exception) throw cause
         if (call.response.isCommitted) throw cause
-        val throttled = generateSequence<Throwable>(cause) { it.cause }.filterIsInstance<LoginThrottledException>().firstOrNull()
+        val causes = generateSequence<Throwable>(cause) { it.cause }
+        val throttled = causes.filterIsInstance<ThrottledException>().firstOrNull()
         if (throttled != null) {
             call.response.header(HttpHeaders.RetryAfter, throttled.retryAfterSeconds.toString())
             call.respond(HttpStatusCode.TooManyRequests, throttled.message ?: "Too many failed login attempts")
+            return null
+        }
+        if (causes.any { it is OidcProviderException }) {
+            call.respond(HttpStatusCode.BadGateway, cause.message.orEmpty())
             return null
         }
         when (cause) {

@@ -116,6 +116,7 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [ListenedSong](#devdertypdatalistenedsong)
 - [ListeningStats](#devdertypdatalisteningstats)
 - [ListeningStreaks](#devdertypdatalisteningstreaks)
+- [LoginOptions](#devdertypdataloginoptions)
 - [MediaCollection](#devdertypdatamediacollection)
 - [MergeArtists](#devdertypdatamergeartists)
 - [MirrorProgress](#devdertypdatamirrorprogress)
@@ -123,8 +124,13 @@ Services: [RPC_SERVICES.md](RPC_SERVICES.md) · REST routes: [REST_API.md](REST_
 - [MoodSummary](#devdertypdatamoodsummary)
 - [MosaicGenerationResponse](#devdertypdatamosaicgenerationresponse)
 - [NowPlaying](#devdertypdatanowplaying)
+- [OidcLoginCompletion](#devdertypdataoidclogincompletion)
+- [OidcLoginRequest](#devdertypdataoidcloginrequest)
+- [OidcLoginStart](#devdertypdataoidcloginstart)
+- [OidcOption](#devdertypdataoidcoption)
 - [OnlineDevice](#devdertypdataonlinedevice)
 - [PaginatedResponse](#devdertypdatapaginatedresponse)
+- [PasswordLogin](#devdertypdatapasswordlogin)
 - [PlaybackCommand](#devdertypdataplaybackcommand)
 - [Next](#devdertypdataplaybackcommandnext)
 - [Pause](#devdertypdataplaybackcommandpause)
@@ -1601,6 +1607,14 @@ Daily listening streaks in the requested timezone. The current and longest strea
 | `longestStreakDays` | `Int` | Longest run of consecutive days with at least one listen over the full history. |
 | `longestStreakInRangeDays` | `Int` | Longest run of consecutive days with at least one listen that includes a day inside the requested range. Runs that start before or end after the range count with their full length. |
 
+### LoginOptions <a name="devdertypdataloginoptions"></a>
+The ways to sign in that a server offers.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `passwordLogin` | [PasswordLogin](#devdertypdatapasswordlogin) | Who may sign in with username and password. |
+| `oidc` | [OidcOption](#devdertypdataoidcoption)? | The sign-in through an OpenID Connect provider. Null when the server does not offer it. |
+
 ### MediaCollection <a name="devdertypdatamediacollection"></a>
 A user-owned, downloadable grouping of songs, albums, artists and playlists.
 
@@ -1682,6 +1696,38 @@ The song a user is currently playing.
 | `song` | [UserSong](#devdertypdatausersong) | The song being played, with full metadata. |
 | `startedAt` | `Long` | When playback started (epoch milliseconds). |
 
+### OidcLoginCompletion <a name="devdertypdataoidclogincompletion"></a>
+Request payload for completing a sign-in through the OpenID Connect provider.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `code` | `String` | The code from the redirect address. |
+| `codeVerifier` | `String` | The PKCE code verifier that belongs to the code challenge of the started sign-in. |
+
+### OidcLoginRequest <a name="devdertypdataoidcloginrequest"></a>
+Request payload for starting a sign-in through the OpenID Connect provider.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `redirectUri` | `String` | The address the browser returns to, without query and fragment and with at most 512 characters. Allowed are the web admin address of the server, `synara://auth/oidc`, and `http://127.0.0.1` or `http://[::1]` with any port and a path. |
+| `codeChallenge` | `String` | The PKCE code challenge of the client: the SHA-256 hash of its code verifier as base64url without padding. |
+| `state` | `String` | A random value of the client with 1 to 512 characters. It comes back unchanged in the redirect address, and the client must refuse an answer with another value. |
+
+### OidcLoginStart <a name="devdertypdataoidcloginstart"></a>
+A started sign-in through the OpenID Connect provider.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `authorizationUrl` | `String` | The address to open in the browser of the user. |
+| `expiresAt` | `PlatformDate` | Timestamp of when the started sign-in expires. |
+
+### OidcOption <a name="devdertypdataoidcoption"></a>
+The sign-in through an OpenID Connect provider.
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `label` | `String` | The name of the sign-in to show on its button. |
+
 ### OnlineDevice <a name="devdertypdataonlinedevice"></a>
 A device of the calling user that is connected to the request channel right now. Presence is not stored, so an entry exists exactly while that device keeps its connection open.
 
@@ -1705,6 +1751,15 @@ A generic wrapper for paginated data collections.
 | `total` | `Int` | The total number of items across all pages. |
 | `pageSize` | `Int` | The number of items per page. |
 | `hasNextPage` | `Boolean` | Whether there are more pages available. |
+
+### PasswordLogin <a name="devdertypdatapasswordlogin"></a>
+Who may sign in with username and password.
+
+| Value | Description |
+| :--- | :--- |
+| `EVERYONE` | Every user. |
+| `ADMINS` | Only admins. Other users are refused after entering their correct password. |
+| `OFF` | Nobody. |
 
 ### PlaybackCommand <a name="devdertypdataplaybackcommand"></a>
 A transport command sent to a remote-controllable device of the same user.

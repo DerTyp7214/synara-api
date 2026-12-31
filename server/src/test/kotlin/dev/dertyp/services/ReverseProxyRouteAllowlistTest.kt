@@ -1,12 +1,15 @@
 package dev.dertyp.services
 
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.routing.OidcRoutes
 import dev.dertyp.routing.QuizPublicRoutes
+import dev.dertyp.routing.oidcRoutes
 import dev.dertyp.routing.quizPublicRoutes
 import dev.dertyp.routing.rest.GeneratedRestRoutes
 import dev.dertyp.routing.rest.RestGoldenSupport
 import dev.dertyp.routing.rest.RestResponseKind
 import dev.dertyp.routing.rest.RestRouteInfo
+import dev.dertyp.services.oidc.OidcLoginService
 import dev.dertyp.services.quiz.QuizService
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.ktor.client.request.request
@@ -197,6 +200,36 @@ class ReverseProxyRouteAllowlistTest {
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/quiz/$quizId/other"))
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/Quiz/$quizId/bundle"))
         assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Options, "/quiz/$quizId/other"))
+    }
+
+    @Test
+    fun `the OpenID Connect routes are allowed under their methods only`() {
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/oidc/callback"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/oidc/confirm"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/auth/loginOptions"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/auth/startOidcLogin"))
+        assertTrue(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/auth/finishOidcLogin"))
+
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Post, "/oidc/callback"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Head, "/oidc/callback"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/oidc/confirm"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/oidc"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/oidc/callback/extra"))
+        assertFalse(ReverseProxyRouteAllowlist.isAllowed(HttpMethod.Get, "/oidc/other"))
+    }
+
+    @Test
+    fun `the OpenID Connect allowlist agrees with the routing of the server`() = testApplication {
+        environment { config = MapApplicationConfig() }
+        application {
+            install(OpenApi)
+            routing { oidcRoutes(mockk<OidcLoginService>()) }
+            assertEquals(
+                OidcRoutes.HTTP_ROUTES.map { (method, path) -> method.value to path }.toSet(),
+                RestGoldenSupport.collectLeaves(plugin(RoutingRoot)),
+            )
+        }
+        startApplication()
     }
 
     @Test

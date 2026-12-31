@@ -228,6 +228,20 @@ class ProxyHttpTunnelTest {
     }
 
     @Test
+    fun `the server cannot widen the scope of a service worker`() = tunnelTest { client ->
+        val response = async { client.get("/s1/api/songs") }
+        val request = next<ProxyMessage.HttpRequest>()
+        val headers = Headers.build {
+            append("service-worker-allowed", "/")
+            append("X-Custom", "value")
+        }
+        send(ProxyMessage.HttpResponse(request.clientId, 204, headers, true).toFrame())
+        val result = withTimeout(20.seconds) { response.await() }
+        assertNull(result.headers["Service-Worker-Allowed"])
+        assertEquals("value", result.headers["X-Custom"])
+    }
+
+    @Test
     fun `request for the bare id forwards the root path`() = tunnelTest { client ->
         for ((path, expected) in listOf("/s1" to "/", "/s1?x=1" to "/?x=1", "/s1/" to "/")) {
             val response = async { client.get(path) }
@@ -792,10 +806,13 @@ class ProxyHttpTunnelTest {
         healthy.cancel()
     }
 
-    private fun nettyTest(block: suspend DefaultClientWebSocketSession.(port: Int) -> Unit) = runBlocking {
+    private fun nettyTest(
+        vararg settings: Pair<String, String>,
+        block: suspend DefaultClientWebSocketSession.(port: Int) -> Unit,
+    ) = runBlocking {
         val server = embeddedServer(
             Netty,
-            serverConfig(applicationEnvironment { config = MapApplicationConfig("proxy.key" to TEST_PROXY_KEY) }) {
+            serverConfig(applicationEnvironment { config = MapApplicationConfig("proxy.key" to TEST_PROXY_KEY, *settings) }) {
                 module { module() }
             },
         ) {
@@ -839,6 +856,32 @@ class ProxyHttpTunnelTest {
 
     private fun String.headerLines(name: String): List<String> =
         lines().filter { it.startsWith("$name:", ignoreCase = true) }.map { it.substringAfter(':').trim() }
+
+    private suspend fun DefaultClientWebSocketSession.reportedAddresses(port: Int): Pair<String?, String?> {
+        val forwarded = "Host: proxy.example\r\nX-Forwarded-For: 192.0.2.66\r\nX-Forwarded-For: 203.0.113.9, 10.0.0.7\r\n"
+        val request = open(port, "GET /s1/api/songs HTTP/1.1\r\nConnection: close\r\n$forwarded\r\n").use {
+            val request = next<ProxyMessage.HttpRequest>()
+            send(ProxyMessage.HttpResponse(request.clientId, 204, Headers.Empty, true).toFrame())
+            it.readHead()
+            request
+        }
+        val upgrade = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        val opened = open(port, "GET /s1/rpc/auth HTTP/1.1\r\n$upgrade$forwarded\r\n").use { next<ProxyMessage.NewClient>() }
+        assertEquals(ProxyMessage.ClientDisconnected(opened.clientId), next<ProxyMessage.ClientDisconnected>())
+        return request.clientAddress to opened.clientAddress
+    }
+
+    @Test
+    fun `a trusted proxy in front names the client of requests and connections`() =
+        nettyTest("proxy.trustedProxies" to "127.0.0.1, 10.0.0.0/8") { port ->
+            assertEquals("203.0.113.9" to "203.0.113.9", reportedAddresses(port))
+        }
+
+    @Test
+    fun `without trusted proxies the peer is the client`() = nettyTest { port ->
+        assertEquals("127.0.0.1" to "127.0.0.1", reportedAddresses(port))
+    }
 
     @Test
     fun `netty writes the tunnelled response to the wire`() = nettyTest { port ->

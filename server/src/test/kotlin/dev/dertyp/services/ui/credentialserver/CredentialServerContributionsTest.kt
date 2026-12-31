@@ -32,6 +32,7 @@ import dev.dertyp.services.ui.ServerUiRenderScope
 import dev.dertyp.services.ui.TranslationService
 import dev.dertyp.services.ui.UiService
 import dev.dertyp.services.ui.UiRegistry
+import dev.dertyp.services.ui.formatTime
 import dev.dertyp.ui.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -1639,7 +1640,7 @@ class CredentialServerContributionsTest {
                 translations.resolve(
                     CREDENTIAL_SERVER_UI_SOURCE,
                     "de",
-                    "credentialserver.time"
+                    "ui.time"
                 )
             ).replace("{time}", formatter.withZone(ZoneOffset.UTC).format(JavaInstant.ofEpochMilli(millis))),
             formatTime(scope(locale = "de"), millis),

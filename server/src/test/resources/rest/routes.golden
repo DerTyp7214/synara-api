@@ -53,9 +53,12 @@ PUT /artist/musicBrainzId/{id} IArtistService.setMusicBrainzId [p:id q:musicBrai
 GET /audioAnalysis/audioData/{songId} IAudioAnalysisService.getAudioData [p:songId] JSON
 GET /audioAnalysis/audioTimeline/{songId} IAudioAnalysisService.getAudioTimeline [p:songId] JSON
 POST /audioAnalysis/analyzeSong/{songId} IAudioAnalysisService.analyzeSong [p:songId] UNIT
+GET /auth/loginOptions IAuthService.getLoginOptions [] JSON
 POST /auth/authenticate IAuthService.authenticate [q:username q:password] JSON
 POST /auth/deviceSession IAuthService.createDeviceSession [q:userAgent] JSON
+POST /auth/finishOidcLogin IAuthService.finishOidcLogin [b:completion] JSON
 POST /auth/refreshToken IAuthService.refreshToken [q:refreshToken] JSON
+POST /auth/startOidcLogin IAuthService.startOidcLogin [b:request] JSON
 DELETE /backup/backup IBackupService.deleteBackup [q:fileName] UNIT
 GET /backup/backups IBackupService.listBackups [] JSON
 POST /backup/backup IBackupService.createBackup [] JSON

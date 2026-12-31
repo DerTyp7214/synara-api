@@ -15,6 +15,7 @@ import dev.dertyp.services.ApiPermissionCatalogue
 import dev.dertyp.services.CustomAudioService
 import dev.dertyp.services.HandshakeService
 import dev.dertyp.services.JwtService
+import dev.dertyp.services.oidc.OidcLoginService
 import dev.dertyp.services.quiz.QuizService
 import dev.dertyp.services.sync.syncCallbackRoute
 import dev.hayden.KHealth
@@ -107,7 +108,9 @@ fun Application.configureRouting() {
     }
     install(Compression)
     install(CookieOriginCheck) {
-        trustedHosts = setOfNotNull(get<ServerConfig>().proxy.hostname)
+        val config = get<ServerConfig>()
+        trustedHosts = setOfNotNull(config.proxy.hostname, config.oidc?.publicHost)
+        pathsWithoutCookieAuth = setOf(OidcRoutes.PATH_CONFIRM)
     }
     install(StatusPages) {
         exception<Throwable> { call, cause ->
@@ -173,6 +176,9 @@ fun Application.configureRouting() {
         jwtService.authenticate(this)
 
         quizPublicRoutes(get<QuizService>())
+
+        val oidcLoginService = get<OidcLoginService>()
+        if (oidcLoginService.isEnabled) oidcRoutes(oidcLoginService)
 
         radioRouting()
 

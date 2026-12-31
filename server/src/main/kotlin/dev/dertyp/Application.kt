@@ -29,6 +29,7 @@ import dev.dertyp.services.intake.IntakeService
 import dev.dertyp.services.intake.intakeModule
 import dev.dertyp.services.metadata.LinkResolverService
 import dev.dertyp.services.metadata.metadataModule
+import dev.dertyp.services.oidc.oidcModule
 import dev.dertyp.services.podcast.podcastModule
 import dev.dertyp.services.release.releaseModule
 import dev.dertyp.services.schedule.ScheduleService
@@ -268,6 +269,7 @@ fun mainModule(application: Application, environment: ApplicationEnvironment): M
         configModule,
         systemModule,
         authModule,
+        oidcModule,
         libraryModule,
         listeningModule,
         audioModule,

@@ -265,6 +265,8 @@ server/src/main/kotlin/dev/dertyp/services/lyrics/LyricsCandidateService.kt | to
 server/src/main/kotlin/dev/dertyp/services/lyrics/LyricsCandidateService.kt | writeRow | LyricsCandidateTable | insert | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/lyrics/LyricsCandidateService.kt | writeRow | LyricsCandidateTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/metadata/AppleMusicArtistResolver.kt | persist | ArtistProviderTable | upsert | 1 | BOOKKEEPING: artist_provider is read only by the resolver, no client model exposes it
+server/src/main/kotlin/dev/dertyp/services/oidc/UserIdentityService.kt | applyAdmin | UserTable | update | 1 | BOOKKEEPING: UserTable.isAdmin, no entity type covers users and playlists and collections expose only the creator id
+server/src/main/kotlin/dev/dertyp/services/oidc/UserIdentityService.kt | createAccount | UserTable | insertAndGetId | 1 | BOOKKEEPING: new account (username, displayName, passwordHash, isAdmin), no entity type covers users and a new user owns nothing yet
 server/src/main/kotlin/dev/dertyp/services/schedule/LrcLibWorker.kt | execute | SongTable | update | 1 | RECORDED
 server/src/main/kotlin/dev/dertyp/services/schedule/LrcLibWorker.kt | execute | SongTable | update | 2 | BOOKKEEPING: lastLyricsFetchAttempt only
 server/src/main/kotlin/dev/dertyp/services/schedule/LyricsSyncWorker.kt | execute | SyncedLyricsTable | upsert | 1 | BOOKKEEPING: not_found marker with content null for songs without a synced lyrics row, getSyncedLyrics returns null before and after

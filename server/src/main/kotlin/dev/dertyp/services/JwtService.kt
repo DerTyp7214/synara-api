@@ -130,6 +130,10 @@ class JwtService(
                         example(ValueExampleDescriptor("message", AuthService.INVALID_CREDENTIALS))
                     }
                 }
+                HttpStatusCode.Forbidden to {
+                    description = "The server does not accept passwords from this user."
+                    body<String>()
+                }
                 HttpStatusCode.TooManyRequests to {
                     description = "Too many failed login attempts. The Retry-After header holds the seconds to wait."
                     body<String>()
@@ -148,6 +152,8 @@ class JwtService(
             } catch (e: LoginThrottledException) {
                 call.response.header(HttpHeaders.RetryAfter, e.retryAfterSeconds)
                 return@post call.respond(HttpStatusCode.TooManyRequests, e.message.orEmpty())
+            } catch (e: PasswordLoginDisabledException) {
+                return@post call.respond(HttpStatusCode.Forbidden, e.message.orEmpty())
             } catch (e: IllegalArgumentException) {
                 return@post call.respond(HttpStatusCode.Unauthorized, e.message ?: AuthService.INVALID_CREDENTIALS)
             } catch (e: IllegalStateException) {

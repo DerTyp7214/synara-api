@@ -264,6 +264,7 @@ Times on server pages are then shown in that zone. Without it they are shown in 
 | What happened | How it reaches you |
 |---|---|
 | Wrong username or password | `IllegalArgumentException("Invalid username or password")` from `authenticate`. |
+| Password login turned off for this user | `IllegalArgumentException` from `authenticate` with a message that points to the single sign-on. Ask `getLoginOptions()` first, see [Ways to sign in](AUTHENTICATION.md#ways-to-sign-in). |
 | Token rejected at connect time | The WebSocket upgrade answers 401, surfacing as a `WebSocketException` whose message contains `401`. The manager forces one refresh, retries, and only then calls `handleAuthFailure`. |
 | Refresh token rejected | `IllegalArgumentException("Invalid refresh token")` or `"Invalid user"` — recognised by `isRefreshRejected` and treated as a genuine logout rather than an outage. |
 | Session expired with no refresh token | The manager throws its own `IllegalStateException("Session expired and no refresh token available")` and calls `handleAuthFailure`. |

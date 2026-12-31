@@ -4,7 +4,6 @@
   "credentialserver.nav.clients": "Clients",
   "credentialserver.server.title": "Credential-Server",
   "credentialserver.clients.title": "Credential-Server-Clients",
-  "credentialserver.time": "{time} UTC",
   "credentialserver.format.TIDDL": "tiddl",
   "credentialserver.format.TDN": "tidal-dl-ng",
   "credentialserver.fileRole.auth.json": "tiddl-Anmeldung (auth.json)",

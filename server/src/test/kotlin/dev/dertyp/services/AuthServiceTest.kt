@@ -1,8 +1,10 @@
 package dev.dertyp.services
 
 import at.favre.lib.crypto.bcrypt.BCrypt
+import dev.dertyp.config.ServerConfig
 import dev.dertyp.data.AuthenticationResponse
 import dev.dertyp.data.User
+import io.ktor.server.config.MapApplicationConfig
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -42,6 +44,7 @@ class AuthServiceTest {
             modules(module {
                 single { sessionService }
                 single { LoginThrottle() }
+                single { ServerConfig(MapApplicationConfig()) }
             })
         }
         coEvery { userService.findUserByUsername(any()) } returns null

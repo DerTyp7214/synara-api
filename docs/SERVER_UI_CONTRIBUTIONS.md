@@ -15,8 +15,8 @@ The slot constants of `UiSlots` and the contributions shown in each, in render o
 | Slot | Contributions |
 |---|---|
 | `library` | `core.importer.entry` |
-| `settings` | `core.hue.entry`, `core.listenshare.entry`, `credentials.entry` |
-| `admin.dashboard` | `core.serversettings.admin.entry`, `core.listenshare.admin.entry` |
+| `settings` | `core.oidc.entry`, `core.hue.entry`, `core.listenshare.entry`, `credentials.entry` |
+| `admin.dashboard` | `core.serversettings.admin.entry`, `core.oidc.admin.entry`, `core.listenshare.admin.entry` |
 | `home` | - |
 | `importer` | `gamdl.credentials` |
 | `album.detail` | - |
@@ -41,6 +41,10 @@ The slot constants of `UiSlots` and the contributions shown in each, in render o
 | `core.cover.collection` | `SLOT` | `collection.detail` | everyone | Cover | [CoverContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/CoverContributions.kt) |
 | `core.cover.playlist` | `SLOT` | `playlist.detail` | everyone | Cover | [CoverContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/CoverContributions.kt) |
 | `core.importer.card` | `HOME_CARD` | - | `IMPORT` | Importer | [ImporterPageContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ImporterPageContribution.kt) |
+| `core.oidc.admin` | `PAGE` | - | admin | Single sign-on (admin) | [OidcContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt) |
+| `core.oidc.admin.entry` | `SLOT` | `admin.dashboard` | admin | Single sign-on (admin) | [OidcContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt) |
+| `core.oidc.entry` | `SLOT` | `settings` | everyone | Single sign-on | [OidcContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt) |
+| `core.oidc.settings` | `PAGE` | - | everyone | Single sign-on | [OidcContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/OidcContributions.kt) |
 | `core.hue` | `PAGE` | - | everyone | Philips Hue | [HueSettingsContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/HueSettingsContribution.kt) |
 | `core.hue.entry` | `SLOT` | `settings` | everyone | Philips Hue | [HueSettingsContribution.kt](../server/src/main/kotlin/dev/dertyp/services/ui/HueSettingsContribution.kt) |
 | `core.listenshare.admin` | `PAGE` | - | admin | Shared listens (admin) | [ListenShareContributions.kt](../server/src/main/kotlin/dev/dertyp/services/ui/ListenShareContributions.kt) |

@@ -74,6 +74,7 @@ class AdminPagesTest {
                         "/static/admin/shell.js",
                         "/static/admin/admin.css",
                         "/static/admin/session.js",
+                        "/static/admin/signin.js",
                         "/static/admin/ui.css",
                         "/static/admin/ui-host.js",
                         "/static/admin/ui-renderer.js",

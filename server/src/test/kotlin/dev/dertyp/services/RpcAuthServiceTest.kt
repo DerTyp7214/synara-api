@@ -4,10 +4,12 @@ import com.auth0.jwt.interfaces.Payload
 import dev.dertyp.core.getUser
 import dev.dertyp.data.AuthenticationResponse
 import dev.dertyp.data.User
+import dev.dertyp.services.oidc.OidcLoginService
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.plugins.origin
+import io.ktor.util.Attributes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -30,8 +32,9 @@ class RpcAuthServiceTest {
     private val sessionService = mockk<SessionService>()
     private val jwtService = mockk<JwtService>()
     private val userService = mockk<UserService>()
+    private val oidcLoginService = mockk<OidcLoginService>()
     private val call = mockk<ApplicationCall>(relaxed = true)
-    private val service = RpcAuthService(call, authService, sessionService, jwtService, userService)
+    private val service = RpcAuthService(call, authService, sessionService, jwtService, userService, oidcLoginService)
 
     private val user = User(UUID.randomUUID(), "testuser")
 
@@ -40,6 +43,8 @@ class RpcAuthServiceTest {
         mockkStatic("dev.dertyp.core.CallKt")
         mockkStatic("io.ktor.server.plugins.OriginConnectionPointKt")
         coEvery { call.getUser() } returns null
+        every { call.attributes } returns Attributes()
+        every { call.request.headers.getAll(any()) } returns null
         every { call.request.origin.remoteAddress } returns "127.0.0.1"
     }
 
@@ -95,7 +100,6 @@ class RpcAuthServiceTest {
     @Test
     fun `authenticate logs in through the auth service with the client address`(): Unit = runBlocking {
         val response = AuthenticationResponse("token", "refreshToken", Date())
-        every { call.request.headers.getAll(any()) } returns null
         every { call.request.headers[HttpHeaders.UserAgent] } returns "Agent/1.0"
         coEvery { authService.login("testuser", "secret", "127.0.0.1", "Agent/1.0") } returns response
 
@@ -104,7 +108,6 @@ class RpcAuthServiceTest {
 
     @Test
     fun `a throttled login surfaces as a plain IllegalArgumentException`() {
-        every { call.request.headers.getAll(any()) } returns null
         coEvery { authService.login(any(), any(), any(), any()) } throws LoginThrottledException(5.seconds)
 
         val error = assertThrows(IllegalArgumentException::class.java) {

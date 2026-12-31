@@ -40,7 +40,7 @@ val publicRestServices: Set<Class<*>> = setOf(
 
 fun Route.registerPublicRestServices(koin: Koin) {
     registerIServerStatsServiceRest { koin.get<ServerStatsService>() }
-    registerIAuthServiceRest { RpcAuthService(call, koin.get(), koin.get(), koin.get(), koin.get()) }
+    registerIAuthServiceRest { RpcAuthService(call, koin.get(), koin.get(), koin.get(), koin.get(), koin.get()) }
     registerIHandshakeServiceRest { HandshakeService(call) }
     registerIImageServiceRest(authenticated = true) {
         ImageRpcService(call.getUser(), koin.get<ImageService>())

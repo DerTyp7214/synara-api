@@ -1,93 +1,23 @@
-function getCookie(name) {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop().split(';').shift();
+const session = import('/static/admin/session.js');
+const SIGN_IN_URL = `/admin?next=${encodeURIComponent('/admin/mirror')}`;
+
+function signIn() {
+    window.location.replace(SIGN_IN_URL);
 }
 
-function hasAuth() {
-    return !!getCookie('synara-auth');
-}
-
-function showLogin() {
-    document.getElementById('login-section').classList.remove('hidden');
-    document.getElementById('main-grid').classList.add('hidden');
-    document.getElementById('header-logout-btn').classList.add('hidden');
-}
-
-function hideLogin() {
-    document.getElementById('login-section').classList.add('hidden');
-    document.getElementById('main-grid').classList.remove('hidden');
-    document.getElementById('header-logout-btn').classList.remove('hidden');
-}
-
-async function login() {
-    const username = document.getElementById('login-username').value;
-    const password = document.getElementById('login-password').value;
-
-    try {
-        const response = await fetch('/authenticate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-        });
-
-        if (!response.ok) throw new Error("Login failed");
-
-        const data = await response.json();
-
-        // Set cookies for authentication and refresh
-        const expiryDate = new Date(data.expiresAt).toUTCString();
-        document.cookie = `synara-auth=${data.token}; path=/; expires=${expiryDate}; SameSite=Strict`;
-        document.cookie = `synara-refresh=${data.refreshToken}; path=/; max-age=2592000; SameSite=Strict`;
-
-        hideLogin();
-        setupSSE();
-    } catch (e) {
-        alert(e.message);
-    }
-}
-
-function logout() {
-    document.cookie = "synara-auth=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    document.cookie = "synara-refresh=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+async function logout() {
+    const { clearTokens } = await session;
+    clearTokens();
     window.location.reload();
 }
 
-async function tryTokenRefresh() {
-    const refreshToken = getCookie('synara-refresh');
-    if (!refreshToken) return false;
-
-    try {
-        const response = await fetch('/refresh-token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refreshToken })
-        });
-
-        if (!response.ok) return false;
-
-        const data = await response.json();
-        const expiryDate = new Date(data.expiresAt).toUTCString();
-        document.cookie = `synara-auth=${data.token}; path=/; expires=${expiryDate}; SameSite=Strict`;
-        document.cookie = `synara-refresh=${data.refreshToken}; path=/; max-age=2592000; SameSite=Strict`;
-        return true;
-    } catch (e) {
-        console.error("Refresh failed", e);
-        return false;
-    }
-}
-
 async function apiFetch(url, options = {}) {
-    let response = await fetch(url, options);
-    if (response.status === 401) {
-        const refreshed = await tryTokenRefresh();
-        if (refreshed) {
-            response = await fetch(url, options);
-        }
-    }
+    const { apiFetch: sessionFetch, clearTokens } = await session;
+    const response = await sessionFetch(url, options);
 
     if (response.status === 401) {
-        showLogin();
+        clearTokens();
+        signIn();
         throw new Error("Unauthorized");
     }
     return response;
@@ -132,8 +62,7 @@ async function fetchLocalUsers() {
 
         // Clear except first (None)
         const noneOption = optionsContainer.firstElementChild;
-        optionsContainer.innerHTML = '';
-        optionsContainer.appendChild(noneOption);
+        optionsContainer.replaceChildren(noneOption);
 
         users.forEach(user => {
             const name = user.displayName || user.username;
@@ -161,7 +90,7 @@ async function fetchInstances() {
     const hiddenInput = document.getElementById('proxy-instance');
     const originalValue = hiddenInput.value;
 
-    optionsContainer.innerHTML = '<div class="select-option" data-value="">Loading instances...</div>';
+    optionsContainer.replaceChildren(createMessageOption('Loading instances...'));
 
     try {
         const response = await apiFetch('/admin/mirror/remote-instances', {
@@ -172,7 +101,7 @@ async function fetchInstances() {
         if (!response.ok) throw new Error(await response.text());
 
         const instances = await response.json();
-        optionsContainer.innerHTML = '';
+        optionsContainer.replaceChildren();
 
         // Add default option
         const defaultOpt = createCustomOption("", "Select an instance...");
@@ -195,9 +124,33 @@ async function fetchInstances() {
         }
 
     } catch (e) {
-        optionsContainer.innerHTML = '<div class="select-option" data-value="">Failed to load instances</div>';
+        optionsContainer.replaceChildren(createMessageOption('Failed to load instances'));
         console.error("Instance fetch failed", e);
     }
+}
+
+function createElement(tag, className, text = '') {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.textContent = text;
+    return element;
+}
+
+function createPicture(src, sizeClasses) {
+    const image = createElement('img', `${sizeClasses} flex-shrink-0 rounded-full object-cover border border-zinc-700`);
+    image.src = src;
+    return image;
+}
+
+function createInitials(label, sizeClasses) {
+    const initials = label.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+    return createElement('div', `${sizeClasses} flex-shrink-0 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-500 font-bold`, initials);
+}
+
+function createMessageOption(text) {
+    const option = createElement('div', 'select-option', text);
+    option.dataset.value = '';
+    return option;
 }
 
 function createCustomOption(value, label, imageId = null) {
@@ -205,15 +158,12 @@ function createCustomOption(value, label, imageId = null) {
     div.className = 'select-option flex items-center gap-3';
     div.dataset.value = value;
 
-    let imgHtml = '';
     if (imageId) {
-        imgHtml = `<img src="/image/byId/${imageId}?size=64" class="w-5 h-5 flex-shrink-0 rounded-full object-cover border border-zinc-700">`;
+        div.append(createPicture(`/image/byId/${encodeURIComponent(imageId)}?size=64`, 'w-5 h-5'));
     } else if (value !== "") {
-        const initials = label.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-        imgHtml = `<div class="w-5 h-5 flex-shrink-0 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[8px] text-zinc-500 font-bold">${initials}</div>`;
+        div.append(createInitials(label, 'w-5 h-5 text-[8px]'));
     }
-
-    div.innerHTML = `${imgHtml}<span>${label}</span>`;
+    div.append(createElement('span', '', label));
     div.onclick = function() { selectOption(this); };
     return div;
 }
@@ -273,9 +223,9 @@ async function fetchStats() {
     const userPlaylistSelection = document.getElementById('user-playlist-selection');
     const userLikedSelection = document.getElementById('user-liked-selection');
 
-    playlistSelection.innerHTML = '';
-    userPlaylistSelection.innerHTML = '';
-    userLikedSelection.innerHTML = '';
+    playlistSelection.replaceChildren();
+    userPlaylistSelection.replaceChildren();
+    userLikedSelection.replaceChildren();
 
     try {
         const formData = getFormData();
@@ -340,26 +290,24 @@ function createCheckboxItem(id, label, imageId = null, isRemote = false) {
     const div = document.createElement('label');
     div.className = 'custom-checkbox flex items-center gap-3 px-2 py-1 rounded hover:bg-zinc-800/50 cursor-pointer transition-colors group';
 
-    let imgHtml = '';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = id;
+    div.append(checkbox, createElement('span', 'checkmark'));
+
     if (imageId) {
-        let src = `/image/byId/${imageId}?size=64`;
+        let src = `/image/byId/${encodeURIComponent(imageId)}?size=64`;
         if (isRemote) {
             const formData = getFormData();
             formData.append('size', '64');
-            src = `/admin/mirror/remote-image/${imageId}?${formData.toString()}`;
+            src = `/admin/mirror/remote-image/${encodeURIComponent(imageId)}?${formData.toString()}`;
         }
-        imgHtml = `<img src="${src}" class="w-6 h-6 flex-shrink-0 rounded-full object-cover border border-zinc-700">`;
+        div.append(createPicture(src, 'w-6 h-6'));
     } else {
-        const initials = label.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-        imgHtml = `<div class="w-6 h-6 flex-shrink-0 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] text-zinc-500 font-bold">${initials}</div>`;
+        div.append(createInitials(label, 'w-6 h-6 text-[10px]'));
     }
 
-    div.innerHTML = `
-        <input type="checkbox" value="${id}">
-        <span class="checkmark"></span>
-        ${imgHtml}
-        <span class="text-xs text-slate-400 group-hover:text-slate-200 truncate">${label}</span>
-    `;
+    div.append(createElement('span', 'text-xs text-slate-400 group-hover:text-slate-200 truncate', label));
     return div;
 }
 
@@ -656,7 +604,7 @@ function showSyncSummary(breakdown) {
     const failedList = document.getElementById('failed-items-list');
     const icon = document.getElementById('summary-icon');
 
-    grid.innerHTML = '';
+    grid.replaceChildren();
 
     const items = [
         { label: 'Songs', value: breakdown.songs, existing: breakdown.existingSongs },
@@ -673,30 +621,27 @@ function showSyncSummary(breakdown) {
             const div = document.createElement('div');
             div.className = `flex flex-col gap-1 bg-zinc-800/30 p-2.5 rounded-xl border border-zinc-700/20 ${item.isError ? 'border-red-500/20' : ''}`;
 
-            let existingText = '';
+            const counts = createElement('div', 'flex items-baseline justify-between mt-0.5');
+            counts.append(createElement('span', `text-lg font-mono leading-none ${item.isError ? 'text-red-400' : 'text-amber-400'}`, item.value || 0));
             if (item.existing > 0) {
-                existingText = `<span class="text-[10px] text-slate-500 font-medium whitespace-nowrap">+${item.existing} existing</span>`;
+                counts.append(createElement('span', 'text-[10px] text-slate-500 font-medium whitespace-nowrap', `+${item.existing} existing`));
             }
 
-            div.innerHTML = `
-                <span class="text-[9px] uppercase font-bold tracking-widest leading-none ${item.isError ? 'text-red-500' : 'text-slate-500'}">${item.label}</span>
-                <div class="flex items-baseline justify-between mt-0.5">
-                    <span class="text-lg font-mono leading-none ${item.isError ? 'text-red-400' : 'text-amber-400'}">${item.value || 0}</span>
-                    ${existingText}
-                </div>
-            `;
+            div.append(
+                createElement('span', `text-[9px] uppercase font-bold tracking-widest leading-none ${item.isError ? 'text-red-500' : 'text-slate-500'}`, item.label),
+                counts,
+            );
             grid.appendChild(div);
         }
     });
 
     if (breakdown.errors > 0 && breakdown.failedItems && breakdown.failedItems.length > 0) {
         failedContainer.classList.remove('hidden');
-        failedList.innerHTML = breakdown.failedItems.map(item => `
-            <div class="flex gap-2 py-1 border-b border-zinc-800 last:border-0">
-                <span class="text-red-500 select-none">•</span>
-                <span class="custom-scrollbar">${item}</span>
-            </div>
-        `).join('');
+        failedList.replaceChildren(...breakdown.failedItems.map(item => {
+            const row = createElement('div', 'flex gap-2 py-1 border-b border-zinc-800 last:border-0');
+            row.append(createElement('span', 'text-red-500 select-none', '•'), createElement('span', 'custom-scrollbar', item));
+            return row;
+        }));
 
         icon.classList.remove('text-emerald-400');
         icon.classList.add('text-amber-400');
@@ -713,7 +658,6 @@ function showSyncSummary(breakdown) {
 
 let evtSource = null;
 function setupSSE() {
-    if (!hasAuth()) return;
     if (evtSource) evtSource.close();
 
     evtSource = new EventSource(`/admin/mirror/progress`);
@@ -731,9 +675,20 @@ function setupSSE() {
     fetchLocalUsers();
 }
 
-if (hasAuth()) {
-    hideLogin();
+async function openPage() {
+    try {
+        const response = await apiFetch('/userInfo');
+        if (response.ok && !(await response.json()).isAdmin) {
+            signIn();
+            return;
+        }
+    } catch (e) {
+        if (e.message === "Unauthorized") return;
+        console.error("Session check failed", e);
+    }
+    document.getElementById('main-grid').classList.remove('hidden');
+    document.getElementById('header-logout-btn').classList.remove('hidden');
     setupSSE();
-} else {
-    showLogin();
 }
+
+openPage();

@@ -6,4 +6,5 @@ services:
     environment:
       - PORT=8081
       - PROXY_KEY=${PROXY_KEY}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
     restart: unless-stopped

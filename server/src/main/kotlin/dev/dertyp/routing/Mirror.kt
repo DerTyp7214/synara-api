@@ -171,43 +171,14 @@ fun Route.mirrorRouting() {
                                         id = "status-dot"
                                     }
                                     span("text-xs font-medium text-slate-300 uppercase tracking-wider") {
-                                        id = "status-text"; +"System Ready"
+                                        id = "status-text"
+                                        +"System Ready"
                                     }
                                 }
                                 button(classes = "hidden text-[10px] font-bold text-amber-500/50 hover:text-amber-500 uppercase tracking-widest transition-colors select-none") {
                                     id = "header-logout-btn"
                                     attributes["onclick"] = "logout()"
                                     +"Logout"
-                                }
-                            }
-                        }
-
-                        // Login Section
-                        div("hidden bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-xl max-w-md mx-auto space-y-6 select-none") {
-                            id = "login-section"
-                            h2("text-2xl font-bold text-amber-400 text-center") { +"Admin Login" }
-                            div("space-y-4") {
-                                div {
-                                    label("block text-sm font-medium text-slate-400 mb-1.5") { +"Username" }
-                                    input(
-                                        type = InputType.text,
-                                        classes = "w-full bg-zinc-800 border-zinc-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-amber-500 outline-none transition-all text-white select-text"
-                                    ) { id = "login-username" }
-                                }
-                                div {
-                                    label("block text-sm font-medium text-slate-400 mb-1.5") { +"Password" }
-                                    input(
-                                        type = InputType.password,
-                                        classes = "w-full bg-zinc-800 border-zinc-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-amber-500 outline-none transition-all text-white select-text"
-                                    ) {
-                                        id = "login-password"
-                                        attributes["onkeydown"] =
-                                            "if(event.key === 'Enter') login()"
-                                    }
-                                }
-                                button(classes = "w-full bg-amber-600 hover:bg-amber-500 text-black font-bold py-3 rounded-xl shadow-lg transition-all active:scale-[0.98]") {
-                                    attributes["onclick"] = "login()"
-                                    +"Sign In"
                                 }
                             }
                         }
@@ -231,7 +202,9 @@ fun Route.mirrorRouting() {
                                                 type = InputType.text,
                                                 classes = "w-full bg-zinc-800 border-zinc-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-amber-500 outline-none transition-all text-white select-text"
                                             ) {
-                                                id = "host"; value = "localhost"; placeholder =
+                                                id = "host"
+                                                value = "localhost"
+                                                placeholder =
                                                     "e.g. synara.example.com"
                                             }
                                         }
@@ -243,7 +216,8 @@ fun Route.mirrorRouting() {
                                                     type = InputType.number,
                                                     classes = "w-full bg-zinc-800 border-zinc-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-amber-500 outline-none transition-all text-white select-text"
                                                 ) {
-                                                    id = "port"; value = "8080"
+                                                    id = "port"
+                                                    value = "8080"
                                                 }
                                             }
                                             div {
@@ -259,7 +233,8 @@ fun Route.mirrorRouting() {
                                                 div("custom-select") {
                                                     id = "quality-select"
                                                     input(type = InputType.hidden) {
-                                                        id = "quality"; value = "-1"
+                                                        id = "quality"
+                                                        value = "-1"
                                                     }
                                                     div("select-trigger") {
                                                         attributes["onclick"] = "toggleSelect(this)"
@@ -269,28 +244,38 @@ fun Route.mirrorRouting() {
                                                     div("select-options custom-scrollbar") {
                                                         div("select-option selected") {
                                                             attributes["data-value"] =
-                                                                "-1"; attributes["onclick"] =
-                                                                "selectOption(this)"; +"Source (Original)"
+                                                                "-1"
+                                                            attributes["onclick"] =
+                                                                "selectOption(this)"
+                                                            +"Source (Original)"
                                                         }
                                                         div("select-option") {
                                                             attributes["data-value"] =
-                                                                "510"; attributes["onclick"] =
-                                                                "selectOption(this)"; +"Opus Max (510)"
+                                                                "510"
+                                                            attributes["onclick"] =
+                                                                "selectOption(this)"
+                                                            +"Opus Max (510)"
                                                         }
                                                         div("select-option") {
                                                             attributes["data-value"] =
-                                                                "320"; attributes["onclick"] =
-                                                                "selectOption(this)"; +"Opus High (320)"
+                                                                "320"
+                                                            attributes["onclick"] =
+                                                                "selectOption(this)"
+                                                            +"Opus High (320)"
                                                         }
                                                         div("select-option") {
                                                             attributes["data-value"] =
-                                                                "256"; attributes["onclick"] =
-                                                                "selectOption(this)"; +"Opus Balanced (256)"
+                                                                "256"
+                                                            attributes["onclick"] =
+                                                                "selectOption(this)"
+                                                            +"Opus Balanced (256)"
                                                         }
                                                         div("select-option") {
                                                             attributes["data-value"] =
-                                                                "128"; attributes["onclick"] =
-                                                                "selectOption(this)"; +"Opus Low (128)"
+                                                                "128"
+                                                            attributes["onclick"] =
+                                                                "selectOption(this)"
+                                                            +"Opus Low (128)"
                                                         }
                                                     }
                                                 }
@@ -353,7 +338,8 @@ fun Route.mirrorRouting() {
                                                     div("custom-select flex-1") {
                                                         id = "proxy-instance-select"
                                                         input(type = InputType.hidden) {
-                                                            id = "proxy-instance"; value = ""
+                                                            id = "proxy-instance"
+                                                            value = ""
                                                         }
                                                         div("select-trigger") {
                                                             attributes["onclick"] =
@@ -365,8 +351,10 @@ fun Route.mirrorRouting() {
                                                             id = "proxy-instance-options"
                                                             div("select-option selected") {
                                                                 attributes["data-value"] =
-                                                                    ""; attributes["onclick"] =
-                                                                    "selectOption(this)"; +"Select an instance..."
+                                                                    ""
+                                                                attributes["onclick"] =
+                                                                    "selectOption(this)"
+                                                                +"Select an instance..."
                                                             }
                                                         }
                                                     }
@@ -391,7 +379,8 @@ fun Route.mirrorRouting() {
                                             div("custom-select") {
                                                 id = "target-user-select"
                                                 input(type = InputType.hidden) {
-                                                    id = "target-user-id"; value = ""
+                                                    id = "target-user-id"
+                                                    value = ""
                                                 }
                                                 div("select-trigger") {
                                                     attributes["onclick"] = "toggleSelect(this)"
@@ -402,8 +391,10 @@ fun Route.mirrorRouting() {
                                                     id = "target-user-options"
                                                     div("select-option selected") {
                                                         attributes["data-value"] =
-                                                            ""; attributes["onclick"] =
-                                                            "selectOption(this)"; +"None"
+                                                            ""
+                                                        attributes["onclick"] =
+                                                            "selectOption(this)"
+                                                        +"None"
                                                     }
                                                 }
                                             }
@@ -432,19 +423,23 @@ fun Route.mirrorRouting() {
                                             div("flex justify-between items-end mb-2") {
                                                 div("flex items-center gap-3") {
                                                     span("text-sm font-medium text-amber-400") {
-                                                        id = "current-task"; +"Initializing"
+                                                        id = "current-task"
+                                                        +"Initializing"
                                                     }
                                                     div("flex items-center gap-1.5") {
                                                         span("text-[10px] font-mono text-slate-500 bg-zinc-800/50 px-1.5 py-0.5 rounded border border-zinc-700/30 hidden select-text") {
-                                                            id = "current-speed"; +"-"
+                                                            id = "current-speed"
+                                                            +"-"
                                                         }
                                                         span("text-[10px] font-mono text-slate-500 bg-zinc-800/50 px-1.5 py-0.5 rounded border border-zinc-700/30 hidden select-text") {
-                                                            id = "current-eta"; +"-"
+                                                            id = "current-eta"
+                                                            +"-"
                                                         }
                                                     }
                                                 }
                                                 span("text-xs font-mono text-slate-500 select-text") {
-                                                    id = "task-detail"; +"0 / 0"
+                                                    id = "task-detail"
+                                                    +"0 / 0"
                                                 }
                                             }
                                             div("w-full bg-zinc-800 rounded-full h-3 overflow-hidden") {
@@ -459,10 +454,12 @@ fun Route.mirrorRouting() {
                                             id = "item-progress-container"
                                             div("flex justify-between items-center") {
                                                 span("text-xs font-medium text-slate-300 truncate pr-4 select-text") {
-                                                    id = "current-item"; +"-"
+                                                    id = "current-item"
+                                                    +"-"
                                                 }
                                                 span("text-[10px] font-mono text-slate-500 whitespace-nowrap select-text") {
-                                                    id = "item-percent"; +""
+                                                    id = "item-percent"
+                                                    +""
                                                 }
                                             }
                                             div("w-full bg-zinc-800/50 rounded-full h-1 overflow-hidden") {
@@ -495,7 +492,8 @@ fun Route.mirrorRouting() {
                                                             id = "stage-dot-$index"
                                                         }
                                                         span("text-slate-400") {
-                                                            id = "stage-text-$index"; +stage
+                                                            id = "stage-text-$index"
+                                                            +stage
                                                         }
                                                     }
                                                 }
@@ -551,10 +549,12 @@ fun Route.mirrorRouting() {
                                     div("hidden mb-6 grid grid-cols-2 gap-2 text-[10px] uppercase font-bold text-slate-500") {
                                         id = "connection-info"
                                         div("bg-zinc-800/30 px-2 py-1 rounded border border-zinc-700/20 truncate select-text") {
-                                            id = "info-host"; +"-"
+                                            id = "info-host"
+                                            +"-"
                                         }
                                         div("bg-zinc-800/30 px-2 py-1 rounded border border-zinc-700/20 select-text") {
-                                            id = "info-quality"; +"-"
+                                            id = "info-quality"
+                                            +"-"
                                         }
                                     }
 
@@ -568,7 +568,8 @@ fun Route.mirrorRouting() {
                                             div("bg-zinc-800/50 p-3 rounded-xl border border-zinc-700/30 text-center") {
                                                 p("text-xs text-slate-500 uppercase font-bold") { +label }
                                                 p("text-xl font-mono text-amber-300 select-text") {
-                                                    this.id = id; +"-"
+                                                    this.id = id
+                                                    +"-"
                                                 }
                                             }
                                         }

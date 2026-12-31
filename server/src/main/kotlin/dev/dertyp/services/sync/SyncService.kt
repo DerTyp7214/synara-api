@@ -26,10 +26,8 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.upsert
 import org.koin.ktor.ext.get
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
-import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
 @Suppress("unused")
@@ -168,21 +166,6 @@ abstract class SyncService(
         return (1..length)
             .map { chars[secureRandom.nextInt(chars.size)] }
             .joinToString("")
-    }
-
-    fun generateState(): String {
-        val bytes = ByteArray(32)
-        secureRandom.nextBytes(bytes)
-        return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(bytes)
-    }
-
-    fun generateCodeChallenge(codeVerifier: String): String {
-        val bytes = codeVerifier.toByteArray(Charsets.US_ASCII)
-        val messageDigest = MessageDigest.getInstance("SHA-256")
-        messageDigest.update(bytes)
-        val digest = messageDigest.digest()
-
-        return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(digest)
     }
 
     fun generateRedirectUrl(call: ApplicationCall): String {

@@ -23,6 +23,7 @@ import dev.dertyp.services.metadata.IMetadataService
 import dev.dertyp.services.metadata.IMusicBrainzService
 import dev.dertyp.services.metadata.MetadataDispatcherService
 import dev.dertyp.services.metadata.RpcLinkResolverService
+import dev.dertyp.services.oidc.OidcLoginService
 import dev.dertyp.services.podcast.RpcPodcastService
 import dev.dertyp.services.quiz.QuizService
 import dev.dertyp.services.quiz.RpcFriendQuizService
@@ -97,6 +98,7 @@ private fun registerPublic(koin: Koin, call: ApplicationCall, registrar: Service
     val sessionService = koin.get<SessionService>()
     val jwtService = koin.get<JwtService>()
     val userService = koin.get<UserService>()
+    val oidcLoginService = koin.get<OidcLoginService>()
 
     registrar.register(IServerStatsService::class) { serverStatsService.withLogging<IServerStatsService>(call) }
     registrar.register(IAuthService::class) {
@@ -105,7 +107,8 @@ private fun registerPublic(koin: Koin, call: ApplicationCall, registrar: Service
             authService,
             sessionService,
             jwtService,
-            userService
+            userService,
+            oidcLoginService
         ).withLogging<IAuthService>(call)
     }
     registrar.register(IHandshakeService::class) { HandshakeService(call).withLogging<IHandshakeService>(call) }

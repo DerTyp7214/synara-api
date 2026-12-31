@@ -27,12 +27,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
@@ -243,17 +237,6 @@ internal fun statusTone(status: CredentialStatus): UiTone = when (status) {
 }
 
 internal fun UiRenderScope.kindText(kind: CredentialKind): String = t("credentialserver.kind.${kind.name}")
-
-internal fun formatTime(scope: UiRenderScope, epochMillis: Long): String {
-    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        .withLocale(Locale.forLanguageTag(scope.i18n.locale))
-    val instant = Instant.ofEpochMilli(epochMillis)
-    val zone = scope.timeZone ?: return scope.t(
-        "${CredentialServerPages.PREFIX}.time",
-        "time" to formatter.withZone(ZoneOffset.UTC).format(instant)
-    )
-    return formatter.withZone(ZoneId.of(zone)).format(instant)
-}
 
 internal fun UiRenderScope.errorText(error: Throwable): String = when (error) {
     is CredentialServerAdminException -> error.error?.message ?: error.message ?: t("credentialserver.error.generic")

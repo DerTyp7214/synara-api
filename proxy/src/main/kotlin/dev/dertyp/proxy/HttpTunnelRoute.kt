@@ -34,6 +34,8 @@ private val logger = LoggerFactory.getLogger("ProxyHttp")
 
 val reservedInstanceIds = setOf("proxy", "instances")
 
+private const val SERVICE_WORKER_ALLOWED = "Service-Worker-Allowed"
+
 class HttpStreamFailedException(val status: HttpStatusCode) : IOException("HTTP tunnel stream failed")
 
 class HttpStreams(private val outgoing: SendChannel<ProxyMessage>) {
@@ -199,7 +201,7 @@ private suspend fun uploadBody(input: ByteReadChannel, stream: HttpStream, outgo
     if (!stream.isFinished) outgoing.trySend(ProxyMessage.HttpBody(stream.id, ByteArray(0), true))
 }
 
-fun Route.httpTunnel(tunnels: Map<String, ServerTunnel>) {
+fun Route.httpTunnel(tunnels: Map<String, ServerTunnel>, trustedProxies: TrustedProxies) {
     route("/{id}/{...}") {
         install(HttpRequestLifecycle) {
             cancelCallOnClose = true
@@ -231,7 +233,10 @@ fun Route.httpTunnel(tunnels: Map<String, ServerTunnel>) {
                 call.request.uri.removePrefix("/$id").let { if (it.startsWith("/")) it else "/$it" },
                 requestHeaders.withoutRequestHopByHop(),
                 noBody,
-                call.request.local.remoteAddress
+                trustedProxies.clientAddress(
+                    call.request.local.remoteAddress,
+                    requestHeaders.getAll(HttpHeaders.XForwardedFor).orEmpty()
+                )
             )
             if (!request.hasEncodableMethod()) {
                 call.respondProxyStatus(HttpStatusCode.BadRequest)
@@ -274,7 +279,9 @@ fun Route.httpTunnel(tunnels: Map<String, ServerTunnel>) {
                 val contentLength = headers[HttpHeaders.ContentLength]?.trim()?.toLongOrNull()
                 val forwarded = Headers.build {
                     headers.forEach { name, values ->
-                        if (!name.equals(HttpHeaders.ContentLength, ignoreCase = true)) appendAll(name, values)
+                        val dropped = name.equals(HttpHeaders.ContentLength, ignoreCase = true) ||
+                            name.equals(SERVICE_WORKER_ALLOWED, ignoreCase = true)
+                        if (!dropped) appendAll(name, values)
                     }
                 }
                 val status = HttpStatusCode.fromValue(head.status)

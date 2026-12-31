@@ -1,22 +1,34 @@
 package dev.dertyp.core
 
+import dev.dertyp.config.ServerConfig
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.plugins.origin
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 
 class ClientAddressTest {
 
+    @AfterEach
+    fun tearDown() {
+        stopKoin()
+    }
+
     private fun ApplicationTestBuilder.addressRoutes() {
+        startKoin { modules(module { single { ServerConfig(MapApplicationConfig()) } }) }
         routing {
             get("/address") { call.respondText(call.clientAddress()) }
             get("/origin") { call.respondText(call.request.origin.remoteAddress) }

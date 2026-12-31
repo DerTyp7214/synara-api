@@ -16,6 +16,7 @@ import dev.dertyp.data.*
 import dev.dertyp.proxy.HttpTunnel
 import dev.dertyp.proxy.ProxyMessage
 import dev.dertyp.proxy.module as proxyModule
+import dev.dertyp.routing.oidcRoutes
 import dev.dertyp.routing.radioRouting
 import dev.dertyp.routing.rest.*
 import dev.dertyp.rpc.rest.client.*
@@ -25,12 +26,17 @@ import dev.dertyp.services.`import`.IImportService
 import dev.dertyp.services.`import`.ImportBackend
 import dev.dertyp.services.`import`.ImporterCredentials
 import dev.dertyp.services.metadata.IMetadataService
+import dev.dertyp.services.oidc.OidcCallbackResult
+import dev.dertyp.services.oidc.OidcConfirmation
+import dev.dertyp.services.oidc.OidcConfirmationForm
+import dev.dertyp.services.oidc.OidcLoginService
 import dev.dertyp.ui.UiSchemaVersion
 import io.github.smiley4.ktoropenapi.OpenApi
 import io.github.smiley4.ktoropenapi.config.SchemaGenerator
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.*
+import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
@@ -277,7 +283,11 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         }
     }
 
-    private fun endToEnd(routes: Route.() -> Unit = {}, block: suspend Stack.() -> Unit): Unit = runBlocking {
+    private fun endToEnd(
+        routes: Route.() -> Unit = {},
+        serverConfig: ServerConfig = ServerConfig(MapApplicationConfig()),
+        block: suspend Stack.() -> Unit,
+    ): Unit = runBlocking {
         val target = embeddedServer(Netty, port = 0, host = "127.0.0.1") { targetModule(routes) }
         val proxy = embeddedServer(
             Netty,
@@ -303,6 +313,7 @@ class ReverseProxyRestEndToEndTest : KoinTest {
                 single { ApiPermissionCatalogue() }
                 single { AuthService(userService, jwtService, refreshTokenService) }
                 single { LoginThrottle() }
+                single { serverConfig }
             })
         }
         val serviceLogger = LoggerFactory.getLogger(ReverseProxyService::class.simpleName) as Logger
@@ -580,6 +591,50 @@ class ReverseProxyRestEndToEndTest : KoinTest {
         assertEquals(UserInfo.fromUser(user), AppJson.decodeFromString(UserInfo.serializer(), info.bodyAsText()))
 
         assertEquals(listOf(bridge), RestHueService(config(stored = issued.token)).listBridges())
+    }
+
+    @Test
+    fun `the OpenID Connect callback and confirmation form work under the proxy prefix`() {
+        val oidc = mockk<OidcLoginService>()
+        val target = "https://proxy.example.com/$INSTANCE/admin?code=one-time&state=client%20state"
+        val formUrl = "https://proxy.example.com/$INSTANCE/oidc/confirm"
+        coEvery { oidc.handleCallback(match { it["state"] == "login" }) } returns OidcCallbackResult.Redirect(target)
+        coEvery { oidc.handleCallback(match { it["state"] == "link" }) } returns
+            OidcCallbackResult.ConfirmLink(
+                OidcConfirmationForm(formUrl, "confirmation", listOf("https://proxy.example.com")), "alice\u00fc", USERNAME
+            )
+        coEvery { oidc.confirm("confirmation") } returns OidcConfirmation.Linked("alice", USERNAME)
+
+        endToEnd(routes = { oidcRoutes(oidc) }) {
+            http.config { followRedirects = false }.use { browser ->
+                val redirect = browser.get("$proxied/oidc/callback?state=login&code=x")
+                assertEquals(HttpStatusCode.SeeOther, redirect.status)
+                assertEquals(target, redirect.headers[HttpHeaders.Location])
+                assertEquals("no-store", redirect.headers[HttpHeaders.CacheControl])
+
+                val page = browser.get("$proxied/oidc/callback?state=link&code=x")
+                assertEquals(HttpStatusCode.OK, page.status)
+                assertTrue("frame-ancestors 'none'" in page.headers["Content-Security-Policy"].orEmpty())
+                val html = page.bodyAsText()
+                assertTrue("action=\"$formUrl\"" in html)
+                assertTrue("alice\u00fc" in html)
+
+                val linked = browser.submitForm("$proxied/oidc/confirm", parametersOf("token", "confirmation"))
+                assertEquals(HttpStatusCode.OK, linked.status)
+                assertTrue("Identity connected" in linked.bodyAsText())
+                assertEquals(HttpStatusCode.NotFound, browser.get("$proxied/oidc/confirm").status)
+            }
+            listOf("a%", "%zz&code=x", "a&%").forEach { state ->
+                val answers = listOf(targetPort to "", proxyPort to "/$INSTANCE").map { (port, prefix) ->
+                    exchange(
+                        port, "GET $prefix/oidc/callback?state=$state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+                    )
+                }
+                assertEquals(listOf("400", "400"), answers.map { it.statusCode() }, state)
+                assertTrue("This sign-in is no longer valid" in answers.first(), state)
+                assertEquals(listOf("no-store"), answers.first().headerValues(HttpHeaders.CacheControl))
+            }
+        }
     }
 
     @Test
@@ -897,6 +952,24 @@ class ReverseProxyRestEndToEndTest : KoinTest {
             assertEquals(CLIENT_ADDRESS, seen(proxyPort, "/$INSTANCE", extra), extra)
             assertEquals(CLIENT_ADDRESS, seen(targetPort, "", extra), extra)
         }
+    }
+
+    @Test
+    fun `a trusted loopback proxy speaks for direct requests only`() = endToEnd(
+        serverConfig = ServerConfig(MapApplicationConfig("server.trustedProxies" to "127.0.0.0/8")),
+    ) {
+        suspend fun seen(base: String): String {
+            clientAddresses.clear()
+            val response = http.get("$base/hue/bridges") {
+                bearerAuth(token)
+                header(HttpHeaders.XForwardedFor, CLAIMED_ADDRESS)
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return clientAddresses.single()
+        }
+
+        assertEquals(CLAIMED_ADDRESS, seen(direct))
+        assertEquals("127.0.0.1", seen(proxied))
     }
 
     @Test

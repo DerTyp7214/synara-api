@@ -30,7 +30,7 @@ private const val FORM_LINK = "link"
 private const val FORM_TOGGLE_PREFIX = "toggle:"
 private const val SEARCH_LIMIT = 20
 
-private fun uuidOf(values: Map<String, UiValue>, key: String): PlatformUUID? =
+internal fun uuidOf(values: Map<String, UiValue>, key: String): PlatformUUID? =
     values[key]?.text?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
 private fun UserProfile.title(): String = displayName?.takeIf { it.isNotBlank() } ?: username

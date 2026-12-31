@@ -68,7 +68,7 @@ class ReverseProxyService(
     var lastInteraction: TimeMark? = null
         private set
 
-    val isConfigured: Boolean get() = !proxyHost.isNullOrBlank() && controlPort != null
+    val isConfigured: Boolean = config.proxy.configured
 
     @Volatile
     private var connectionJob: Job? = null

@@ -2,6 +2,7 @@ package dev.dertyp.services.sync
 
 import dev.dertyp.ApiClient
 import dev.dertyp.config.ProviderCredentialKeys
+import dev.dertyp.core.Pkce
 import dev.dertyp.core.getUsername
 import dev.dertyp.core.parameters
 import dev.dertyp.data.User
@@ -35,7 +36,7 @@ abstract class TidalSyncServiceBase(
     override fun buildAuthUrl(call: ApplicationCall): String {
         if (clientId == null) throw IllegalArgumentException("clientId must be specified!")
 
-        val state = generateState()
+        val state = Pkce.randomToken()
         val codeVerifier = generateCodeVerifier()
 
         authFlowCache.put(state, AuthFlow(call.getUsername(), codeVerifier))
@@ -50,7 +51,7 @@ abstract class TidalSyncServiceBase(
                 append("redirect_uri", generateRedirectUrl(call))
                 append("scope", scopes.joinToString(" "))
                 append("state", state)
-                append("code_challenge", generateCodeChallenge(codeVerifier))
+                append("code_challenge", Pkce.challenge(codeVerifier))
                 append("code_challenge_method", "S256")
             }
         }

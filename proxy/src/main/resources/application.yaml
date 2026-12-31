@@ -6,3 +6,4 @@ ktor:
         port: ${PORT:8081}
 proxy:
     key: ${PROXY_KEY:}
+    trustedProxies: ${TRUSTED_PROXIES:}

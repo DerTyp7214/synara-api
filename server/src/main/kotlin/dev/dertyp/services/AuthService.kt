@@ -1,8 +1,10 @@
 package dev.dertyp.services
 
 import at.favre.lib.crypto.bcrypt.BCrypt
+import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.db.dbQuery
 import dev.dertyp.data.AuthenticationResponse
+import dev.dertyp.data.PasswordLogin
 import dev.dertyp.data.User
 import org.koin.core.component.inject
 import java.util.UUID
@@ -10,8 +12,8 @@ import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 
-class LoginThrottledException(val retryAfter: Duration) : IllegalArgumentException(
-    "Too many failed login attempts. Try again in ${retryAfterSeconds(retryAfter)} seconds."
+open class ThrottledException(reason: String, val retryAfter: Duration) : IllegalArgumentException(
+    "$reason. Try again in ${retryAfterSeconds(retryAfter)} seconds."
 ) {
     val retryAfterSeconds: Long get() = retryAfterSeconds(retryAfter)
 
@@ -21,6 +23,10 @@ class LoginThrottledException(val retryAfter: Duration) : IllegalArgumentExcepti
     }
 }
 
+class LoginThrottledException(retryAfter: Duration) : ThrottledException("Too many failed login attempts", retryAfter)
+
+class PasswordLoginDisabledException(message: String) : IllegalArgumentException(message)
+
 class AuthService(
     private val userService: UserService,
     private val jwtService: JwtService,
@@ -28,10 +34,11 @@ class AuthService(
 ) : Service() {
     private val sessionService by inject<SessionService>()
     private val loginThrottle by inject<LoginThrottle>()
+    private val serverConfig by inject<ServerConfig>()
 
     suspend fun validateUser(username: String, password: String): User {
         val user = userService.findUserByUsername(username)
-        val passwordHash = user?.let { userService.passwordHashOf(username) }
+        val passwordHash = user?.let { userService.passwordHashOf(username) }?.takeIf { it.isNotBlank() }
         val verified = BCrypt.verifyer().verify(password.toCharArray(), passwordHash ?: DUMMY_PASSWORD_HASH).verified
         if (user == null || passwordHash == null || !verified) {
             throw IllegalArgumentException(INVALID_CREDENTIALS)
@@ -45,10 +52,18 @@ class AuthService(
         clientAddress: String,
         userAgent: String
     ): AuthenticationResponse {
+        val passwordLogin = serverConfig.passwordLogin
+        if (passwordLogin == PasswordLogin.OFF) throw PasswordLoginDisabledException(PASSWORD_LOGIN_OFF)
         loginThrottle.tryAcquire(username, clientAddress)?.let { throw LoginThrottledException(it) }
         val user = validateUser(username, password)
         loginThrottle.succeeded(username, clientAddress)
+        if (passwordLogin == PasswordLogin.ADMINS && !user.isAdmin) {
+            throw PasswordLoginDisabledException(PASSWORD_LOGIN_ADMINS_ONLY)
+        }
+        return openSession(user, clientAddress, userAgent)
+    }
 
+    suspend fun openSession(user: User, clientAddress: String, userAgent: String): AuthenticationResponse {
         val sessionId = sessionService.createSession(
             userId = user.id,
             userAgent = userAgent,
@@ -82,6 +97,8 @@ class AuthService(
     companion object {
         const val PASSWORD_HASH_COST = 12
         const val INVALID_CREDENTIALS = "Invalid username or password"
+        const val PASSWORD_LOGIN_OFF = "Signing in with a password is turned off on this server. Use the single sign-on."
+        const val PASSWORD_LOGIN_ADMINS_ONLY = "Only admins may sign in with a password on this server. Use the single sign-on."
         const val INVALID_REFRESH_TOKEN = "Invalid refresh token"
         const val TOKEN_INSERT_FAILED = "Something went wrong inserting the refresh token."
 

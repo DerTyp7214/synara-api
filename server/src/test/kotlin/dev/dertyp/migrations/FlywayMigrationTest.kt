@@ -179,6 +179,7 @@ class FlywayMigrationTest {
             "import_queue",
             "playlist_import",
             "playlist_import_track",
+            "user_identity",
         )
         assertEquals(createdByLaterMigrations, after.tables - before.tables)
         assertEquals(before.copy(tables = before.tables + createdByLaterMigrations, history = history), after)

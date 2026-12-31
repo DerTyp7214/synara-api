@@ -299,7 +299,17 @@ Registration: the proxy refuses every `/proxy/server` registration while `PROXY_
 
 Frame limits (`FrameLimits` in `Protocol.kt`): the proxy and the server accept websocket frames up to 4 MiB (`UNAUTHENTICATED_MAX_FRAME_SIZE`). The proxy lifts the limit of the tunnel websocket once the key matched. The server raises the limit of an authenticated `/rpc/services` session to 512 MiB (`AUTHENTICATED_MAX_FRAME_SIZE`, for `ICustomAudioService.uploadCustomAudio`, whose file is one argument). For a kRPC client behind the proxy the server sends `ClientFrameLimit` after it validated the token and before it creates the kRPC server of that client, so the proxy applies the limit to the client websocket before the client can see the kRPC handshake answer. A proxy that does not know type 11 drops it and keeps 4 MiB for that client.
 
-Client address: the proxy adds the address of the peer of the client connection (its own view, never a header of the client) to `NewClient` and `HttpRequest` as the header `X-Synara-Proxy-Client-Address` and sets bit 1 of the subType. It removes that header from what the client sent in every case, and the decoder only reads it when bit 1 is set, so an older proxy without the bit cannot carry a client's own value. An older server ignores the bit and sees one more header. The server uses the address as the remote address of the call of a proxied kRPC client. The HTTP gateway replays the request against the loopback connector with `X-Synara-Forwarded-For` (the address) and `X-Synara-Forwarded-Secret`, a random value generated per process (`ForwardedClientAddress` in `core/ClientAddress.kt`), and drops both headers when a client sent them. `ApplicationCall.clientAddress()` returns the forwarded address only when exactly one secret header matches in constant time, otherwise the remote address of the connection. A Synara proxy behind another reverse proxy sees that reverse proxy as the peer.
+Client address: the proxy adds the address of the client connection to `NewClient` and `HttpRequest` as the header `X-Synara-Proxy-Client-Address` and sets bit 1 of the subType. It removes that header from what the client sent in every case, and the decoder only reads it when bit 1 is set, so an older proxy without the bit cannot carry a client's own value. An older server ignores the bit and sees one more header. That address is the peer of the connection, or the client that a reverse proxy listed in `TRUSTED_PROXIES` names in `X-Forwarded-For` (`TrustedProxies` in `:common-proxy`). The server uses the address as the remote address of the call of a proxied kRPC client. The HTTP gateway replays the request against the loopback connector with `X-Synara-Forwarded-Secret`, a random value generated per process, and `X-Synara-Forwarded-For`, the address, when the tunnel reported one (`ForwardedClientAddress` in `core/ClientAddress.kt`). It drops both headers when a client sent them.
+
+`ApplicationCall.clientAddress()` returns the address for sessions, login throttling and rate limits:
+
+- For a proxied kRPC call it is the address of the tunnel.
+- For a request with exactly one secret header, compared in constant time, it is the forwarded address, or the loopback peer when there is none.
+- For every other request it is the result of `TrustedProxies`: the peer, or for a peer listed in `TRUSTED_PROXIES` the rightmost `X-Forwarded-For` entry over all header lines that is not itself listed. An entry that is no IP address gives the peer. Nothing is ever looked up in DNS.
+
+So `X-Forwarded-For` is only evaluated on direct connections. Through the tunnel it comes from the client, also when loopback is a trusted proxy.
+
+Response headers: the proxy removes hop-by-hop headers and `Service-Worker-Allowed` from tunnelled responses, so one instance cannot register a service worker for the paths of another.
 
 Capability: the server adds `http=1` to the query of its `/proxy/server` registration. A proxy that does not know the parameter ignores it and tunnels kRPC only. A proxy that knows it and receives a registration without it answers HTTP requests for that instance with `501`. A server never sends an HTTP frame unless the proxy sent one first, so an older server that does not know the types is not affected.
 
@@ -307,7 +317,7 @@ Operational notes:
 
 - A reverse proxy in front of the Synara proxy (nginx and similar) must not buffer responses, or SSE events are delayed.
 - The proxy disconnects a client that reads nothing for 10 seconds while data is pending (the response write timeout of Netty).
-- There is no environment variable for any of this.
+- The only environment variable for any of this is `TRUSTED_PROXIES`.
 
 ## Dependency updates
 

@@ -26,9 +26,12 @@ class CookieOriginCheckTest {
         application {
             install(CookieOriginCheck) {
                 trustedHosts = setOf("Proxy.Example")
+                pathsWithoutCookieAuth = setOf("/confirm")
             }
             routing {
                 post("/write") { call.respond(HttpStatusCode.OK) }
+                post("/confirm") { call.respond(HttpStatusCode.OK) }
+                post("/confirm/more") { call.respond(HttpStatusCode.OK) }
                 get("/read") { call.respond(HttpStatusCode.OK) }
             }
         }
@@ -83,6 +86,18 @@ class CookieOriginCheckTest {
             header(HttpHeaders.Origin, "null")
         }
         assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `a path that ignores the cookie takes every origin and no other path does`() = originCheck {
+        suspend fun writeTo(path: String, origin: String) = client.post(path) {
+            withCookie()
+            header(HttpHeaders.Origin, origin)
+        }.status
+        assertEquals(HttpStatusCode.OK, writeTo("/confirm", "null"))
+        assertEquals(HttpStatusCode.OK, writeTo("/confirm", "https://evil.example"))
+        assertEquals(HttpStatusCode.Forbidden, writeTo("/confirm/more", "null"))
+        assertEquals(HttpStatusCode.Forbidden, writeTo("/write?path=/confirm", "null"))
     }
 
     @Test

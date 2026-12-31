@@ -2,6 +2,8 @@ package dev.dertyp.config
 
 import dev.dertyp.audio.AudioConfig
 import dev.dertyp.audio.toAudioConfig
+import dev.dertyp.data.PasswordLogin
+import dev.dertyp.proxy.TrustedProxies
 import dev.dertyp.services.MetricsConfig
 import dev.dertyp.services.cover.CoverConfig
 import dev.dertyp.services.cover.toCoverConfig
@@ -18,9 +20,12 @@ import kotlin.time.Duration.Companion.seconds
 
 class ServerConfig(config: ApplicationConfig) {
     val server: HttpServerConfig by lazy { config.toHttpServerConfig() }
+    val trustedProxies: TrustedProxies by lazy { TrustedProxies.parse(config.propertyOrNull("server.trustedProxies")?.getString()) }
     val adminClient: AdminClientConfig by lazy { config.toAdminClientConfig() }
     val database: DatabaseConfig by lazy { config.toDatabaseConfig() }
     val jwt: JwtConfig by lazy { config.toJwtConfig() }
+    val oidc: OidcConfig? by lazy { config.toOidcConfig() }
+    val passwordLogin: PasswordLogin by lazy { config.toPasswordLogin(oidcConfigured = oidc != null) }
     val redis: RedisConfig by lazy { config.toRedisConfig() }
     val setup: SetupConfig by lazy { config.toSetupConfig() }
     val backup: BackupConfig by lazy { config.toBackupConfig() }
@@ -234,7 +239,9 @@ data class ProxyConfig(
     val id: String?,
     val name: String?,
     val key: String?,
-)
+) {
+    val configured: Boolean get() = !hostname.isNullOrBlank() && controlPort != null
+}
 
 fun ApplicationConfig.toProxyConfig(): ProxyConfig = ProxyConfig(
     hostname = propertyOrNull("proxy.hostname")?.getString(),

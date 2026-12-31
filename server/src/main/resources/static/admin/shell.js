@@ -1,7 +1,7 @@
 import {
     html, render, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useErrorBoundary,
 } from '../vendor/preact-htm.js';
-import { apiJson, checkSession, clearTokens, Login } from './session.js';
+import { apiJson, clearTokens, Login, startSession } from './session.js';
 import { SlotItems, UiPage, UI_HEADERS } from './ui-host.js';
 import { TaskMonitor, TaskStatus } from '../admin-tasks.js';
 
@@ -295,7 +295,10 @@ function App() {
     }, [say, show, finish, closeAll, authLost, refresh]);
 
     useEffect(() => {
-        checkSession().then(r => setSession(r.user ? { state: 'ready', user: r.user, notice: null } : { state: 'login', user: null, notice: r.notice }));
+        startSession().then(r => {
+            if (r.leaving) return;
+            setSession(r.user ? { state: 'ready', user: r.user, notice: null } : { state: 'login', user: null, notice: r.notice });
+        });
     }, []);
 
     useEffect(() => {

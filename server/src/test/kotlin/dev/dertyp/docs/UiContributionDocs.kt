@@ -15,6 +15,8 @@ import dev.dertyp.serializers.AppJson
 import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.credentials.*
 import dev.dertyp.services.import.playlist.*
+import dev.dertyp.services.oidc.LinkedAccount
+import dev.dertyp.services.oidc.UserIdentity
 import dev.dertyp.services.settings.QuizSettings
 import dev.dertyp.services.settings.ServerSetting
 import dev.dertyp.services.settings.ServerSettingsRegistry
@@ -130,6 +132,16 @@ private val EXAMPLE_CLIENT = ClientSummary(
     createdAt = EXAMPLE_TIME,
     lastTokenAt = EXAMPLE_TIME,
     grants = listOf(GrantInfo(EXAMPLE_CREDENTIAL.name, EXAMPLE_CREDENTIAL.kind)),
+)
+
+private val EXAMPLE_IDENTITY = UserIdentity(
+    id = UUID(0, 6),
+    userId = ADMIN.id,
+    issuer = "https://auth.example.com",
+    subject = "example-subject",
+    label = "mira",
+    createdAt = EXAMPLE_TIME,
+    lastLoginAt = EXAMPLE_TIME,
 )
 
 private val EXAMPLE_IMPORT_ID = UUID(0, 5)
@@ -375,6 +387,13 @@ private fun buildCatalogue(): Catalogue {
         serverSettingsRegistry = ServerSettingsRegistry(QuizSettings.all),
         serverSettingsService = mockk<ServerSettingsService> {
             coEvery { get(any<ServerSetting<Any>>()) } answers { firstArg<ServerSetting<Any>>().default }
+        },
+        oidcLoginService = mockk { every { isEnabled } returns true },
+        userIdentityService = mockk {
+            coEvery { identityOf(ADMIN.id) } returns EXAMPLE_IDENTITY
+            coEvery { unlinkRefusal(ADMIN) } returns null
+            coEvery { allIdentities() } returns
+                listOf(LinkedAccount(EXAMPLE_IDENTITY, ADMIN.username, null, hasPassword = true, mayUsePassword = true))
         },
     ).register()
 

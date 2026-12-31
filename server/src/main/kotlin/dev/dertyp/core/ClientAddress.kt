@@ -1,7 +1,10 @@
 package dev.dertyp.core
 
+import dev.dertyp.config.ServerConfig
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
+import org.koin.ktor.ext.get
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.HexFormat
@@ -22,11 +25,13 @@ object ForwardedClientAddress {
 }
 
 fun ApplicationCall.clientAddress(): String {
+    val peer = request.origin.remoteAddress
+    if (isProxied) return peer
     val headers = request.headers
-    val forwarded = headers.getAll(ForwardedClientAddress.ADDRESS_HEADER)?.singleOrNull()?.trim()
-    val secrets = headers.getAll(ForwardedClientAddress.SECRET_HEADER)
-    if (!forwarded.isNullOrEmpty() && ',' !in forwarded && secrets?.size == 1 && ForwardedClientAddress.isTrusted(secrets.single())) {
-        return forwarded
+    if (ForwardedClientAddress.isTrusted(headers.getAll(ForwardedClientAddress.SECRET_HEADER)?.singleOrNull())) {
+        val reported = headers.getAll(ForwardedClientAddress.ADDRESS_HEADER)?.singleOrNull()?.trim()
+        return if (reported.isNullOrEmpty() || ',' in reported) peer else reported
     }
-    return request.origin.remoteAddress
+    val forwardedFor = headers.getAll(HttpHeaders.XForwardedFor) ?: return peer
+    return get<ServerConfig>().trustedProxies.clientAddress(peer, forwardedFor)
 }

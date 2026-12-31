@@ -9,12 +9,20 @@ import com.auth0.jwt.interfaces.Payload
 import dev.dertyp.Indexer
 import dev.dertyp.config.ServerConfig
 import dev.dertyp.core.HttpClientFactory
+import dev.dertyp.data.OidcLoginRequest
+import dev.dertyp.data.OidcLoginStart
 import dev.dertyp.data.User
+import dev.dertyp.platformDateFromEpochMilliseconds
 import dev.dertyp.proxy.FrameLimits
 import dev.dertyp.proxy.ProxyMessage
+import dev.dertyp.serializers.AppCbor
 import dev.dertyp.services.import.ImportService
 import dev.dertyp.services.import.ImporterProxy
 import dev.dertyp.services.metadata.MusicBrainzService
+import dev.dertyp.services.oidc.OidcLoginService
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.auth.jwt.JWTPrincipal
@@ -25,12 +33,17 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.rpc.krpc.ktor.client.installKrpc
+import kotlinx.rpc.krpc.ktor.client.rpc
+import kotlinx.rpc.krpc.serialization.cbor.cbor
+import kotlinx.rpc.withService
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.koin.core.context.startKoin
@@ -39,6 +52,7 @@ import org.koin.dsl.module
 import org.koin.test.KoinTest
 import org.slf4j.LoggerFactory
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
@@ -449,6 +463,76 @@ class ReverseProxyServiceTest : KoinTest {
             assertTrue(service.isConnected)
             job.cancelAndJoin()
         } finally {
+            server.stop(500, 500)
+            tearDown()
+        }
+    }
+
+    @Test
+    fun `an rpc client behind the tunnel cannot claim an address, also when loopback is trusted`(): Unit = runBlocking {
+        val reported = Channel<String?>(Channel.UNLIMITED)
+        val fromClient = Channel<ProxyMessage>(Channel.UNLIMITED)
+        val toClients = ConcurrentHashMap<UUID, Channel<Frame>>()
+        val server = embeddedServer(Netty, port = 0) {
+            install(WebSockets)
+            routing {
+                webSocket("/proxy/server") {
+                    launch { for (message in fromClient) send(message.toFrame()) }
+                    send(ProxyMessage.AssignedId("server-1").toFrame())
+                    for (frame in incoming) {
+                        val message = ProxyMessage.fromFrame(frame) as? ProxyMessage.ClientFrame ?: continue
+                        toClients.getValue(message.clientId).send(Frame.Binary(true, message.data))
+                    }
+                }
+                webSocket("/rpc/auth") {
+                    val id = UUID.randomUUID()
+                    val outgoing = Channel<Frame>(Channel.UNLIMITED).also { toClients[id] = it }
+                    launch { for (frame in outgoing) send(frame) }
+                    val headers = mapOf(HttpHeaders.XForwardedFor to "203.0.113.9")
+                    fromClient.send(ProxyMessage.NewClient(id, "/rpc/auth", headers, reported.receive()))
+                    for (frame in incoming) fromClient.send(ProxyMessage.ClientFrame(id, frame.data, true))
+                }
+            }
+        }.start(wait = false)
+
+        val port = server.engine.resolvedConnectors().first().port
+        val config = ServerConfig(
+            MapApplicationConfig(
+                "proxy.hostname" to "127.0.0.1",
+                "proxy.controlPort" to port.toString(),
+                "server.trustedProxies" to "127.0.0.0/8, ::1",
+            )
+        )
+        val application = mockk<Application>(relaxed = true) { every { coroutineContext } returns Dispatchers.Default }
+        setupKoin(application)
+        val logins = mockk<OidcLoginService>()
+        getKoin().loadModules(
+            listOf(
+                module {
+                    single { config }
+                    single { RpcMetricsCollector(MetricsConfig(enabled = false)) }
+                    single { logins }
+                }
+            )
+        )
+        val seen = mutableListOf<String>()
+        val start = OidcLoginStart("https://auth.example.com", platformDateFromEpochMilliseconds(0))
+        coEvery { logins.startLogin(any(), capture(seen)) } returns start
+
+        val client = HttpClient(CIO) { installKrpc { serialization { cbor(AppCbor) } } }
+        val job = launch(Dispatchers.Default) { ReverseProxyService(config).startService() }
+        try {
+            withTimeout(30.seconds) {
+                listOf(null, "198.51.100.4").forEach { address ->
+                    reported.send(address)
+                    client.rpc("ws://127.0.0.1:$port/rpc/auth").withService<IAuthService>()
+                        .startOidcLogin(OidcLoginRequest("synara://auth/oidc", "challenge", "state"))
+                }
+            }
+            assertEquals(listOf("127.0.0.1", "198.51.100.4"), seen)
+        } finally {
+            job.cancelAndJoin()
+            client.close()
             server.stop(500, 500)
             tearDown()
         }

@@ -25,6 +25,7 @@ Authentication, request and response bodies, `Range` requests, `HEAD`, Server-Se
 - the hand-written `POST /authenticate`, `POST /refresh-token`, `POST /register`, `GET /userInfo`, `GET /sessions` and `DELETE /sessions/{sessionId}`
 - the public friend quiz routes `GET /quiz/{quizId}/bundle` and `POST /quiz/{quizId}/result` (see [Friend quiz routes](#friend-quiz-routes))
 - the streamed upload `POST /customAudio/upload` (see [Uploading audio](#uploading-audio))
+- `GET /oidc/callback` and `POST /oidc/confirm`, which the browser uses during a [single sign-on](AUTHENTICATION.md#single-sign-on)
 - `OPTIONS` for those paths, which answers the CORS preflight
 
 Everything else answers `404` through the proxy: `/swagger`, `/api.json`, `/static`, the web UI, `/mcp`, the hand-written `/radio/**` stream routes and the Subsonic API at `/rest/**`. A path with a trailing slash is refused as it is on the server itself. A malformed request target answers `400`.
@@ -46,7 +47,8 @@ The proxy closes the connection of a client that reads nothing for 10 seconds wh
 
 Two credentials exist. Details, lifetimes and the API-key scopes are in [AUTHENTICATION.md](AUTHENTICATION.md); the summary a client needs:
 
-- **JWT.** `POST /authenticate` with `{"username": …, "password": …}` returns `{token, refreshToken, expiresAt}` (`expiresAt` is epoch milliseconds; see [API_CONSTANTS.md#authentication](API_CONSTANTS.md#authentication) for the access token's lifetime). `POST /refresh-token` with `{"refreshToken": …}` returns a fresh pair. Use these two hand-written routes.
+- **JWT.** `POST /authenticate` with `{"username": …, "password": …}` returns `{token, refreshToken, expiresAt}` (`expiresAt` is epoch milliseconds; see [API_CONSTANTS.md#authentication](API_CONSTANTS.md#authentication) for the access token's lifetime). `POST /refresh-token` with `{"refreshToken": …}` returns a fresh pair. Use these two hand-written routes. A server can turn the password login off for some or all users, and `/authenticate` then answers `403`.
+- **Single sign-on.** `GET /auth/loginOptions` says whether the server offers it. `POST /auth/startOidcLogin` and `POST /auth/finishOidcLogin` run it, with JSON bodies, and end in the same token pair, see [Single sign-on](AUTHENTICATION.md#single-sign-on).
 - The generated `POST /auth/authenticate?username=&password=` reaches the same service but is **not** equivalent: the credentials travel in the query string (and therefore into logs and proxies), and a wrong password comes back as `400 Invalid username or password` — the RPC method throws `IllegalArgumentException`, which the REST layer maps to `400` — where `/authenticate` answers `401`. Handle both codes if you must call it.
 - Send the token as `Authorization: Bearer <jwt>` **or** as the cookie `synara-auth=<jwt>`. The cookie is checked first and wins if both are present. The server never sets that cookie itself — a web client writes it (`document.cookie`) after logging in. Behind the proxy, scope the cookie with `Path=/<instanceId>/`, see [Through the proxy](#through-the-proxy).
 - **API keys** (`?apiKey=`, header `X-API-Key`, or `Authorization: Bearer <key>`) are accepted by `/radio/**` and `/mcp`, by the Subsonic API at `/rest/**`, which takes a key with the `subsonic` scope in its `apiKey` parameter, and by the generated services when the key carries a matching `api:` grant: `api:<service>` for the whole service, `api:<service>:read` for its GET routes, `api:<service>.<method>` for one method. `GET /apiKey/apiPermissions` lists the services and methods a key can be granted. A key acts as its owner, so admin and capability checks still apply, and a call without a grant answers `403`. Keys never open `/rpc/services`, the `apiKey` service, the hand-written routes (except `POST /customAudio/upload`, which takes the grant of `customAudio.uploadCustomAudio`) or the services that serve anonymous callers (`auth`, `serverStats`, `handshake`, `image`, `animatedImage`).
@@ -136,6 +138,8 @@ Page through until `hasNextPage` is false. The default page size is whatever the
 | `401` | the route needs a user and no valid token was presented |
 | `403` | the user lacks the capability or admin flag the method requires |
 | `404` | the method returned `null` (unknown id, no Atmos variant, …) |
+| `429` | too many failed logins or sign-in attempts, `Retry-After` holds the seconds to wait |
+| `502` | `startOidcLogin` could not use the OpenID Connect provider |
 | `500` | anything else; the body carries the exception message, and an error escaping the route layer is answered as `500: <cause>` |
 
 Error bodies are **plain text**, not JSON. Treat a `404` as "no such thing" rather than "route does not exist".

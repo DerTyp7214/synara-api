@@ -14,6 +14,8 @@ import dev.dertyp.services.cover.CoverGenerationService
 import dev.dertyp.services.hue.HueService
 import dev.dertyp.services.import.playlist.PlaylistImportService
 import dev.dertyp.services.jobs.JobService
+import dev.dertyp.services.oidc.OidcLoginService
+import dev.dertyp.services.oidc.UserIdentityService
 import dev.dertyp.services.settings.ServerSettingsRegistry
 import dev.dertyp.services.settings.ServerSettingsService
 import dev.dertyp.services.ui.credentialserver.CREDENTIAL_SERVER_UI_SOURCE
@@ -39,6 +41,8 @@ class CoreUiContributions(
     private val pluginManager: PluginManager,
     private val serverSettingsRegistry: ServerSettingsRegistry,
     private val serverSettingsService: ServerSettingsService,
+    private val oidcLoginService: OidcLoginService,
+    private val userIdentityService: UserIdentityService,
 ) {
     fun contributions(): List<UiContribution> = listOf(
         ImporterPageContribution(importerState, uiService),
@@ -59,6 +63,13 @@ class CoreUiContributions(
         ListenShareAdminContribution(listenShareService, userService),
         ServerSettingsAdminEntryContribution(),
         ServerSettingsAdminContribution(serverSettingsRegistry, serverSettingsService),
+    ) + oidcContributions()
+
+    private fun oidcContributions(): List<UiContribution> = if (!oidcLoginService.isEnabled) emptyList() else listOf(
+        OidcEntryContribution(),
+        OidcSettingsContribution(oidcLoginService, userIdentityService),
+        OidcAdminEntryContribution(),
+        OidcAdminContribution(userIdentityService),
     )
 
     private fun credentialContributions(): List<UiContribution> =

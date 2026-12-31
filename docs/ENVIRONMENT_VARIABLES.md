@@ -92,6 +92,7 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 | `JWT_REALM` | The realm for JWT authentication. | No | `Access to 'Synara-API'` | - |
 | `JWT_SECRET` | Secret key for signing tokens. | No | `changeme` | - |
 | `PORT` | The port the server listens on. | No | `8080` | - |
+| `TRUSTED_PROXIES` | Comma separated IP addresses or CIDR ranges of the reverse proxies in front of this server, for example `127.0.0.1,172.18.0.0/16`. Only for connections from these the client address is taken from the `X-Forwarded-For` header. The Synara proxy reads the same variable for reverse proxies in front of it. | No | - | - |
 
 ## Metrics
 
@@ -139,6 +140,23 @@ Most variables have sensible defaults and are **optional**. Only variables witho
 | `REDIS_INDEX_PREFIX` | Prefix for Redis Search indices. | No | `synara` | - |
 | `REDIS_PORT` | Redis server port. | No | - | - |
 | `REDIS_USE_SEARCH` | Whether to use RediSearch for ranked searching. | No | `false` | - |
+
+## Single Sign-On
+
+| Variable | Description | Required | Default (Standalone) | Default (Docker) |
+|:---|:---|:---:|:---|:---|
+| `OIDC_ADMIN_GROUPS` | Comma separated provider groups whose members are admins. When set, every sign-in through the provider grants or revokes admin rights accordingly. The last remaining admin is never demoted. Empty leaves admin rights to Synara. | No | - | - |
+| `OIDC_CAPABILITY_GROUPS` | Provider groups per capability, for example `EDIT=music-editors,staff;DELETE=staff`. Every sign-in through the provider grants or revokes the named capabilities accordingly, all others stay managed in Synara. Capabilities are IMPORT, EDIT, DELETE and PODCAST_EDIT. | No | - | - |
+| `OIDC_CLIENT_ID` | Client id of this server at the OpenID Connect provider. | No | - | - |
+| `OIDC_CLIENT_SECRET` | Client secret belonging to OIDC_CLIENT_ID. Empty for a public client that uses PKCE only. | No | - | - |
+| `OIDC_CREATE_ACCOUNTS` | Whether an unknown identity gets a new Synara account at its first sign-in. When false, an identity must be linked to an account first. | No | `false` | - |
+| `OIDC_GROUPS_CLAIM` | Name of the claim that lists the groups of a user. | No | `groups` | - |
+| `OIDC_ISSUER` | Issuer URL of the OpenID Connect provider, exactly as the provider states it. Must be `https`, or `http` on a loopback address. OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_PUBLIC_URL together turn the sign-in on. | No | - | - |
+| `OIDC_LABEL` | Name of the sign-in. Clients show it on the button `Sign in with …`, for example the name of the provider. | No | `SSO` | - |
+| `OIDC_PUBLIC_URL` | Address the browser of a user reaches this server at, for example `https://music.example.com`, or `https://proxy.example.com/<PROXY_ID>` behind the Synara proxy. Register `<OIDC_PUBLIC_URL>/oidc/callback` as redirect URI at the provider. | No | - | - |
+| `OIDC_SCOPES` | Space separated scopes to request from the provider. Must contain `openid`. | No | `openid profile email` | - |
+| `OIDC_WEB_URLS` | Comma separated further addresses the web admin of this server is opened at. The sign-in may return to `/admin` below OIDC_PUBLIC_URL and below each of these, but never at the address of this server on the Synara proxy. | No | - | - |
+| `PASSWORD_LOGIN` | Who may sign in with username and password: `everyone`, `admins` or `off`. Other values than `everyone` need a complete OpenID Connect configuration and are ignored without one. With `off`, app versions without OpenID Connect sign-in cannot sign in and other servers cannot mirror from this one. | No | `everyone` | - |
 
 ## Storage & Paths
 

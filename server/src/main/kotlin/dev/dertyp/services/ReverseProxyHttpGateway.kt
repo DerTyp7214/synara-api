@@ -309,10 +309,8 @@ class ReverseProxyHttpGateway : Service() {
                 else -> appendAll(name, values.map(::valueForLoopback))
             }
         }
-        if (clientAddress != null) {
-            append(ForwardedClientAddress.ADDRESS_HEADER, clientAddress)
-            append(ForwardedClientAddress.SECRET_HEADER, ForwardedClientAddress.secret)
-        }
+        append(ForwardedClientAddress.SECRET_HEADER, ForwardedClientAddress.secret)
+        if (clientAddress != null) append(ForwardedClientAddress.ADDRESS_HEADER, clientAddress)
     }
 
     private fun valueForTunnel(value: String): String {

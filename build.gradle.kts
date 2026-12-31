@@ -83,6 +83,58 @@ tasks.register("generateEnvDocs") {
             ),
             "JWT_REALM" to mapOf("desc" to "The realm for JWT authentication.", "cat" to "General & Authentication"),
             "JWT_SECRET" to mapOf("desc" to "Secret key for signing tokens.", "cat" to "General & Authentication"),
+            "TRUSTED_PROXIES" to mapOf(
+                "desc" to "Comma separated IP addresses or CIDR ranges of the reverse proxies in front of this server, for example `127.0.0.1,172.18.0.0/16`. Only for connections from these the client address is taken from the `X-Forwarded-For` header. The Synara proxy reads the same variable for reverse proxies in front of it.",
+                "cat" to "General & Authentication"
+            ),
+            "PASSWORD_LOGIN" to mapOf(
+                "desc" to "Who may sign in with username and password: `everyone`, `admins` or `off`. Other values than `everyone` need a complete OpenID Connect configuration and are ignored without one. With `off`, app versions without OpenID Connect sign-in cannot sign in and other servers cannot mirror from this one.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_ISSUER" to mapOf(
+                "desc" to "Issuer URL of the OpenID Connect provider, exactly as the provider states it. Must be `https`, or `http` on a loopback address. OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_PUBLIC_URL together turn the sign-in on.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_CLIENT_ID" to mapOf(
+                "desc" to "Client id of this server at the OpenID Connect provider.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_CLIENT_SECRET" to mapOf(
+                "desc" to "Client secret belonging to OIDC_CLIENT_ID. Empty for a public client that uses PKCE only.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_PUBLIC_URL" to mapOf(
+                "desc" to "Address the browser of a user reaches this server at, for example `https://music.example.com`, or `https://proxy.example.com/<PROXY_ID>` behind the Synara proxy. Register `<OIDC_PUBLIC_URL>/oidc/callback` as redirect URI at the provider.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_WEB_URLS" to mapOf(
+                "desc" to "Comma separated further addresses the web admin of this server is opened at. The sign-in may return to `/admin` below OIDC_PUBLIC_URL and below each of these, but never at the address of this server on the Synara proxy.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_SCOPES" to mapOf(
+                "desc" to "Space separated scopes to request from the provider. Must contain `openid`.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_LABEL" to mapOf(
+                "desc" to "Name of the sign-in. Clients show it on the button `Sign in with …`, for example the name of the provider.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_CREATE_ACCOUNTS" to mapOf(
+                "desc" to "Whether an unknown identity gets a new Synara account at its first sign-in. When false, an identity must be linked to an account first.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_GROUPS_CLAIM" to mapOf(
+                "desc" to "Name of the claim that lists the groups of a user.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_ADMIN_GROUPS" to mapOf(
+                "desc" to "Comma separated provider groups whose members are admins. When set, every sign-in through the provider grants or revokes admin rights accordingly. The last remaining admin is never demoted. Empty leaves admin rights to Synara.",
+                "cat" to "Single Sign-On"
+            ),
+            "OIDC_CAPABILITY_GROUPS" to mapOf(
+                "desc" to "Provider groups per capability, for example `EDIT=music-editors,staff;DELETE=staff`. Every sign-in through the provider grants or revokes the named capabilities accordingly, all others stay managed in Synara. Capabilities are IMPORT, EDIT, DELETE and PODCAST_EDIT.",
+                "cat" to "Single Sign-On"
+            ),
             "CREDENTIALS_ENCRYPTION_KEY" to mapOf(
                 "desc" to "Key that encrypts credentials stored through the admin settings, for example the Podcast Index and AcoustID keys. Generate one with `openssl rand -base64 32`. When unset, a random key is generated once into CREDENTIALS_KEY_FILE. Keep this value, or the key file, to read stored credentials after restoring a backup on another host.",
                 "cat" to "General & Authentication"

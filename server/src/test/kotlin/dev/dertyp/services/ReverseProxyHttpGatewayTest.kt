@@ -1,7 +1,9 @@
 package dev.dertyp.services
 
 import dev.dertyp.config.ServerConfig
+import dev.dertyp.core.ForwardedClientAddress
 import dev.dertyp.core.HttpClientFactory
+import dev.dertyp.core.clientAddress
 import dev.dertyp.proxy.HttpResetReason
 import dev.dertyp.proxy.HttpTunnel
 import dev.dertyp.proxy.ProxyMessage
@@ -136,6 +138,7 @@ class ReverseProxyHttpGatewayTest : KoinTest {
                 single<Application> { target.application }
                 single { httpClientFactory }
                 single { ReverseProxyHttpGateway() }
+                single { ServerConfig(MapApplicationConfig("server.trustedProxies" to "127.0.0.0/8, ::1")) }
             })
         }
 
@@ -170,6 +173,25 @@ class ReverseProxyHttpGatewayTest : KoinTest {
     fun `the registration announces the HTTP capability`() = tunnelTest({}) {
         assertEquals("1", registration.await()["http"])
         assertEquals(HttpTunnel.CAPABILITY_VALUE, registration.await()[HttpTunnel.CAPABILITY_PARAMETER])
+    }
+
+    @Test
+    fun `a forged address is ignored, also when the tunnel reports none and loopback is trusted`() = tunnelTest({
+        get("/album/byId/{id}") { call.respondText(call.clientAddress()) }
+    }) {
+        val forged = Headers.build {
+            append(HttpHeaders.XForwardedFor, "203.0.113.9")
+            append(ForwardedClientAddress.ADDRESS_HEADER, "203.0.113.9")
+            append(ForwardedClientAddress.SECRET_HEADER, "guess")
+        }
+        val withoutAddress = request("GET", "/album/byId/abc", forged)
+        head(withoutAddress)
+        assertEquals("127.0.0.1", String(body(withoutAddress)))
+
+        val withAddress = UUID.randomUUID()
+        send(ProxyMessage.HttpRequest(withAddress, "GET", "/album/byId/abc", forged, true, "198.51.100.4"))
+        head(withAddress)
+        assertEquals("198.51.100.4", String(body(withAddress)))
     }
 
     @Test

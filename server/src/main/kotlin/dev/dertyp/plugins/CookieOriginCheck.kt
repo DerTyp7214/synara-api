@@ -8,10 +8,12 @@ import io.ktor.http.Url
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.request.host
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
 
 class CookieOriginCheckConfig {
     var trustedHosts: Set<String> = emptySet()
+    var pathsWithoutCookieAuth: Set<String> = emptySet()
 }
 
 private val SAFE_METHODS = setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)
@@ -21,9 +23,10 @@ val CookieOriginCheck = createApplicationPlugin(
     createConfiguration = ::CookieOriginCheckConfig
 ) {
     val trustedHosts = pluginConfig.trustedHosts.map { it.lowercase() }.toSet()
+    val pathsWithoutCookieAuth = pluginConfig.pathsWithoutCookieAuth
 
     onCall { call ->
-        if (call.isCrossSiteCookieWrite(trustedHosts)) {
+        if (call.request.path() !in pathsWithoutCookieAuth && call.isCrossSiteCookieWrite(trustedHosts)) {
             call.respond(HttpStatusCode.Forbidden, "Cross-origin request with the auth cookie refused")
         }
     }

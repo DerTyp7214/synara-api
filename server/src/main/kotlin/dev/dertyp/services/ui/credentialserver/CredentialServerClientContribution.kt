@@ -9,6 +9,7 @@ import dev.dertyp.plugins.UiContribution
 import dev.dertyp.plugins.UiRenderScope
 import dev.dertyp.services.ui.credentialserver.CredentialServerPages.PARAM_ID
 import dev.dertyp.services.ui.credentialserver.CredentialServerPages.PREFIX
+import dev.dertyp.services.ui.formatTime
 import dev.dertyp.ui.*
 import kotlinx.coroutines.flow.Flow
 

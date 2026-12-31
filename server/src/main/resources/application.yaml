@@ -6,6 +6,7 @@ ktor:
         port: ${PORT:8080}
 server:
   sslSupported: ${SERVER_SSL_SUPPORTED:false}
+  trustedProxies: ${TRUSTED_PROXIES:}
 client:
   id: ${CLIENT_ID:}
   secret: ${CLIENT_SECRET:}
@@ -31,6 +32,20 @@ jwt:
   audience: ${JWT_AUDIENCE:synara-api}
   realm: ${JWT_REALM:Access to 'Synara-API'}
   secret: ${JWT_SECRET:changeme}
+auth:
+  passwordLogin: ${PASSWORD_LOGIN:everyone}
+oidc:
+  issuer: ${OIDC_ISSUER:}
+  clientId: ${OIDC_CLIENT_ID:}
+  clientSecret: ${OIDC_CLIENT_SECRET:}
+  publicUrl: ${OIDC_PUBLIC_URL:}
+  webUrls: ${OIDC_WEB_URLS:}
+  scopes: ${OIDC_SCOPES:openid profile email}
+  label: ${OIDC_LABEL:SSO}
+  createAccounts: ${OIDC_CREATE_ACCOUNTS:false}
+  groupsClaim: ${OIDC_GROUPS_CLAIM:groups}
+  adminGroups: ${OIDC_ADMIN_GROUPS:}
+  capabilityGroups: ${OIDC_CAPABILITY_GROUPS:}
 credentials:
   encryptionKey: ${CREDENTIALS_ENCRYPTION_KEY:}
   keyFile: ${CREDENTIALS_KEY_FILE:}
